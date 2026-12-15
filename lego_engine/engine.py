@@ -62,7 +62,7 @@ class Engine:
         if model.allowed is not None and part_id not in model.allowed:
             raise ValueError('Part is not allowed in this model')
         if not self.mechanics.capabilities(part_id):
-            raise ValueError('Part is unsupported for the current stud and axle placement families')
+            raise ValueError('Part is unsupported for the current stud, axle and pin placement families')
         if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
             raise ValueError('Unknown or invalid LDraw part color')
 
@@ -165,6 +165,7 @@ class Engine:
     def _checks(connection_types):
         return {'stud_contact': 'verified' if 'stud' in connection_types else 'not_applicable',
                 'axle_contact': 'verified' if 'axle' in connection_types else 'not_applicable',
+                'pin_contact': 'verified' if 'pin' in connection_types else 'not_applicable',
                 'formblocks_overlap': 'verified' if connection_types else 'not_applicable',
                 'assembly_path': 'unknown', 'physical_build': 'not_tested'}
 
