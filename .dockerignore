@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!lego_engine/
+!lego_engine/**
+**/__pycache__/

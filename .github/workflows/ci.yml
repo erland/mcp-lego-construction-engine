@@ -28,15 +28,12 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 --max-time 120 \
             https://codeload.github.com/nodemode-dev/formblocks/tar.gz/792ae9e274b6dd62220626e7ab301c2a181bffb2 \
             -o formblocks.tar.gz
-          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
-            https://library.ldraw.org/library/updates/complete.zip -o complete.zip
           sha256sum --check <<'HASHES'
           c3013781866220a1a491c59f5c5eb9273be86c0c98b67910a702517d43e1907c  formblocks.tar.gz
-          5aa29ab0e89f8956922eb3ccee8bdc98b99c1b51f2766ca3419315b9ad210241  complete.zip
           HASHES
           mkdir formblocks
           tar -xzf formblocks.tar.gz --strip-components=1 -C formblocks
-          unzip -q complete.zip
+      - run: bash scripts/fetch-test-ldraw.sh "$RUNNER_TEMP"
       - name: Verify construction and account access over MCP
         shell: bash
         run: |
@@ -52,6 +49,11 @@ jobs:
           mkdir lego-renderer
           tar -xzf renderer.tar.gz --strip-components=1 -C lego-renderer
           python lego-renderer/renderer/inspect_upload.py ldraw < wall.mpd
+      - name: Build and verify the Coolify image
+        shell: bash
+        run: |
+          docker build --pull --tag construction-engine:ci .
+          bash scripts/smoke-container.sh construction-engine:ci "$RUNNER_TEMP/ldraw"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wall-mpd

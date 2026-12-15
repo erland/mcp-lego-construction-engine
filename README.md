@@ -52,3 +52,16 @@ Starta en instans bakom en HTTPS-proxy som bevarar den externa Host-headern. Ser
 Lägg till `https://lego.example.org/mcp` i MCP-klienten och använd dynamisk klientregistrering. Registrerade klienter sparas i SQLite under cachekatalogen. Behåll katalogen mellan omstarter och ge enbart tjänstens användare åtkomst till den. Modeller och OAuth-sessioner ligger i minnet. Efter en omstart behöver användaren logga in igen och skapa en ny arbetsmodell.
 
 Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints samt en lokal nyckel som simulerar Googles ID-token. I en driftsatt miljö ska två tillåtna Google-konton kunna bygga och exportera egna modeller. En användare utanför allowlistan ska nekas inloggning och ett annat tillåtet konto ska nekas åtkomst till den första användarens modell.
+
+
+## Driftsätt en release i Coolify
+
+Publicera en GitHub Release med exempelvis taggen `v0.1.0`. GitHub Actions bygger en Linux-image för amd64, provar att MCP-servern startar och avvisar anonyma anrop och publicerar sedan `ghcr.io/erland/mcp-lego-construction-engine:v0.1.0`. Coolify hämtar din valda version. En förhandsrelease som `v0.1.0-rc.1` får sin egen tagg.
+
+1. Skapa en **Docker Image**-applikation i Coolify och ange den versionsmärkta GHCR-imagen. Om paketet är privat behöver bygg- och driftsättningsservern registry-åtkomst för att hämta det.
+2. Ange HTTPS-domänen och den interna porten **8000**. Sätt miljövariablerna i tabellen ovan som driftvariabler. Använd samma HTTPS-origin i Coolify, `MCP_PUBLIC_ORIGIN` och Google-callbacken.
+3. Montera en beständig volym på **`/data`** för OAuth-klientregistreringar. En bind mount på den sökvägen behöver vara skrivbar för UID/GID **10001:10001**.
+4. Packa upp officiella LDraw 2026-11 på Coolify-servern och montera katalogen som innehåller `LDConfig.ldr`, `parts/` och `p/` skrivskyddat på **`/ldraw`**. FormBlocks ingår i imagen. LDraw-biblioteket monteras separat.
+5. Driftsätt och anslut ChatGPT till **`https://<domän>/mcp`**. Verifiera med ett tillåtet konto, ett konto utanför allowlistan och två tillåtna konton med separata arbetsmodeller.
+
+För nästa release väljer du dess nya image-tagg i Coolify. Vid återställning väljer du den tidigare taggen.
