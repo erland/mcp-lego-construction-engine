@@ -28,5 +28,8 @@ steps:
       container_ci: passed
       verified_commit: eaf4bd89a3e0614857b424510a3e02fb3f1f5503
       workflow_run: 49599005505
+      coolify_compose_and_ldraw_ci: passed
+      compose_verified_commit: 712517762231596daa85ef34ff643dcdd862b106
+      compose_workflow_run: 49612077715
       first_github_release_and_ghcr_pull: pending_user_release
       live_google_chatgpt: pending_private_deployment

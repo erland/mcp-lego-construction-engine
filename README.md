@@ -56,12 +56,12 @@ Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints sa
 
 ## Driftsätt en release i Coolify
 
-Publicera en GitHub Release med exempelvis taggen `v0.1.0`. GitHub Actions bygger en Linux-image för amd64, provar att MCP-servern startar och avvisar anonyma anrop och publicerar sedan `ghcr.io/erland/mcp-lego-construction-engine:v0.1.0`. Coolify hämtar din valda version. En förhandsrelease som `v0.1.0-rc.1` får sin egen tagg.
+Publicera en GitHub Release med exempelvis taggen `v0.1.0`. GitHub Actions bygger och testar Linux-imagen för amd64 och publicerar den som `ghcr.io/erland/mcp-lego-construction-engine:v0.1.0`. En förhandsrelease som `v0.1.0-rc.1` får sin egen tagg.
 
-1. Skapa en **Docker Image**-applikation i Coolify och ange den versionsmärkta GHCR-imagen. Om paketet är privat behöver bygg- och driftsättningsservern registry-åtkomst för att hämta det.
-2. Ange HTTPS-domänen och den interna porten **8000**. Sätt miljövariablerna i tabellen ovan som driftvariabler. Använd samma HTTPS-origin i Coolify, `MCP_PUBLIC_ORIGIN` och Google-callbacken.
-3. Montera en beständig volym på **`/data`** för OAuth-klientregistreringar. En bind mount på den sökvägen behöver vara skrivbar för UID/GID **10001:10001**.
-4. Packa upp officiella LDraw 2026-11 på Coolify-servern och montera katalogen som innehåller `LDConfig.ldr`, `parts/` och `p/` skrivskyddat på **`/ldraw`**. FormBlocks ingår i imagen. LDraw-biblioteket monteras separat.
-5. Driftsätt och anslut ChatGPT till **`https://<domän>/mcp`**. Verifiera med ett tillåtet konto, ett konto utanför allowlistan och två tillåtna konton med separata arbetsmodeller.
+1. Skapa en Docker Compose-applikation i Coolify från repot och välj `/compose.yaml`. Compose-filen använder den färdigbyggda GHCR-imagen.
+2. Sätt **`ENGINE_IMAGE`** till den versionsmärkta imagen och fyll i OAuth-inställningarna i tabellen ovan. Om GHCR-paketet är privat behöver Coolify läsbehörighet till paketet.
+3. Koppla HTTPS-domänen till tjänsten **`engine`** på intern port **8000**. Använd samma origin i Coolify, `MCP_PUBLIC_ORIGIN` och Google-callbacken. Driftsätt och anslut sedan ChatGPT till **`https://<domän>/mcp`**.
 
-För nästa release väljer du dess nya image-tagg i Coolify. Vid återställning väljer du den tidigare taggen.
+Compose skapar den namngivna volymen `engine-data`. Vid första starten hämtar tjänsten det officiella LDraw-arkivet, verifierar SHA-256 för version 2026-11 och packar upp det i volymen. Efter det används de sparade filerna. Volymen sparar även SQLite-filen med OAuth-klientregistreringar. Uppdatera eller återställ genom att byta `ENGINE_IMAGE` inom samma Coolify-applikation så att volymen följer med.
+
+Första starten behöver nå LDraws nedladdningsserver. Om servern byter ut det förväntade arkivet stoppas installationen vid hashkontrollen. Om du redan har det verifierade arkivet kan du förse containern med det som en skrivskyddad fil och sätta `LEGO_LDRAW_ARCHIVE` till sökvägen inne i containern. Docker Image-läget stöder även ett redan uppackat bibliotek monterat skrivskyddat på `/ldraw`.
