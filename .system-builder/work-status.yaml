@@ -56,6 +56,8 @@ steps:
       workflow_run: 49664471876
   DEV-007:
     title: Katalogdrivna clips och stänger med flera lediga lägen
-    status: in_progress
+    status: completed
     verification:
-      clip_bar_and_regression_ci: pending
+      clip_bar_and_regression_ci: passed
+      verified_commit: ea23f6afb1a7ce96db5ef05459ab7417766b7815
+      workflow_run: 49665721449
