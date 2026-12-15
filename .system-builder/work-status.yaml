@@ -61,3 +61,8 @@ steps:
       clip_bar_and_regression_ci: passed
       verified_commit: ea23f6afb1a7ce96db5ef05459ab7417766b7815
       workflow_run: 49665721449
+  DEV-008:
+    title: Katalogdrivna klickgångjärn med kontrollerade vinkellägen
+    status: in_progress
+    verification:
+      hinge_hatch_and_regression_ci: pending

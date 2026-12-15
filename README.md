@@ -8,6 +8,8 @@ Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från
 
 Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Montering av lösa däck, andra typer av hjulpinnar, fysisk passform och rullning återstår att verifiera.
 
+Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och LDraw-primitivernas explicita klicktänder. Motorn föreslår och kontrollerar stödda vinkellägen var för sig. `hinge_angles_deg` redovisar öppningsvinkeln mellan halvorna, där 180° betyder att de ligger platt åt varsitt håll. För varianter där tänderna bara finns som inlinad geometri kan motorn sakna verifierade klicklägen. Fysisk passform och rörelsen mellan lägena är oprövade.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
@@ -20,17 +22,17 @@ export LDRAW_ROOT=/path/to/ldraw
 .venv/bin/python -m lego_engine.mcp_server --ldraw "$LDRAW_ROOT"
 ```
 
-MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för studs, axlar, pinnar samt clips och stänger och kan vara falskt när budgeten eller svarsgränsen nås.
+MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för de stödda kopplingsfamiljerna och kan vara falskt när budgeten eller svarsgränsen nås.
 
 En verifierad placering har stud- eller axelkontakt inom modellens kontrollprofil och passerar FormBlocks överlappskontroll för slutpositionen. Monteringsvägen och fysisk provbyggnation redovisas som okända respektive oprövade.
 
-## Verifiera muren, bilen, balkramen och clipsen
+## Verifiera exempelmodellerna
 
 ```bash
-WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd .venv/bin/python -m unittest discover -s tests -v
+WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd HATCH_MPD=hatch.mpd .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. CI läser alla fyra MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
+Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. Lucktestet kontrollerar två kombinationer av gångjärnshalvor och exporterar en lucka i 135° öppningsvinkel. CI läser alla fem MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
 
 ## Privat MCP-pilot över HTTPS
 

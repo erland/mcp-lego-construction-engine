@@ -104,6 +104,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_axles(call, ldraw)
         await self.exercise_pins(call)
         await self.exercise_clips(call)
+        await self.exercise_hinges(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -265,6 +266,63 @@ class WallTest(unittest.TestCase):
         selected = next(c for c in result['candidates'] if c['checks']['clip_contact'] == 'verified')
         mounted = await call('add_part', expected_revision=1, placement_id=selected['placement_id'], **reverse)
         self.assertEqual(mounted['revision'], 2)
+
+    async def exercise_hinges(self, call):
+        parts = ['3035', '3710', '3004', '44301a', '44302a', '53923']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        self.assertIn('hinge_click_2',
+                      (await call('list_parts', query='44302a', category='Hinge', **ref))['result'][0]['connections'])
+        base = await call('seed_part', expected_revision=0, part_id=parts[0], color=7, **ref)
+        revision = base['revision']
+
+        async def options(part_id, anchor_id):
+            return await call('find_placements', expected_revision=revision, part_id=part_id,
+                              anchor_id=anchor_id, limit=64, **ref)
+
+        async def place(result, choose, color):
+            nonlocal revision
+            candidate = next(c for c in result['candidates'] if choose(c))
+            step = await call('add_part', expected_revision=revision, placement_id=candidate['placement_id'], **ref)
+            revision = step['revision']
+            return step['instance_id'], candidate
+
+        for side in (-30, 30):
+            await place(await options('3710', base['instance_id']),
+                        lambda c: c['position_ldu'] == [0, -8, side] and c['quarter_turns'] == 0, 7)
+        support, _ = await place(await options('3004', base['instance_id']),
+                                 lambda c: c['position_ldu'] == [-60, -24, -10] and c['quarter_turns'] == 0, 7)
+        fixed, _ = await place(await options('44301a', support),
+                               lambda c: c['position_ldu'] == [-60, -32, -10] and c['quarter_turns'] == 0, 7)
+
+        incompatible = await options('53923', fixed)
+        self.assertEqual(incompatible['candidates'], [])
+        choices = await options('44302a', fixed)
+        latch = [p for p in choices['candidates'] if p['checks']['hinge_click_contact'] == 'verified']
+        self.assertTrue({90.0, 135.0, 180.0} <= {angle for p in latch for angle in p['hinge_angles_deg']})
+        self.assertGreater(choices['rejected'].get('collision', 0), 0)
+        lid, chosen = await place(choices, lambda c: c['hinge_angles_deg'] == [135.0]
+                                  and c['position_ldu'][1] < -32, 4)
+        after = await options('44302a', fixed)
+        self.assertFalse(any(c['hinge_angles_deg'] for c in after['candidates']))
+        model = await call('inspect_model', **ref)
+        self.assertEqual(next(p for p in model['pieces'] if p['instance_id'] == lid)['hinge_angles_deg'], [135.0])
+        self.assertIsNone(chosen['quarter_turns'])
+
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id']: row['quantity'] for row in export['bom']}, {
+            '3035': 1, '3710': 2, '3004': 1, '44301a': 1, '44302a': 1,
+        })
+        if out := os.environ.get('HATCH_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        # Another double half derives its angles from a different tooth primitive.
+        other = {'model_id': (await call('create_model', allowed_parts=['44301b', '39893']))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='44301b', **other)
+        second = await call('find_placements', expected_revision=1, part_id='39893',
+                            anchor_id=seed['instance_id'], limit=64, **other)
+        angle_set = {angle for p in second['candidates'] for angle in p['hinge_angles_deg']}
+        self.assertTrue({90.0, 135.0, 180.0} <= angle_set)
+        self.assertNotIn(157.5, angle_set)
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.
