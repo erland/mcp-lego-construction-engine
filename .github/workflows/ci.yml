@@ -37,7 +37,7 @@ jobs:
           mkdir formblocks
           tar -xzf formblocks.tar.gz --strip-components=1 -C formblocks
           unzip -q complete.zip
-      - name: Build and verify a wall over MCP
+      - name: Verify construction and account access over MCP
         shell: bash
         run: |
           PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \

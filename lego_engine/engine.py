@@ -24,6 +24,7 @@ class Piece:
 @dataclass
 class Model:
     allowed: frozenset[str]
+    owner: str | None = None
     revision: int = 0
     pieces: list[Piece] = field(default_factory=list)
     index: SpatialHash = field(default_factory=SpatialHash)
@@ -36,18 +37,18 @@ class Engine:
         self.models: dict[str, Model] = {}
         self.lock = RLock()
 
-    def create_model(self, allowed_parts=None):
+    def create_model(self, allowed_parts=None, *, owner=None):
         with self.lock:
             parts = frozenset(self.mechanics.parts if allowed_parts is None else allowed_parts)
             if missing := parts.difference(self.mechanics.parts):
                 raise ValueError(f'Unsupported parts: {", ".join(sorted(missing))}')
             model_id = uuid4().hex
-            self.models[model_id] = Model(parts)
+            self.models[model_id] = Model(parts, owner)
             return {'model_id': model_id, 'revision': 0}
 
-    def _model(self, model_id, expected_revision=None):
+    def _model(self, model_id, expected_revision=None, *, owner=None):
         model = self.models.get(model_id)
-        if model is None:
+        if model is None or model.owner != owner:
             raise ValueError('Unknown model')
         if expected_revision is not None and model.revision != expected_revision:
             raise ValueError(f'Stale revision: current revision is {model.revision}')
@@ -59,9 +60,9 @@ class Engine:
         if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
             raise ValueError('Unknown or invalid LDraw part color')
 
-    def list_parts(self, model_id, query=''):
+    def list_parts(self, model_id, query='', *, owner=None):
         with self.lock:
-            model = self._model(model_id)
+            model = self._model(model_id, owner=owner)
             return [
                 {'part_id': part, 'description': self.mechanics.parts[part]}
                 for part in sorted(model.allowed)
@@ -80,17 +81,17 @@ class Engine:
         model.pieces.append(piece)
         return {'instance_id': piece.id, **self._changed(model)}
 
-    def seed_part(self, model_id, expected_revision, part_id, color=16):
+    def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision)
+            model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
             return self._append(model, part_id, color, Pose())
 
-    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20):
+    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision)
+            model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
             if not model.pieces:
                 raise ValueError('Seed the model before searching')
@@ -145,9 +146,9 @@ class Engine:
                 'formblocks_overlap': 'verified' if contacts else 'not_applicable',
                 'assembly_path': 'unknown', 'physical_build': 'not_tested'}
 
-    def add_part(self, model_id, expected_revision, placement_id):
+    def add_part(self, model_id, expected_revision, placement_id, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision)
+            model = self._model(model_id, expected_revision, owner=owner)
             candidate = model.candidates.get(placement_id)
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
@@ -157,27 +158,27 @@ class Engine:
                 raise ValueError('Placement no longer passes the supported checks')
             return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts)
 
-    def undo(self, model_id, expected_revision):
+    def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision)
+            model = self._model(model_id, expected_revision, owner=owner)
             if not model.pieces:
                 raise ValueError('Model is empty')
             piece = model.pieces.pop()
             model.index.remove(piece.id)
             return {'instance_id': piece.id, **self._changed(model)}
 
-    def inspect_model(self, model_id):
+    def inspect_model(self, model_id, *, owner=None):
         with self.lock:
-            model = self._model(model_id)
+            model = self._model(model_id, owner=owner)
             return {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'contacts': p.contacts, 'checks': self._checks(p.contacts)}
                 for p in model.pieces
             ]}
 
-    def export_model(self, model_id, expected_revision):
+    def export_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision)
+            model = self._model(model_id, expected_revision, owner=owner)
             if not model.pieces:
                 raise ValueError('Model is empty')
             lines = ['0 FILE model.ldr', '0 LEGO Construction Engine model']
