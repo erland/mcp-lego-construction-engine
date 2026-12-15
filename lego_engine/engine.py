@@ -1,0 +1,198 @@
+"""State and construction contract shared by local MCP clients."""
+from collections import Counter
+from dataclasses import dataclass, field
+from hashlib import sha256
+from threading import RLock
+from uuid import uuid4
+
+from app.connect import Pose, SpatialHash
+
+from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
+
+MAX_POSES = 256
+
+
+@dataclass(frozen=True)
+class Piece:
+    id: str
+    part_id: str
+    color: int
+    pose: Pose
+    contacts: tuple[str, ...] = ()
+
+
+@dataclass
+class Model:
+    allowed: frozenset[str]
+    revision: int = 0
+    pieces: list[Piece] = field(default_factory=list)
+    index: SpatialHash = field(default_factory=SpatialHash)
+    candidates: dict[str, Piece] = field(default_factory=dict)
+
+
+class Engine:
+    def __init__(self, mechanics: Mechanics):
+        self.mechanics = mechanics
+        self.models: dict[str, Model] = {}
+        self.lock = RLock()
+
+    def create_model(self, allowed_parts=None):
+        with self.lock:
+            parts = frozenset(self.mechanics.parts if allowed_parts is None else allowed_parts)
+            if missing := parts.difference(self.mechanics.parts):
+                raise ValueError(f'Unsupported parts: {", ".join(sorted(missing))}')
+            model_id = uuid4().hex
+            self.models[model_id] = Model(parts)
+            return {'model_id': model_id, 'revision': 0}
+
+    def _model(self, model_id, expected_revision=None):
+        model = self.models.get(model_id)
+        if model is None:
+            raise ValueError('Unknown model')
+        if expected_revision is not None and model.revision != expected_revision:
+            raise ValueError(f'Stale revision: current revision is {model.revision}')
+        return model
+
+    def _part(self, model, part_id, color):
+        if part_id not in model.allowed:
+            raise ValueError('Part is not allowed in this model')
+        if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
+            raise ValueError('Unknown or invalid LDraw part color')
+
+    def list_parts(self, model_id, query=''):
+        with self.lock:
+            model = self._model(model_id)
+            return [
+                {'part_id': part, 'description': self.mechanics.parts[part]}
+                for part in sorted(model.allowed)
+                if query.casefold() in f'{part} {self.mechanics.parts[part]}'.casefold()
+            ]
+
+    def _changed(self, model):
+        model.revision += 1
+        model.candidates.clear()
+        return {'revision': model.revision}
+
+    def _append(self, model, part_id, color, pose, contacts=()):
+        piece = Piece(uuid4().hex, part_id, color, pose, contacts)
+        placed = self.mechanics.service.placed(piece.id, len(model.pieces), part_id, pose)
+        model.index.put(placed)
+        model.pieces.append(piece)
+        return {'instance_id': piece.id, **self._changed(model)}
+
+    def seed_part(self, model_id, expected_revision, part_id, color=16):
+        with self.lock:
+            model = self._model(model_id, expected_revision)
+            self._part(model, part_id, color)
+            if model.pieces:
+                raise ValueError('Model already has a seed')
+            return self._append(model, part_id, color, Pose())
+
+    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20):
+        with self.lock:
+            model = self._model(model_id, expected_revision)
+            self._part(model, part_id, color)
+            if not model.pieces:
+                raise ValueError('Seed the model before searching')
+            if not 1 <= limit <= 64:
+                raise ValueError('Limit must be between 1 and 64')
+            if anchor_id is None:
+                anchors = model.index.all()
+            else:
+                anchor = model.index.get(anchor_id)
+                if anchor is None:
+                    raise ValueError('Unknown anchor')
+                anchors = [anchor]
+            found = []
+            rejected = Counter()
+            budget_reached = False
+            for number, pose in enumerate(self.mechanics.proposals(part_id, anchors)):
+                if number == MAX_POSES:
+                    budget_reached = True
+                    break
+                contacts, collision = self.mechanics.check(part_id, pose, model.index)
+                if collision != 'verified':
+                    rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
+                elif not contacts or (anchor_id is not None and anchor_id not in contacts):
+                    rejected['no_free_contact'] += 1
+                else:
+                    found.append((pose, contacts))
+            found.sort(key=lambda result: (-len(result[1]), sum(v*v for v in result[0].translation),
+                                           result[0].translation, result[0].rotation))
+            candidates = []
+            for pose, contacts in found[:limit]:
+                key = repr((model_id, model.revision, part_id, color, pose)).encode()
+                candidate_id = sha256(key).hexdigest()
+                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts)
+                candidates.append({
+                    'placement_id': candidate_id, 'position_ldu': pose.translation,
+                    'quarter_turns': self._quarter_turns(pose), 'contacts': contacts,
+                    'checks': self._checks(contacts),
+                })
+            return {
+                'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
+                'complete': not budget_reached and len(found) <= limit,
+                'truncated_by': 'pose_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
+            }
+
+    @staticmethod
+    def _quarter_turns(pose):
+        return ROTATIONS.index(pose.rotation)
+
+    @staticmethod
+    def _checks(contacts):
+        return {'stud_contact': 'verified' if contacts else 'not_applicable',
+                'formblocks_overlap': 'verified' if contacts else 'not_applicable',
+                'assembly_path': 'unknown', 'physical_build': 'not_tested'}
+
+    def add_part(self, model_id, expected_revision, placement_id):
+        with self.lock:
+            model = self._model(model_id, expected_revision)
+            candidate = model.candidates.get(placement_id)
+            if candidate is None:
+                raise ValueError('Unknown placement at this revision')
+            self._part(model, candidate.part_id, candidate.color)
+            contacts, collision = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
+            if not contacts or collision != 'verified':
+                raise ValueError('Placement no longer passes the supported checks')
+            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts)
+
+    def undo(self, model_id, expected_revision):
+        with self.lock:
+            model = self._model(model_id, expected_revision)
+            if not model.pieces:
+                raise ValueError('Model is empty')
+            piece = model.pieces.pop()
+            model.index.remove(piece.id)
+            return {'instance_id': piece.id, **self._changed(model)}
+
+    def inspect_model(self, model_id):
+        with self.lock:
+            model = self._model(model_id)
+            return {'revision': model.revision, 'pieces': [
+                {'instance_id': p.id, 'part_id': p.part_id, 'color': p.color, 'position_ldu': p.pose.translation,
+                 'quarter_turns': self._quarter_turns(p.pose), 'contacts': p.contacts, 'checks': self._checks(p.contacts)}
+                for p in model.pieces
+            ]}
+
+    def export_model(self, model_id, expected_revision):
+        with self.lock:
+            model = self._model(model_id, expected_revision)
+            if not model.pieces:
+                raise ValueError('Model is empty')
+            lines = ['0 FILE model.ldr', '0 LEGO Construction Engine model']
+            for step, piece in enumerate(model.pieces):
+                if step:
+                    lines.append('0 STEP')
+                transform = ' '.join(f'{value + 0.0:.9g}' for value in piece.pose.as_list())
+                lines.append(f'1 {piece.color} {transform} {piece.part_id}.dat')
+            lines.append('0 NOFILE')
+            mpd = '\n'.join(lines) + '\n'
+            totals = Counter((piece.part_id, piece.color) for piece in model.pieces)
+            return {
+                'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
+                'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
+                'bom': [{'part_id': part, 'color': color, 'quantity': count}
+                        for (part, color), count in sorted(totals.items())],
+                'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
+            }

@@ -1,0 +1,106 @@
+"""Build and export a low wall using the actual local MCP transport."""
+import asyncio
+import hashlib
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+class WallTest(unittest.TestCase):
+    def test_build_wall_through_mcp(self):
+        asyncio.run(self.build_wall())
+
+    async def build_wall(self):
+        ldraw = Path(os.environ['LDRAW_ROOT']).resolve()
+        with tempfile.TemporaryDirectory() as cache:
+            params = StdioServerParameters(
+                command=sys.executable,
+                args=['-m', 'lego_engine.mcp_server', '--ldraw', str(ldraw), '--cache', cache],
+                env={'PYTHONPATH': os.environ['PYTHONPATH']},
+            )
+            async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                await self.exercise(session, ldraw)
+
+    async def exercise(self, session, ldraw):
+        async def call(name, expect_error=None, **args):
+            result = await session.call_tool(name, args)
+            if expect_error:
+                self.assertTrue(result.isError, name)
+                self.assertIn(expect_error, result.content[0].text)
+                return
+            self.assertFalse(result.isError, f'{name}: {result.content}')
+            return result.structuredContent
+
+        all_parts = (await call('create_model'))['model_id']
+        self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts))['result']])
+        empty = (await call('create_model', allowed_parts=[]))['model_id']
+        self.assertEqual((await call('list_parts', model_id=empty))['result'], [])
+        model = await call('create_model', allowed_parts=['3034', '3004', '3023'])
+        ref = {'model_id': model['model_id']}
+        self.assertEqual([p['part_id'] for p in (await call('list_parts', query='brick', **ref))['result']], ['3004'])
+        await call('seed_part', expect_error='not allowed', expected_revision=0, part_id='3001', **ref)
+        base = await call('seed_part', expected_revision=0, part_id='3034', color=7, **ref)
+
+        async def brick_options(revision):
+            return await call('find_placements', expected_revision=revision, part_id='3004',
+                              color=4, anchor_id=base['instance_id'], limit=64, **ref)
+
+        before = await brick_options(1)
+        self.assertFalse(before['complete'])
+        aligned = [c for c in before['candidates'] if c['quarter_turns'] == 0]
+        left = min((c for c in aligned if c['position_ldu'][0] < 0),
+                   key=lambda c: (abs(c['position_ldu'][0]), abs(c['position_ldu'][2]), c['position_ldu'][2]))
+        first = await call('add_part', expected_revision=1, placement_id=left['placement_id'], **ref)
+        await call('add_part', expect_error='Stale revision', expected_revision=1, placement_id=left['placement_id'], **ref)
+        await call('add_part', expect_error='Unknown placement', expected_revision=2, placement_id=left['placement_id'], **ref)
+        self.assertEqual(len((await call('inspect_model', **ref))['pieces']), 2)
+        after = await brick_options(2)
+        self.assertGreater(after['rejected']['collision'], 0)
+        self.assertNotIn((left['position_ldu'], 0), [(c['position_ldu'], c['quarter_turns']) for c in after['candidates']])
+        right = next(c for c in after['candidates'] if c['quarter_turns'] == 0
+                     and c['position_ldu'][0] == -left['position_ldu'][0]
+                     and c['position_ldu'][2] == left['position_ldu'][2])
+        second = await call('add_part', expected_revision=2, placement_id=right['placement_id'], **ref)
+
+        async def cap_options(revision):
+            result = await call('find_placements', expected_revision=revision, part_id='3023',
+                                color=15, anchor_id=first['instance_id'], **ref)
+            return next(c for c in result['candidates'] if c['quarter_turns'] == 0
+                        and set(c['contacts']) == {first['instance_id'], second['instance_id']})
+
+        cap = await cap_options(3)
+        await call('add_part', expected_revision=3, placement_id=cap['placement_id'], **ref)
+        await call('undo', expected_revision=4, **ref)
+        self.assertEqual(len((await call('inspect_model', **ref))['pieces']), 3)
+        cap = await cap_options(5)
+        await call('add_part', expected_revision=5, placement_id=cap['placement_id'], **ref)
+
+        export = await call('export_model', expected_revision=6, **ref)
+        self.assertEqual(export['physical_build'], 'not_tested')
+        self.assertEqual(export['sha256'], hashlib.sha256(export['mpd'].encode()).hexdigest())
+        self.assertEqual(export['bom'], [
+            {'part_id': '3004', 'color': 4, 'quantity': 2},
+            {'part_id': '3023', 'color': 15, 'quantity': 1},
+            {'part_id': '3034', 'color': 7, 'quantity': 1},
+        ])
+        lines = export['mpd'].splitlines()
+        self.assertEqual((lines[0], lines[-1], lines.count('0 STEP')), ('0 FILE model.ldr', '0 NOFILE', 3))
+        parts = [line.split() for line in lines if line.startswith('1 ')]
+        self.assertEqual([line[-1] for line in parts], ['3034.dat', '3004.dat', '3004.dat', '3023.dat'])
+        for line in parts:
+            self.assertEqual(len(line), 15)
+            self.assertTrue(all(math.isfinite(float(value)) for value in line[2:14]))
+            self.assertTrue((ldraw / 'parts' / line[-1]).is_file())
+        if out := os.environ.get('WALL_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+
+if __name__ == '__main__':
+    unittest.main()
