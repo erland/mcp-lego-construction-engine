@@ -2,7 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 from shutil import rmtree
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 RELEASE = '2026-11'
@@ -36,7 +36,8 @@ def install(directory: Path, archive: Path | None = None) -> Path:
         try:
             if archive is None:
                 archive = staging / 'complete.zip'
-                with urlopen(SOURCE, timeout=60) as response, archive.open('wb') as output:
+                request = Request(SOURCE, headers={'User-Agent': 'LEGO-Construction-Engine/1.0'})
+                with urlopen(request, timeout=60) as response, archive.open('wb') as output:
                     count = 0
                     while chunk := response.read(1024 * 1024):
                         count += len(chunk)

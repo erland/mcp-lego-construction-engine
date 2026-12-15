@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           docker build --pull --tag construction-engine:ci .
-          bash scripts/smoke-container.sh construction-engine:ci "$RUNNER_TEMP/complete.zip"
+          bash scripts/smoke-container.sh construction-engine:ci
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wall-mpd
