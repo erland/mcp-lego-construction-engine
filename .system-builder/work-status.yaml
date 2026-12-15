@@ -42,6 +42,8 @@ steps:
       workflow_run: 49660959529
   DEV-005:
     title: Katalogdrivet stöd för raka axlar och hjul med kompatibla hål
-    status: in_progress
+    status: completed
     verification:
-      axle_wheels_and_car_ci: pending
+      axle_wheels_and_car_ci: passed
+      verified_commit: a4d197907272b82e1d900ae4cd74d228bfb575e3
+      workflow_run: 49663012012
