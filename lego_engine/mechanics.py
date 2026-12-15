@@ -1,4 +1,4 @@
-"""FormBlocks integration for stud and axle connections."""
+"""FormBlocks integration for stud, axle and pin connections."""
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from itertools import permutations, product
@@ -19,6 +19,8 @@ from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({'baseplate', 'brick', 'plate', 'slope', 'tile', 'technic', 'wheel'})
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
+PIN_KINDS = frozenset({'pin', 'pin_friction'})
+SHAFT_KINDS = PIN_KINDS | {'axle'}
 ROTATIONS = tuple(rotation_about((0.0, 1.0, 0.0), turn) for turn in range(4))
 SNAP = SnapSettings(reach=0.1, ground=False)
 OVERLAP = OverlapSettings(enabled=True)
@@ -49,12 +51,18 @@ def square_rotations():
                 yield matrix
 
 
-AXLE_ROTATIONS = tuple(square_rotations())
+SHAFT_ROTATIONS = tuple(square_rotations())
 
 
-def axle_pair(moving, anchor):
-    return ((moving.kind == 'axle' and anchor.kind in AXLE_RECEPTACLES and moving.length >= anchor.length > 0)
-            or (anchor.kind == 'axle' and moving.kind in AXLE_RECEPTACLES and anchor.length >= moving.length > 0))
+def shaft_connection(moving, anchor):
+    shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
+    if not shaft.length >= bore.length > 0:
+        return None
+    if shaft.kind == 'axle' and bore.kind in AXLE_RECEPTACLES:
+        return 'axle'
+    if shaft.kind in PIN_KINDS and bore.kind == 'pin_hole':
+        return 'pin'
+    return None
 
 
 class Mechanics:
@@ -108,7 +116,7 @@ class Mechanics:
         studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
         ) if any(match(connector) for connector in info.connectors))
-        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | {'axle'}}
+        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS}
         return studs + tuple(sorted(shafts))
 
     @lru_cache(maxsize=32)
@@ -144,8 +152,8 @@ class Mechanics:
             anchor = nearby[pair.key].model_connectors[pair.index]
             if underside_stud_socket(moving) and top_stud(anchor):
                 kinds.add('stud')
-            elif axle_pair(moving, anchor):
-                kinds.add('axle')
+            elif kind := shaft_connection(moving, anchor):
+                kinds.add(kind)
             else:
                 continue
             contacts.add(pair.key)
@@ -170,14 +178,14 @@ class Mechanics:
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
-                    if not axle_pair(moving, fixed):
+                    if shaft_connection(moving, fixed) is None:
                         continue
-                    for rotation in AXLE_ROTATIONS:
+                    for rotation in SHAFT_ROTATIONS:
                         start = sub(fixed.position, apply(rotation, moving.position))
                         initial = moving.placed(Pose(rotation, start))
-                        shaft = fixed if fixed.kind == 'axle' else initial
+                        shaft = fixed if fixed.kind in SHAFT_KINDS else initial
                         # Sample both ends and the centre; FormBlocks seats each compatible pair.
-                        direction = 1 if fixed.kind == 'axle' else -1
+                        direction = 1 if shaft is fixed else -1
                         for fraction in (0.0, 0.5, 1.0):
                             shift = scale(shaft.axis, direction * fraction * shaft.length)
                             aligned = initial.moved(shift)

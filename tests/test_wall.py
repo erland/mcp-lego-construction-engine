@@ -13,7 +13,7 @@ from mcp.client.stdio import stdio_client
 
 
 class WallTest(unittest.TestCase):
-    def test_build_wall_through_mcp(self):
+    def test_build_models_through_mcp(self):
         asyncio.run(self.build_wall())
 
     async def build_wall(self):
@@ -102,6 +102,7 @@ class WallTest(unittest.TestCase):
         if out := os.environ.get('WALL_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
         await self.exercise_axles(call, ldraw)
+        await self.exercise_pins(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -162,6 +163,65 @@ class WallTest(unittest.TestCase):
         result = await call('find_placements', expected_revision=1, part_id='56145',
                             anchor_id=base['instance_id'], **second)
         self.assertTrue(any(c['checks']['axle_contact'] == 'verified' for c in result['candidates']))
+
+    async def exercise_pins(self, call):
+        parts = ['32316', '32523', '2780', '3673']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        self.assertEqual((await call('list_parts', query='2780', **ref))['result'][0]['connections'], ['pin_friction'])
+        self.assertEqual((await call('list_parts', query='3673', **ref))['result'][0]['connections'], ['pin'])
+        base = await call('seed_part', expected_revision=0, part_id=parts[0], **ref)
+        revision = base['revision']
+
+        async def options(part_id, anchor_id):
+            return await call('find_placements', expected_revision=revision, part_id=part_id,
+                              anchor_id=anchor_id, limit=64, **ref)
+
+        async def place(result, choose):
+            nonlocal revision
+            candidate = next(c for c in result['candidates'] if choose(c))
+            self.assertEqual(candidate['checks']['pin_contact'], 'verified')
+            self.assertEqual(candidate['checks']['axle_contact'], 'not_applicable')
+            step = await call('add_part', expected_revision=revision, placement_id=candidate['placement_id'], **ref)
+            revision = step['revision']
+            return step['instance_id'], candidate
+
+        crossbeams = []
+        # The client selects opposite ends and a square outline from returned placements.
+        for end, pin in ((-40, '2780'), (40, '3673')):
+            pin_id, placement = await place(
+                await options(pin, base['instance_id']),
+                lambda c: c['position_ldu'] == [0, -10, end],
+            )
+            after = await options(pin, base['instance_id'])
+            self.assertTrue(any(c['position_ldu'][2] != end for c in after['candidates']))
+            self.assertFalse(any(c['position_ldu'] == placement['position_ldu'] for c in after['candidates']))
+            beam_id, _ = await place(
+                await options('32523', pin_id),
+                lambda c: c['position_ldu'] == [20, -20, end] and abs(c['rotation_ldraw'][2]) == 1,
+            )
+            crossbeams.append(beam_id)
+
+        frame_pins = []
+        for end, beam, pin in zip((-40, 40), crossbeams, ('2780', '3673')):
+            pin_id, _ = await place(await options(pin, beam), lambda c: c['position_ldu'] == [40, -10, end])
+            frame_pins.append(pin_id)
+        _, closure = await place(
+            await options('32316', frame_pins[0]),
+            lambda c: c['position_ldu'] == [40, 0, 0] and set(c['contacts']) == set(frame_pins),
+        )
+        self.assertEqual(closure['checks']['formblocks_overlap'], 'verified')
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id']: row['quantity'] for row in export['bom']}, dict.fromkeys(parts, 2))
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 7)
+        if out := os.environ.get('FRAME_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        wrong = {'model_id': (await call('create_model', allowed_parts=['32064c', '2780', '3673']))['model_id']}
+        holder = await call('seed_part', expected_revision=0, part_id='32064c', **wrong)
+        for pin in ('2780', '3673'):
+            denied = await call('find_placements', expected_revision=1, part_id=pin,
+                                anchor_id=holder['instance_id'], **wrong)
+            self.assertEqual(denied['candidates'], [])
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.

@@ -47,3 +47,8 @@ steps:
       axle_wheels_and_car_ci: passed
       verified_commit: a4d197907272b82e1d900ae4cd74d228bfb575e3
       workflow_run: 49663012012
+  DEV-006:
+    title: Katalogdrivna Technic-pinnar och runda pinnhål
+    status: in_progress
+    verification:
+      pin_frame_and_regression_ci: pending

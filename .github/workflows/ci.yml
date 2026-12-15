@@ -38,7 +38,8 @@ jobs:
         shell: bash
         run: |
           PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
-            WALL_MPD="$RUNNER_TEMP/wall.mpd" CAR_MPD="$RUNNER_TEMP/car.mpd" python -m unittest discover -s tests -v
+            WALL_MPD="$RUNNER_TEMP/wall.mpd" CAR_MPD="$RUNNER_TEMP/car.mpd" \
+            FRAME_MPD="$RUNNER_TEMP/frame.mpd" python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
         run: |
@@ -50,6 +51,7 @@ jobs:
           tar -xzf renderer.tar.gz --strip-components=1 -C lego-renderer
           python lego-renderer/renderer/inspect_upload.py ldraw < wall.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < car.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < frame.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -63,3 +65,7 @@ jobs:
         with:
           name: car-mpd
           path: ${{ runner.temp }}/car.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: frame-mpd
+          path: ${{ runner.temp }}/frame.mpd
