@@ -1,12 +1,16 @@
 mode: CREATE
+next:
+  recommended: DEV-002
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
-    status: in_progress
+    status: completed
     verification:
       local_mcp_wall: passed
       local_renderer_preflight: passed
-      pull_request_ci: pending
+      pull_request_ci: passed
+      verified_commit: 01df2bdf31ab541c7fc9554307cc10560aa6900e
+      workflow_run: 49570835277
   DEV-002:
     title: Privat fjärråtkomst med Google-inloggning och kontoägda modeller
     status: planned
