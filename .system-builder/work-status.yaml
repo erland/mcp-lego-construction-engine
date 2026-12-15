@@ -63,6 +63,8 @@ steps:
       workflow_run: 49665721449
   DEV-008:
     title: Katalogdrivna klickgångjärn med kontrollerade vinkellägen
-    status: in_progress
+    status: completed
     verification:
-      hinge_hatch_and_regression_ci: pending
+      hinge_hatch_and_regression_ci: passed
+      verified_commit: 432045f681af62f4585959bf0488757e8893263d
+      workflow_run: 49670091611
