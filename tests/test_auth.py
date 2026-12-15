@@ -1,0 +1,178 @@
+"""Exercise the actual OAuth and HTTP MCP routes with a local Google signing key."""
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+import os
+from pathlib import Path
+import tempfile
+from time import time
+from types import SimpleNamespace
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from cryptography.hazmat.primitives.asymmetric import rsa
+import jwt
+from starlette.testclient import TestClient
+
+from lego_engine.auth import CALLBACK, GOOGLE_ISSUERS, SCOPE, Config, GoogleIdentity, GoogleOAuth
+from lego_engine.engine import Engine
+from lego_engine.mcp_server import http_app
+from lego_engine.mechanics import Mechanics
+
+ORIGIN = 'https://lego.example.org'
+REDIRECT = 'https://chatgpt.com/connector/oauth/test'
+ALICE = 'alice@example.org'
+BOB = 'bob@example.org'
+VERIFIER = 'q' * 43
+CHALLENGE = urlsafe_b64encode(sha256(VERIFIER.encode()).digest()).decode().rstrip('=')
+
+
+def query(response):
+    return {key: values[0] for key, values in parse_qs(urlsplit(response.headers['location']).query).items()}
+
+
+class SignedIdentity(GoogleIdentity):
+    def __init__(self, config):
+        super().__init__(config)
+        self.signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.keys = SimpleNamespace(get_signing_key_from_jwt=lambda _: SimpleNamespace(key=self.signing_key.public_key()))
+
+    async def exchange(self, code, nonce, verifier):
+        email, _, scenario = code.partition(':')
+        token = jwt.encode({
+            'sub': 'subject-' + email, 'email_verified': scenario != 'unverified', 'email': email,
+            'nonce': 'wrong' if scenario == 'nonce' else nonce,
+            'iss': GOOGLE_ISSUERS[0], 'aud': self.config.google_id if scenario != 'audience' else 'other',
+            'iat': int(time()), 'exp': int(time()) + 60,
+        }, self.signing_key, algorithm='RS256')
+        return self.verify(token, nonce)
+
+
+class HttpAuthTest(unittest.TestCase):
+    def test_oauth_discovery_allowlist_and_owned_models(self):
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE, BOB}), frozenset({REDIRECT}))
+        with tempfile.TemporaryDirectory() as cache:
+            storage = Path(cache) / 'oauth'
+            oauth = GoogleOAuth(config, storage, SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']).resolve(), Path(cache)))
+            with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
+                client = self.exercise(http, config)
+            restarted = GoogleOAuth(config, storage, SignedIdentity(config))
+            with TestClient(http_app(engine, restarted), base_url=ORIGIN, follow_redirects=False) as http:
+                response = http.get('/authorize', params={
+                    'client_id': client, 'redirect_uri': REDIRECT, 'response_type': 'code',
+                    'code_challenge': CHALLENGE, 'resource': config.resource,
+                })
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(response.headers['location'].startswith(ORIGIN + '/oauth/google/start?'))
+
+    def exercise(self, http, config):
+        def auth_headers(access=None):
+            headers = {'Accept': 'application/json, text/event-stream'}
+            if access:
+                headers['Authorization'] = f'Bearer {access}'
+            return headers
+
+        def mcp(method, params=None, access=None):
+            request = {'jsonrpc': '2.0', 'id': 1, 'method': method}
+            if params is not None:
+                request['params'] = params
+            return http.post('/mcp', json=request, headers=auth_headers(access))
+
+        def tool(token, name, **args):
+            response = mcp('tools/call', {'name': name, 'arguments': args}, token)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()['result']
+
+        anonymous = mcp('tools/list')
+        self.assertEqual(anonymous.status_code, 401)
+        self.assertIn(config.origin + '/.well-known/oauth-protected-resource/mcp',
+                      anonymous.headers['www-authenticate'])
+        self.assertEqual(mcp('tools/list', access='fake-token').status_code, 401)
+        self.assertEqual(http.get('/.well-known/oauth-protected-resource/mcp').json()['resource'], config.resource)
+        metadata = http.get('/.well-known/oauth-authorization-server').json()
+        self.assertEqual(metadata['issuer'].rstrip('/'), config.origin)
+        self.assertIn('S256', metadata['code_challenge_methods_supported'])
+
+        def register(uri, method='client_secret_post'):
+            return http.post('/register', json={
+                'redirect_uris': [uri], 'grant_types': ['authorization_code', 'refresh_token'],
+                'token_endpoint_auth_method': method, 'response_types': ['code'],
+            })
+
+        self.assertEqual(register('https://chatgpt.com.evil.example/callback').status_code, 400)
+        registration = register(REDIRECT)
+        self.assertEqual(registration.status_code, 201, registration.text)
+        client = registration.json()['client_id']
+        credentials = {'client_id': client, 'client_secret': registration.json()['client_secret']}
+
+        def authorize(resource=config.resource):
+            return http.get('/authorize', params={
+                'client_id': client, 'redirect_uri': REDIRECT, 'response_type': 'code', 'state': 'client-state',
+                'code_challenge': CHALLENGE, 'code_challenge_method': 'S256', 'resource': resource,
+            })
+
+        self.assertEqual(query(authorize('https://other.example/mcp'))['error'], 'invalid_request')
+
+        def login(code):
+            begin = authorize()
+            google = http.get(begin.headers['location'])
+            args = query(google)
+            self.assertEqual(args['redirect_uri'], config.callback)
+            self.assertEqual(args['code_challenge_method'], 'S256')
+            nonce = args['state']
+            self.assertEqual(http.get(CALLBACK, params={'code': code, 'state': nonce + 'x'}).status_code, 400)
+            result = http.get(CALLBACK, params={'code': code, 'state': nonce})
+            self.assertEqual(result.status_code, 303, result.text)
+            self.assertEqual(query(result)['state'], 'client-state')
+            self.assertEqual(http.get(CALLBACK, params={'code': code, 'state': nonce}).status_code, 400)
+            return query(result)
+
+        def token(code, verifier=VERIFIER, resource=config.resource):
+            return http.post('/token', data={
+                'grant_type': 'authorization_code', **credentials, 'code': code,
+                'code_verifier': verifier, 'redirect_uri': REDIRECT, 'resource': resource,
+            })
+
+        for invalid in ('unknown@example.org', ALICE + ':nonce', ALICE + ':audience', ALICE + ':unverified'):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(login(invalid)['error'], 'access_denied')
+
+        code = login(ALICE)['code']
+        self.assertEqual(token(code, 'n' * 43).json()['error'], 'invalid_grant')
+        self.assertEqual(token(code, resource='https://other.example/mcp').json()['error'], 'invalid_target')
+        alice_response = token(code)
+        self.assertEqual(alice_response.status_code, 200, alice_response.text)
+        self.assertEqual(token(code).json()['error'], 'invalid_grant')
+        alice = alice_response.json()
+        alice_access = alice['access_token']
+        bob_access = token(login(BOB)['code']).json()['access_token']
+        available = mcp('tools/list', access=alice_access).json()['result']['tools']
+        self.assertEqual(available[0]['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+        model_id = tool(alice_access, 'create_model', allowed_parts=['3023'])['structuredContent']['model_id']
+        alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
+        self.assertFalse(alice_model.get('isError', False))
+        for name, args in (
+            ('list_parts', {}), ('inspect_model', {}), ('seed_part', {'expected_revision': 1, 'part_id': '3023'}),
+            ('find_placements', {'expected_revision': 1, 'part_id': '3023'}),
+            ('add_part', {'expected_revision': 1, 'placement_id': 'other'}),
+            ('undo', {'expected_revision': 1}), ('export_model', {'expected_revision': 1}),
+        ):
+            with self.subTest(tool=name):
+                denied = tool(bob_access, name, model_id=model_id, **args)
+                self.assertTrue(denied['isError'])
+                self.assertIn('Unknown model', denied['content'][0]['text'])
+        self.assertIn('3023.dat', tool(alice_access, 'export_model', model_id=model_id,
+                                      expected_revision=1)['structuredContent']['mpd'])
+
+        refresh = {'grant_type': 'refresh_token', **credentials, 'refresh_token': alice['refresh_token']}
+        renewed = http.post('/token', data=refresh)
+        self.assertEqual(renewed.status_code, 200, renewed.text)
+        self.assertEqual(http.post('/token', data=refresh).json()['error'], 'invalid_grant')
+        self.assertEqual(mcp('tools/list', access=alice_access).status_code, 401)
+        fresh = renewed.json()
+        self.assertEqual(tool(fresh['access_token'], 'inspect_model', model_id=model_id)
+                         ['structuredContent']['revision'], 1)
+        revoked = http.post('/revoke', data={**credentials, 'token': fresh['refresh_token']})
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertEqual(mcp('tools/list', access=fresh['access_token']).status_code, 401)
+        return client

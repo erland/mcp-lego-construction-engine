@@ -13,4 +13,12 @@ steps:
       workflow_run: 49570835277
   DEV-002:
     title: Privat fjärråtkomst med Google-inloggning och kontoägda modeller
+    status: in_progress
+    verification:
+      local_http_with_simulated_google: passed
+      local_stdio_and_renderer_preflight: passed
+      pull_request_ci: pending
+      live_google_chatgpt: deferred_to_private_deployment
+  DEV-003:
+    title: Driftsätt privat pilot och verifiera Google och ChatGPT i drift
     status: planned

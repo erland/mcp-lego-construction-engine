@@ -28,6 +28,27 @@ WALL_MPD=wall.mpd .venv/bin/python -m unittest discover -s tests -v
 
 Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. CI läser den exporterade filen med LEGO Renderers egen förkontroll. Själva renderingstjänsten är separat.
 
-## Nästa leverans
+## Privat MCP-pilot över HTTPS
 
-Före fjärrdrift införs Google-inloggning, en allowlist och modellåtkomst per konto, med test i den faktiska MCP-klienten.
+HTTP-läget använder samma konstruktionsverktyg över Streamable HTTP. OAuth upptäcks via MCP-serverns metadata. Google autentiserar användaren, tjänsten kontrollerar verifierad e-post mot allowlistan och modeller kopplas till Googles stabila konto-ID. Åtkomstpolicy gäller för varje verktygsanrop.
+
+Konfigurera en Google OAuth-klient av typen **Web application**. Lägg till den fullständiga adressen för tjänstens Google-callback, exempelvis `https://lego.example.org/oauth/google/callback`. ChatGPT:s egen callback har ett annat syfte och hämtas från MCP-anslutningens inställningar.
+
+| Miljövariabel | Värde |
+| --- | --- |
+| `MCP_PUBLIC_ORIGIN` | Tjänstens externa HTTPS-origin, exempelvis `https://lego.example.org`. |
+| `GOOGLE_CLIENT_ID` | Klient-ID:t från Google Cloud. |
+| `GOOGLE_CLIENT_SECRET` | Hemligheten från Google Cloud. Sätt den i driftmiljöns hemlighetshantering. |
+| `GOOGLE_ALLOWED_EMAILS` | Kommaseparerade Google-konton, som `person@example.org`. |
+| `MCP_OAUTH_REDIRECT_URIS` | Exakta, kommaseparerade HTTPS-callbackadresser för MCP-klienterna. Använd adressen som ChatGPT visar för den aktuella anslutningen. |
+
+Starta en instans bakom en HTTPS-proxy som bevarar den externa Host-headern. Servern lyssnar på loopback som standard. Använd `--host 0.0.0.0` endast om proxyn når servern via ett internt nät eller en container. Begränsa anropsfrekvensen för de publika OAuth-endpointsen i proxyn och håll OAuth-frågesträngar utanför åtkomstloggarna.
+
+```bash
+.venv/bin/python -m lego_engine.mcp_server --transport http --ldraw "$LDRAW_ROOT" \
+  --cache /path/to/private/persistent/cache
+```
+
+Lägg till `https://lego.example.org/mcp` i MCP-klienten och använd dynamisk klientregistrering. Registrerade klienter sparas i SQLite under cachekatalogen. Behåll katalogen mellan omstarter och ge enbart tjänstens användare åtkomst till den. Modeller och OAuth-sessioner ligger i minnet. Efter en omstart behöver användaren logga in igen och skapa en ny arbetsmodell.
+
+Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints samt en lokal nyckel som simulerar Googles ID-token. I en driftsatt miljö ska två tillåtna Google-konton kunna bygga och exportera egna modeller. En användare utanför allowlistan ska nekas inloggning och ett annat tillåtet konto ska nekas åtkomst till den första användarens modell.
