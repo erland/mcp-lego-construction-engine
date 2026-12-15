@@ -1,6 +1,6 @@
 mode: CREATE
 next:
-  recommended: DEV-002
+  recommended: DEV-003
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -13,11 +13,13 @@ steps:
       workflow_run: 49570835277
   DEV-002:
     title: Privat fjärråtkomst med Google-inloggning och kontoägda modeller
-    status: in_progress
+    status: completed
     verification:
       local_http_with_simulated_google: passed
       local_stdio_and_renderer_preflight: passed
-      pull_request_ci: pending
+      pull_request_ci: passed
+      verified_commit: a26b26b5750ea0c3878f4a9a18f0d6a5f1112a14
+      workflow_run: 49577507645
       live_google_chatgpt: deferred_to_private_deployment
   DEV-003:
     title: Driftsätt privat pilot och verifiera Google och ChatGPT i drift
