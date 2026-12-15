@@ -37,7 +37,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo and export. '
-        'The pilot supports upright stud placement and reports scoped digital checks.'
+        'The pilot supports upright studs and straight axles and reports scoped digital checks.'
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)

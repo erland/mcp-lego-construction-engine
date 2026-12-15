@@ -1,6 +1,7 @@
-"""FormBlocks integration for upright stud connections."""
+"""FormBlocks integration for stud and axle connections."""
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
+from itertools import permutations, product
 from re import fullmatch
 from pathlib import Path
 from threading import RLock
@@ -9,14 +10,15 @@ from app.connect import ConnectService, OverlapSettings, Pose, SnapSettings, nei
 from app.connect import solid
 from app.connect.overlap import measure
 from app.connect.snap import snap
-from app.connect.vec import apply, rotation_about, sub
+from app.connect.vec import add, apply, determinant, rotation_about, scale, sub
 from app.library import LibraryService
 from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-STUD_CATEGORIES = frozenset({'baseplate', 'brick', 'plate', 'slope', 'tile'})
+CATALOG_CATEGORIES = frozenset({'baseplate', 'brick', 'plate', 'slope', 'tile', 'technic', 'wheel'})
+AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 ROTATIONS = tuple(rotation_about((0.0, 1.0, 0.0), turn) for turn in range(4))
 SNAP = SnapSettings(reach=0.1, ground=False)
 OVERLAP = OverlapSettings(enabled=True)
@@ -36,6 +38,23 @@ def top_stud(connector):
 
 def underside_stud_socket(connector):
     return connector.kind == 'anti_stud' and connector.axis[1] > 0.99
+
+
+def square_rotations():
+    for axes in permutations(range(3)):
+        for signs in product((1, -1), repeat=3):
+            matrix = tuple(signs[row] if axes[row] == col else 0
+                           for row in range(3) for col in range(3))
+            if determinant(matrix) == 1:
+                yield matrix
+
+
+AXLE_ROTATIONS = tuple(square_rotations())
+
+
+def axle_pair(moving, anchor):
+    return ((moving.kind == 'axle' and anchor.kind in AXLE_RECEPTACLES and moving.length >= anchor.length > 0)
+            or (anchor.kind == 'axle' and moving.kind in AXLE_RECEPTACLES and anchor.length >= moving.length > 0))
 
 
 class Mechanics:
@@ -61,7 +80,7 @@ class Mechanics:
                 current = moved_target(header)
                 continue
             category = category_of(header)
-            if kind == KIND_PART and category.casefold() in STUD_CATEGORIES:
+            if kind == KIND_PART and category.casefold() in CATALOG_CATEGORIES:
                 return CatalogPart(part_id, header.description, category)
             return None
         return None
@@ -75,20 +94,22 @@ class Mechanics:
                 continue
             header = read_header(path)
             category = category_of(header)
-            if category.casefold() in STUD_CATEGORIES and kind_of(header) == KIND_PART:
+            if category.casefold() in CATALOG_CATEGORIES and kind_of(header) == KIND_PART:
                 parts.append(CatalogPart(path.stem, header.description, category))
         return parts
 
     @lru_cache(maxsize=1024)
-    def stud_capabilities(self, part_id):
+    def capabilities(self, part_id):
         if self.catalog_part(part_id) is None:
             return ()
         info = self.info(part_id)
         if not info.found or info.shape.bounds is None:
             return ()
-        return tuple(name for name, match in (
+        studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
         ) if any(match(connector) for connector in info.connectors))
+        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | {'axle'}}
+        return studs + tuple(sorted(shafts))
 
     @lru_cache(maxsize=32)
     def info(self, part_id):
@@ -106,18 +127,33 @@ class Mechanics:
                 for piece in near:
                     overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
                     if overlap is not None and overlap.kind == 'overlap':
-                        return (), 'rejected'
+                        return (), 'rejected', ()
                     if self.solids.get(info.name) is None or self.solids.get(piece.info.name) is None:
                         collision = 'unknown'
             finally:
                 solid.use(previous)
         seat = snap(info, pose, near, registry=self.service.registry, settings=SNAP)
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
-            return (), collision
-        return tuple(sorted({pair.key for pair in seat.pairs if pair.key is not None})), collision
+            return (), collision, ()
+        contacts, kinds = set(), set()
+        nearby = {piece.key: piece for piece in near}
+        for pair in seat.pairs:
+            if pair.key is None:
+                continue
+            moving = info.connectors[pair.held].placed(pose)
+            anchor = nearby[pair.key].model_connectors[pair.index]
+            if underside_stud_socket(moving) and top_stud(anchor):
+                kinds.add('stud')
+            elif axle_pair(moving, anchor):
+                kinds.add('axle')
+            else:
+                continue
+            contacts.add(pair.key)
+        return tuple(sorted(contacts)), collision, tuple(sorted(kinds))
 
     def proposals(self, part_id, anchors):
-        underside = [c for c in self.info(part_id).connectors if underside_stud_socket(c)]
+        connectors = self.info(part_id).connectors
+        underside = [c for c in connectors if underside_stud_socket(c)]
         seen = set()
         for anchor in anchors:
             for stud in anchor.model_connectors:
@@ -129,3 +165,27 @@ class Mechanics:
                         if pose not in seen:
                             seen.add(pose)
                             yield pose
+
+        registry = self.service.registry
+        for anchor in anchors:
+            for fixed in anchor.model_connectors:
+                for moving in connectors:
+                    if not axle_pair(moving, fixed):
+                        continue
+                    for rotation in AXLE_ROTATIONS:
+                        start = sub(fixed.position, apply(rotation, moving.position))
+                        initial = moving.placed(Pose(rotation, start))
+                        shaft = fixed if fixed.kind == 'axle' else initial
+                        # Sample both ends and the centre; FormBlocks seats each compatible pair.
+                        direction = 1 if fixed.kind == 'axle' else -1
+                        for fraction in (0.0, 0.5, 1.0):
+                            shift = scale(shaft.axis, direction * fraction * shaft.length)
+                            aligned = initial.moved(shift)
+                            mate = registry.mate(aligned, fixed)
+                            if mate is None:
+                                continue
+                            position = add(add(start, shift), mate.correction.translation)
+                            pose = Pose(rotation, position)
+                            if pose not in seen:
+                                seen.add(pose)
+                                yield pose
