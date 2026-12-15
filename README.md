@@ -2,7 +2,11 @@
 
 En lokal MCP-server för att sätta ihop verkliga LDraw-delar via placeringsförslag från FormBlocks. En klient kan välja tillåtna delar, skapa modellen, placera delarna, ångra och exportera MPD med byggsteg och dellista. Modellerna finns i processens minne under den lokala MCP-sessionen.
 
-Piloten stöder upprätt montering med studs på åtta vanliga klossar och plattor. En utelämnad lista betyder alla åtta. Om klienten anger del-ID:n gäller listan för sökning, första placering och efterföljande placeringar. En tom lista är giltig. Färg är en LDraw-kod för den digitala modellen och säger inget om tillverkade färgvarianter. Antalskvoter ingår senare om det behövs.
+Katalogen läser LDraws kategorier `Baseplate`, `Brick`, `Plate`, `Slope` och `Tile`. En del måste ha geometri och minst ett kopplingsgränssnitt som FormBlocks identifierar för upprätt montering. Därför kan exempelvis en slät tile monteras ovanpå en annan del via undersidan. Vilka placeringar som kan användas avgörs genom kontroller mot den faktiska modellen.
+
+`list_parts` filtrerar på LDraw-kategori (`category`), del-ID eller beskrivning (`query`). Svaren visar delens kategori och möjliga kopplingsgränssnitt för topp och undersida. Använd `limit` och `offset` för fler träffar. Ett utelämnat delurval betyder alla stödda delar. En angiven lista med del-ID:n begränsar sökning och placering, även när listan är tom. Kända flyttade LDraw-ID:n som `3023` fungerar fortfarande när de anges uttryckligen.
+
+Färg är en LDraw-kod för den digitala modellen. Antalskvoter och mekaniska hjulkopplingar ingår i andra steg.
 
 ## Kör lokalt
 

@@ -39,7 +39,8 @@ class WallTest(unittest.TestCase):
             return result.structuredContent
 
         all_parts = (await call('create_model'))['model_id']
-        self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts))['result']])
+        self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
+        await self.exercise_catalog(call, all_parts)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
         self.assertEqual((await call('list_parts', model_id=empty))['result'], [])
         model = await call('create_model', allowed_parts=['3034', '3004', '3023'])
@@ -100,6 +101,30 @@ class WallTest(unittest.TestCase):
             self.assertTrue((ldraw / 'parts' / line[-1]).is_file())
         if out := os.environ.get('WALL_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_catalog(self, call, model_id):
+        # These choices were absent from the eight-part pilot.
+        for part_id, category in (('3002', 'Brick'), ('3010', 'Brick'), ('3021', 'Plate'),
+                                  ('4286', 'Slope'), ('3070b', 'Tile')):
+            rows = (await call('list_parts', model_id=model_id, category=category, query=part_id))['result']
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]['part_id'], rows[0]['category']), (part_id, category))
+            self.assertIn('underside_stud_socket', rows[0]['connections'])
+        first = (await call('list_parts', model_id=model_id, category='Plate', query='2 x 3', limit=1))['result']
+        second = (await call('list_parts', model_id=model_id, category='Plate', query='2 x 3', limit=1, offset=1))['result']
+        self.assertEqual((len(first), len(second)), (1, 1))
+        self.assertNotEqual(first[0]['part_id'], second[0]['part_id'])
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['4624'])
+        await call('seed_part', expect_error='unsupported', model_id=model_id,
+                   expected_revision=0, part_id='4624')
+        base = await call('seed_part', model_id=model_id, expected_revision=0, part_id='3021')
+        options = await call('find_placements', model_id=model_id, expected_revision=1,
+                             part_id='3002', anchor_id=base['instance_id'])
+        self.assertTrue(options['candidates'])
+        placed = await call('add_part', model_id=model_id, expected_revision=1,
+                            placement_id=options['candidates'][0]['placement_id'])
+        result = await call('export_model', model_id=model_id, expected_revision=placed['revision'])
+        self.assertEqual([row['part_id'] for row in result['bom']], ['3002', '3021'])
 
 
 if __name__ == '__main__':
