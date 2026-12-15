@@ -48,8 +48,12 @@ class SignedIdentity(GoogleIdentity):
 
 
 class HttpAuthTest(unittest.TestCase):
+    def test_explicit_redirect_remains_exact(self):
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE}), frozenset({REDIRECT}))
+        self.assertTrue(config.allows_redirect(REDIRECT))
+        self.assertFalse(config.allows_redirect('https://chatgpt.com/connector/oauth/other'))
     def test_oauth_discovery_allowlist_and_owned_models(self):
-        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE, BOB}), frozenset({REDIRECT}))
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE, BOB}), frozenset({'https://chatgpt.com/'}))
         with tempfile.TemporaryDirectory() as cache:
             storage = Path(cache) / 'oauth'
             oauth = GoogleOAuth(config, storage, SignedIdentity(config))
@@ -99,7 +103,18 @@ class HttpAuthTest(unittest.TestCase):
                 'token_endpoint_auth_method': method, 'response_types': ['code'],
             })
 
-        self.assertEqual(register('https://chatgpt.com.evil.example/callback').status_code, 400)
+        for disallowed in (
+            'https://chatgpt.com',
+            'https://chatgpt.com/other/path',
+            REDIRECT + '?forward=https://other.example',
+            REDIRECT + '#fragment',
+            REDIRECT + '/extra',
+            'https://chatgpt.com.evil.example/connector/oauth/test',
+            'https://chatgpt.com:444/connector/oauth/test',
+        ):
+            with self.subTest(disallowed=disallowed):
+                self.assertEqual(register(disallowed).status_code, 400)
+        self.assertEqual(register('https://chatgpt.com/connector_platform_oauth_redirect').status_code, 201)
         registration = register(REDIRECT)
         self.assertEqual(registration.status_code, 201, registration.text)
         client = registration.json()['client_id']
