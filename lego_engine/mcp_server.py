@@ -57,9 +57,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.create_model(allowed_parts, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def list_parts(model_id: str, query: str = '') -> list[dict[str, object]]:
-        """List the allowed parts, optionally filtered by ID or description."""
-        return engine.list_parts(model_id, query, owner=owner())
+    def list_parts(model_id: str, query: str = '', category: str | None = None,
+                   limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
+        """Search supported parts by ID, description or LDraw category. Page with limit and offset."""
+        return engine.list_parts(model_id, query, category, limit, offset, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16) -> dict[str, object]:

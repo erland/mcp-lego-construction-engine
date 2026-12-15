@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
+from itertools import islice
 from threading import RLock
 from uuid import uuid4
 
@@ -23,7 +24,7 @@ class Piece:
 
 @dataclass
 class Model:
-    allowed: frozenset[str]
+    allowed: frozenset[str] | None
     owner: str | None = None
     revision: int = 0
     pieces: list[Piece] = field(default_factory=list)
@@ -39,9 +40,11 @@ class Engine:
 
     def create_model(self, allowed_parts=None, *, owner=None):
         with self.lock:
-            parts = frozenset(self.mechanics.parts if allowed_parts is None else allowed_parts)
-            if missing := parts.difference(self.mechanics.parts):
-                raise ValueError(f'Unsupported parts: {", ".join(sorted(missing))}')
+            parts = None if allowed_parts is None else frozenset(allowed_parts)
+            if parts is not None:
+                unsupported = sorted(part for part in parts if not self.mechanics.stud_capabilities(part))
+                if unsupported:
+                    raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
             model_id = uuid4().hex
             self.models[model_id] = Model(parts, owner)
             return {'model_id': model_id, 'revision': 0}
@@ -55,19 +58,36 @@ class Engine:
         return model
 
     def _part(self, model, part_id, color):
-        if part_id not in model.allowed:
+        if model.allowed is not None and part_id not in model.allowed:
             raise ValueError('Part is not allowed in this model')
+        if not self.mechanics.stud_capabilities(part_id):
+            raise ValueError('Part is unsupported for upright stud placement')
         if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
             raise ValueError('Unknown or invalid LDraw part color')
 
-    def list_parts(self, model_id, query='', *, owner=None):
+    def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
-            return [
-                {'part_id': part, 'description': self.mechanics.parts[part]}
-                for part in sorted(model.allowed)
-                if query.casefold() in f'{part} {self.mechanics.parts[part]}'.casefold()
-            ]
+            if not 1 <= limit <= 64 or offset < 0:
+                raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
+            query = ' '.join(query.casefold().split())
+            category = category.strip().casefold() if category else None
+            if model.allowed is not None:
+                catalog = (self.mechanics.catalog_part(part) for part in sorted(model.allowed))
+            elif query and (match := self.mechanics.catalog_part(query)) is not None:
+                catalog = (match,)
+            else:
+                catalog = self.mechanics.catalog
+            matching = (
+                {'part_id': part.part_id, 'description': part.description, 'category': part.category,
+                 'connections': connections}
+                for part in catalog
+                if part is not None
+                and (category is None or part.category.casefold() == category)
+                and query in ' '.join(f'{part.part_id} {part.description}'.casefold().split())
+                and (connections := self.mechanics.stud_capabilities(part.part_id))
+            )
+            return list(islice(matching, offset, offset + limit))
 
     def _changed(self, model):
         model.revision += 1

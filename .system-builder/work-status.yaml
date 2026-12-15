@@ -33,3 +33,10 @@ steps:
       compose_workflow_run: 49612077715
       first_github_release_and_ghcr_pull: pending_user_release
       live_google_chatgpt: pending_private_deployment
+  DEV-004:
+    title: Katalogdrivet stöd för upprätta studkopplingar
+    status: completed
+    verification:
+      catalog_and_placement_ci: passed
+      verified_commit: 3c4fc50dab0f1a7da3341443c3b3f30676cd77ab
+      workflow_run: 49660959529
