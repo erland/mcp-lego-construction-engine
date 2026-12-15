@@ -20,6 +20,7 @@ class Piece:
     color: int
     pose: Pose
     contacts: tuple[str, ...] = ()
+    connection_types: tuple[str, ...] = ()
 
 
 @dataclass
@@ -42,7 +43,7 @@ class Engine:
         with self.lock:
             parts = None if allowed_parts is None else frozenset(allowed_parts)
             if parts is not None:
-                unsupported = sorted(part for part in parts if not self.mechanics.stud_capabilities(part))
+                unsupported = sorted(part for part in parts if not self.mechanics.capabilities(part))
                 if unsupported:
                     raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
             model_id = uuid4().hex
@@ -60,8 +61,8 @@ class Engine:
     def _part(self, model, part_id, color):
         if model.allowed is not None and part_id not in model.allowed:
             raise ValueError('Part is not allowed in this model')
-        if not self.mechanics.stud_capabilities(part_id):
-            raise ValueError('Part is unsupported for upright stud placement')
+        if not self.mechanics.capabilities(part_id):
+            raise ValueError('Part is unsupported for the current stud and axle placement families')
         if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
             raise ValueError('Unknown or invalid LDraw part color')
 
@@ -85,7 +86,7 @@ class Engine:
                 if part is not None
                 and (category is None or part.category.casefold() == category)
                 and query in ' '.join(f'{part.part_id} {part.description}'.casefold().split())
-                and (connections := self.mechanics.stud_capabilities(part.part_id))
+                and (connections := self.mechanics.capabilities(part.part_id))
             )
             return list(islice(matching, offset, offset + limit))
 
@@ -94,8 +95,8 @@ class Engine:
         model.candidates.clear()
         return {'revision': model.revision}
 
-    def _append(self, model, part_id, color, pose, contacts=()):
-        piece = Piece(uuid4().hex, part_id, color, pose, contacts)
+    def _append(self, model, part_id, color, pose, contacts=(), connection_types=()):
+        piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types)
         placed = self.mechanics.service.placed(piece.id, len(model.pieces), part_id, pose)
         model.index.put(placed)
         model.pieces.append(piece)
@@ -131,24 +132,24 @@ class Engine:
                 if number == MAX_POSES:
                     budget_reached = True
                     break
-                contacts, collision = self.mechanics.check(part_id, pose, model.index)
+                contacts, collision, connection_types = self.mechanics.check(part_id, pose, model.index)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
                 elif not contacts or (anchor_id is not None and anchor_id not in contacts):
                     rejected['no_free_contact'] += 1
                 else:
-                    found.append((pose, contacts))
+                    found.append((pose, contacts, connection_types))
             found.sort(key=lambda result: (-len(result[1]), sum(v*v for v in result[0].translation),
                                            result[0].translation, result[0].rotation))
             candidates = []
-            for pose, contacts in found[:limit]:
+            for pose, contacts, connection_types in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
-                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts)
+                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types)
                 candidates.append({
                     'placement_id': candidate_id, 'position_ldu': pose.translation,
-                    'quarter_turns': self._quarter_turns(pose), 'contacts': contacts,
-                    'checks': self._checks(contacts),
+                    'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
+                    'contacts': contacts, 'checks': self._checks(connection_types),
                 })
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
@@ -158,12 +159,13 @@ class Engine:
 
     @staticmethod
     def _quarter_turns(pose):
-        return ROTATIONS.index(pose.rotation)
+        return ROTATIONS.index(pose.rotation) if pose.rotation in ROTATIONS else None
 
     @staticmethod
-    def _checks(contacts):
-        return {'stud_contact': 'verified' if contacts else 'not_applicable',
-                'formblocks_overlap': 'verified' if contacts else 'not_applicable',
+    def _checks(connection_types):
+        return {'stud_contact': 'verified' if 'stud' in connection_types else 'not_applicable',
+                'axle_contact': 'verified' if 'axle' in connection_types else 'not_applicable',
+                'formblocks_overlap': 'verified' if connection_types else 'not_applicable',
                 'assembly_path': 'unknown', 'physical_build': 'not_tested'}
 
     def add_part(self, model_id, expected_revision, placement_id, *, owner=None):
@@ -173,10 +175,10 @@ class Engine:
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
             self._part(model, candidate.part_id, candidate.color)
-            contacts, collision = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
+            contacts, collision, connection_types = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
-            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts)
+            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types)
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -192,7 +194,8 @@ class Engine:
             model = self._model(model_id, owner=owner)
             return {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id, 'color': p.color, 'position_ldu': p.pose.translation,
-                 'quarter_turns': self._quarter_turns(p.pose), 'contacts': p.contacts, 'checks': self._checks(p.contacts)}
+                 'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
+                 'contacts': p.contacts, 'checks': self._checks(p.connection_types)}
                 for p in model.pieces
             ]}
 

@@ -101,6 +101,67 @@ class WallTest(unittest.TestCase):
             self.assertTrue((ldraw / 'parts' / line[-1]).is_file())
         if out := os.environ.get('WALL_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+        await self.exercise_axles(call, ldraw)
+
+    async def exercise_axles(self, call, ldraw):
+        parts = ['3034', '3700', '3706', '3482c01']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        self.assertEqual((await call('list_parts', category='Wheel', **ref))['result'][0]['connections'], ['axle_hole'])
+        base = await call('seed_part', expected_revision=0, part_id=parts[0], color=4, **ref)
+        revision = base['revision']
+
+        async def options(part_id, anchor_id):
+            return await call('find_placements', expected_revision=revision, part_id=part_id,
+                              anchor_id=anchor_id, limit=64, **ref)
+
+        async def place(result, choose):
+            nonlocal revision
+            candidate = next(c for c in result['candidates'] if choose(c))
+            step = await call('add_part', expected_revision=revision, placement_id=candidate['placement_id'], **ref)
+            revision = step['revision']
+            return step['instance_id'], candidate
+
+        # Design selects axles at distinct points on the chassis and one wheel at each end.
+        # All poses used for construction come from the engine's placement IDs.
+        for side in (-1, 1):
+            holder_id, holder = await place(
+                await options('3700', base['instance_id']),
+                lambda c: c['position_ldu'][0] == side * 40 and c['position_ldu'][2] == -10
+                and c['quarter_turns'] == 0,
+            )
+            axle_id, axle = await place(
+                await options('3706', holder_id),
+                lambda c: c['position_ldu'][2] == holder['position_ldu'][2]
+                and c['checks']['axle_contact'] == 'verified',
+            )
+            center = axle['position_ldu'][2]
+            left = await options('3482c01', axle_id)
+            _, wheel = await place(left, lambda c: c['position_ldu'][2] < center - 30 and c['rotation_ldraw'][4] == 1)
+            self.assertEqual(wheel['contacts'], [axle_id])
+            self.assertEqual(wheel['checks']['axle_contact'], 'verified')
+            self.assertEqual(wheel['checks']['stud_contact'], 'not_applicable')
+            self.assertEqual(wheel['checks']['physical_build'], 'not_tested')
+            right = await options('3482c01', axle_id)
+            self.assertGreater(right['rejected']['collision'], 0)
+            self.assertFalse(any(c['position_ldu'] == wheel['position_ldu'] for c in right['candidates']))
+            await place(right, lambda c: c['position_ldu'][2] > center + 30 and c['rotation_ldraw'][4] == 1)
+            self.assertFalse((await options('3482c01', axle_id))['candidates'])
+
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id']: row['quantity'] for row in export['bom']}, {
+            '3034': 1, '3700': 2, '3706': 2, '3482c01': 4,
+        })
+        lines = export['mpd'].splitlines()
+        self.assertEqual(lines.count('0 STEP'), 8)
+        self.assertTrue(all((ldraw / 'parts' / line.split()[-1]).is_file() for line in lines if line.startswith('1 ')))
+        if out := os.environ.get('CAR_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        second = {'model_id': (await call('create_model', allowed_parts=['3705', '56145']))['model_id']}
+        base = await call('seed_part', expected_revision=0, part_id='3705', **second)
+        result = await call('find_placements', expected_revision=1, part_id='56145',
+                            anchor_id=base['instance_id'], **second)
+        self.assertTrue(any(c['checks']['axle_contact'] == 'verified' for c in result['candidates']))
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.
