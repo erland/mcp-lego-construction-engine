@@ -103,6 +103,7 @@ class WallTest(unittest.TestCase):
             Path(out).write_bytes(export['mpd'].encode())
         await self.exercise_axles(call, ldraw)
         await self.exercise_pins(call)
+        await self.exercise_clips(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -222,6 +223,48 @@ class WallTest(unittest.TestCase):
             denied = await call('find_placements', expected_revision=1, part_id=pin,
                                 anchor_id=holder['instance_id'], **wrong)
             self.assertEqual(denied['candidates'], [])
+
+    async def exercise_clips(self, call):
+        parts = ['30374', '4085c', '61252', '15712']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        bars = (await call('list_parts', category='Bar', **ref))['result']
+        self.assertEqual([(part['part_id'], part['connections']) for part in bars], [('30374', ['bar'])])
+        base = await call('seed_part', expected_revision=0, part_id=parts[0], **ref)
+        revision = base['revision']
+
+        async def options(part_id):
+            return await call('find_placements', expected_revision=revision, part_id=part_id,
+                              anchor_id=base['instance_id'], limit=64, **ref)
+
+        for part_id, lower, upper in (('4085c', 8, 20), ('61252', 29, 37), ('15712', 60, 75)):
+            result = await options(part_id)
+            chosen = next(candidate for candidate in result['candidates']
+                          if lower <= candidate['position_ldu'][1] <= upper)
+            self.assertEqual(chosen['contacts'], [base['instance_id']])
+            self.assertEqual(chosen['checks']['clip_contact'], 'verified')
+            self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+            applied = await call('add_part', expected_revision=revision, placement_id=chosen['placement_id'], **ref)
+            revision = applied['revision']
+
+            later = await options(part_id)
+            self.assertGreater(later['rejected'].get('collision', 0), 0)
+            self.assertFalse(any(c['position_ldu'] == chosen['position_ldu'] and
+                                 c['rotation_ldraw'] == chosen['rotation_ldraw'] for c in later['candidates']))
+
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id']: row['quantity'] for row in export['bom']}, dict.fromkeys(parts, 1))
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 3)
+        if out := os.environ.get('CLIPS_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        # Reverse direction, with another clip and another bar from the catalog.
+        reverse = {'model_id': (await call('create_model', allowed_parts=['11090', '87994']))['model_id']}
+        clip = await call('seed_part', expected_revision=0, part_id='11090', **reverse)
+        result = await call('find_placements', expected_revision=1, part_id='87994',
+                            anchor_id=clip['instance_id'], **reverse)
+        selected = next(c for c in result['candidates'] if c['checks']['clip_contact'] == 'verified')
+        mounted = await call('add_part', expected_revision=1, placement_id=selected['placement_id'], **reverse)
+        self.assertEqual(mounted['revision'], 2)
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.
