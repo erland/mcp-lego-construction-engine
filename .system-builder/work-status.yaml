@@ -54,3 +54,10 @@ steps:
       pin_frame_and_regression_ci: passed
       verified_commit: 41292606c489f0a7e5527ae8cf91f6cddc26ef60
       workflow_run: 49664471876
+  DEV-007:
+    title: Katalogdrivna clips och stänger med flera lediga lägen
+    status: completed
+    verification:
+      clip_bar_and_regression_ci: passed
+      verified_commit: ea23f6afb1a7ce96db5ef05459ab7417766b7815
+      workflow_run: 49665721449

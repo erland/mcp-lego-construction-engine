@@ -1,7 +1,8 @@
-"""FormBlocks integration for stud, axle and pin connections."""
+"""FormBlocks integration for studs, axles, pins, clips and bars."""
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from itertools import permutations, product
+from math import ceil
 from re import fullmatch
 from pathlib import Path
 from threading import RLock
@@ -17,10 +18,10 @@ from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-CATALOG_CATEGORIES = frozenset({'baseplate', 'brick', 'plate', 'slope', 'tile', 'technic', 'wheel'})
+CATALOG_CATEGORIES = frozenset({'antenna', 'bar', 'baseplate', 'brick', 'plate', 'slope', 'tile', 'technic', 'wheel'})
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
-SHAFT_KINDS = PIN_KINDS | {'axle'}
+SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}
 ROTATIONS = tuple(rotation_about((0.0, 1.0, 0.0), turn) for turn in range(4))
 SNAP = SnapSettings(reach=0.1, ground=False)
 OVERLAP = OverlapSettings(enabled=True)
@@ -54,7 +55,7 @@ def square_rotations():
 SHAFT_ROTATIONS = tuple(square_rotations())
 
 
-def shaft_connection(moving, anchor):
+def linear_connection(moving, anchor):
     shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
     if not shaft.length >= bore.length > 0:
         return None
@@ -62,7 +63,21 @@ def shaft_connection(moving, anchor):
         return 'axle'
     if shaft.kind in PIN_KINDS and bore.kind == 'pin_hole':
         return 'pin'
+    if shaft.kind == 'bar' and bore.kind == 'clip':
+        return 'clip'
     return None
+
+
+def placement_probes(shaft, connector, family):
+    if family != 'clip':
+        return (0.0, shaft.length / 2, shaft.length)
+    # Probe the usable span at up to half a clip width, capped for long bars.
+    half = connector.length / 2
+    span = shaft.length - connector.length
+    steps = min(16, max(1, ceil(span / half)))
+    positions = dict.fromkeys((half, shaft.length / 2, shaft.length - half))
+    positions.update(dict.fromkeys(half + span * step / steps for step in range(1, steps)))
+    return tuple(positions)
 
 
 class Mechanics:
@@ -116,7 +131,7 @@ class Mechanics:
         studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
         ) if any(match(connector) for connector in info.connectors))
-        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS}
+        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip'}}
         return studs + tuple(sorted(shafts))
 
     @lru_cache(maxsize=32)
@@ -152,7 +167,7 @@ class Mechanics:
             anchor = nearby[pair.key].model_connectors[pair.index]
             if underside_stud_socket(moving) and top_stud(anchor):
                 kinds.add('stud')
-            elif kind := shaft_connection(moving, anchor):
+            elif kind := linear_connection(moving, anchor):
                 kinds.add(kind)
             else:
                 continue
@@ -178,16 +193,17 @@ class Mechanics:
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
-                    if shaft_connection(moving, fixed) is None:
+                    family = linear_connection(moving, fixed)
+                    if family is None:
                         continue
                     for rotation in SHAFT_ROTATIONS:
                         start = sub(fixed.position, apply(rotation, moving.position))
                         initial = moving.placed(Pose(rotation, start))
                         shaft = fixed if fixed.kind in SHAFT_KINDS else initial
-                        # Sample both ends and the centre; FormBlocks seats each compatible pair.
+                        connector = initial if shaft is fixed else fixed
                         direction = 1 if shaft is fixed else -1
-                        for fraction in (0.0, 0.5, 1.0):
-                            shift = scale(shaft.axis, direction * fraction * shaft.length)
+                        for distance in placement_probes(shaft, connector, family):
+                            shift = scale(shaft.axis, direction * distance)
                             aligned = initial.moved(shift)
                             mate = registry.mate(aligned, fixed)
                             if mate is None:

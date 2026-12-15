@@ -2,11 +2,11 @@
 
 En lokal MCP-server för att sätta ihop verkliga LDraw-delar via placeringsförslag från FormBlocks. En klient kan välja tillåtna delar, skapa modellen, placera delarna, ångra och exportera MPD med byggsteg och dellista. Modellerna finns i processens minne under den lokala MCP-sessionen.
 
-Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från FormBlocks. Upprätta studs stöds för `Baseplate`, `Brick`, `Plate`, `Slope` och `Tile`. Kategorierna `Technic` och `Wheel` omfattar även raka axlar och kompatibla hål. Det gäller till exempel hjul med kryssaxelhål, även kompletta hjul med däck som är definierade som en del i LDraw. Technic-kategorin omfattar också släta pinnar och friktionspinnar med geometri för runda pinnhål.
+Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från FormBlocks. Upprätta studs stöds för `Baseplate`, `Brick`, `Plate`, `Slope` och `Tile`. Kategorierna `Technic` och `Wheel` omfattar även raka axlar och kompatibla hål. Det gäller till exempel hjul med kryssaxelhål, även kompletta hjul med däck som är definierade som en del i LDraw. Technic-kategorin omfattar också släta pinnar och friktionspinnar med geometri för runda pinnhål. Kategorierna `Bar` och `Antenna` samt delar med clips eller handtag i de andra stödda kategorierna kan monteras via clips och stänger.
 
 `list_parts` filtrerar på LDraw-kategori (`category`), del-ID eller beskrivning (`query`). Svaren visar delens kategori och möjliga kopplingsgränssnitt. Använd `limit` och `offset` för fler träffar. Ett utelämnat delurval betyder alla stödda delar. En angiven lista med del-ID:n begränsar sökning och placering, även när listan är tom. Kända flyttade LDraw-ID:n som `3023` fungerar fortfarande när de anges uttryckligen.
 
-Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. MCP redovisar stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Montering av lösa däck, andra typer av hjulpinnar, fysisk passform och rullning återstår att verifiera.
+Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Montering av lösa däck, andra typer av hjulpinnar, fysisk passform och rullning återstår att verifiera.
 
 ## Kör lokalt
 
@@ -20,17 +20,17 @@ export LDRAW_ROOT=/path/to/ldraw
 .venv/bin/python -m lego_engine.mcp_server --ldraw "$LDRAW_ROOT"
 ```
 
-MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för studs, axlar och pinnar och kan vara falskt när budgeten eller svarsgränsen nås.
+MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för studs, axlar, pinnar samt clips och stänger och kan vara falskt när budgeten eller svarsgränsen nås.
 
 En verifierad placering har stud- eller axelkontakt inom modellens kontrollprofil och passerar FormBlocks överlappskontroll för slutpositionen. Monteringsvägen och fysisk provbyggnation redovisas som okända respektive oprövade.
 
-## Verifiera muren, bilen och balkramen
+## Verifiera muren, bilen, balkramen och clipsen
 
 ```bash
-WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd .venv/bin/python -m unittest discover -s tests -v
+WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. CI läser alla tre MPD-filer med LEGO Renderers egen förkontroll. Själva renderingstjänsten är separat.
+Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. CI läser alla fyra MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
 
 ## Privat MCP-pilot över HTTPS
 
