@@ -40,7 +40,7 @@ Konfigurera en Google OAuth-klient av typen **Web application**. Lägg till den 
 | `GOOGLE_CLIENT_ID` | Klient-ID:t från Google Cloud. |
 | `GOOGLE_CLIENT_SECRET` | Hemligheten från Google Cloud. Sätt den i driftmiljöns hemlighetshantering. |
 | `GOOGLE_ALLOWED_EMAILS` | Kommaseparerade Google-konton, som `person@example.org`. |
-| `MCP_OAUTH_REDIRECT_URIS` | Exakta, kommaseparerade HTTPS-callbackadresser för MCP-klienterna. Använd adressen som ChatGPT visar för den aktuella anslutningen. |
+| `MCP_OAUTH_REDIRECT_URIS` | Sätt `https://chatgpt.com` för ChatGPTs dokumenterade OAuth-callbacks utan att känna till anslutningens callback-ID. Alternativt anger du exakta, kommaseparerade HTTPS-callbackadresser. |
 
 Starta en instans bakom en HTTPS-proxy som bevarar den externa Host-headern. Servern lyssnar på loopback som standard. Använd `--host 0.0.0.0` endast om proxyn når servern via ett internt nät eller en container. Begränsa anropsfrekvensen för de publika OAuth-endpointsen i proxyn och håll OAuth-frågesträngar utanför åtkomstloggarna.
 

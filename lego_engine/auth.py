@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from os import environ
 from pathlib import Path
+from re import fullmatch
 from secrets import compare_digest, token_urlsafe
 import sqlite3
 from time import time
@@ -37,6 +38,9 @@ CODE_SECONDS = 60
 ACCESS_SECONDS = 3600
 SESSION_SECONDS = 7 * 86400
 NO_CACHE = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+CHATGPT_ORIGIN = 'https://chatgpt.com/'
+CHATGPT_LEGACY_CALLBACK = CHATGPT_ORIGIN + 'connector_platform_oauth_redirect'
+CHATGPT_CALLBACK_PATTERN = r'https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+'
 
 
 def https_url(value, *, origin=False):
@@ -71,6 +75,14 @@ class Config:
         if not emails or any('@' not in email for email in emails) or not redirects:
             raise ValueError('Configure allowed Google emails and OAuth redirect URLs')
         return cls(origin, required('GOOGLE_CLIENT_ID'), required('GOOGLE_CLIENT_SECRET'), emails, redirects)
+
+    def allows_redirect(self, uri: str) -> bool:
+        if uri == CHATGPT_ORIGIN:
+            return False
+        return uri in self.redirects or (
+            CHATGPT_ORIGIN in self.redirects
+            and (uri == CHATGPT_LEGACY_CALLBACK or fullmatch(CHATGPT_CALLBACK_PATTERN, uri) is not None)
+        )
 
     @property
     def resource(self):
@@ -165,7 +177,7 @@ class GoogleOAuth:
         return OAuthClientInformationFull.model_validate_json(row[0]) if row else None
 
     async def register_client(self, client_info: OAuthClientInformationFull):
-        if not client_info.redirect_uris or any(str(uri) not in self.config.redirects for uri in client_info.redirect_uris):
+        if not client_info.redirect_uris or any(not self.config.allows_redirect(str(uri)) for uri in client_info.redirect_uris):
             raise RegistrationError('invalid_redirect_uri', 'Redirect URL is not configured')
         with closing(sqlite3.connect(self.client_store)) as db, db:
             inserted = db.execute(
@@ -188,7 +200,7 @@ class GoogleOAuth:
     async def authorize(self, client, params):
         if params.resource not in (None, self.config.resource):
             raise AuthorizeError('invalid_request', 'Unknown MCP resource')
-        if str(params.redirect_uri) not in self.config.redirects:
+        if not self.config.allows_redirect(str(params.redirect_uri)):
             raise AuthorizeError('invalid_request', 'Redirect URL is not configured')
         if params.scopes and params.scopes != [SCOPE]:
             raise AuthorizeError('invalid_scope', 'Unknown construction scope')
