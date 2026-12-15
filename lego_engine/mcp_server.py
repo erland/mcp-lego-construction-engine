@@ -1,5 +1,6 @@
 """MCP tools for local stdio or authenticated Streamable HTTP."""
 import argparse
+from os import environ
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -10,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolicy
 from .engine import Engine
+from .ldraw_install import install
 from .mechanics import Mechanics
 
 
@@ -104,6 +106,8 @@ def http_app(engine: Engine, oauth: GoogleOAuth):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ldraw', required=True, type=Path)
+    parser.add_argument('--install-ldraw', action='store_true',
+                        help='Install the pinned LDraw library under --ldraw if needed')
     parser.add_argument('--cache', type=Path, default=Path('.cache/construction-engine'))
     parser.add_argument('--transport', choices=('stdio', 'http'), default='stdio')
     parser.add_argument('--host', default='127.0.0.1')
@@ -115,7 +119,14 @@ def main():
             oauth = GoogleOAuth(Config.from_env(), args.cache / 'oauth')
         except ValueError as error:
             parser.error(str(error))
-    engine = Engine(Mechanics(args.ldraw, args.cache))
+    ldraw = args.ldraw
+    if args.install_ldraw:
+        archive = environ.get('LEGO_LDRAW_ARCHIVE')
+        try:
+            ldraw = install(ldraw, Path(archive) if archive else None)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f'LDraw installation failed: {error}\n')
+    engine = Engine(Mechanics(ldraw, args.cache))
     if oauth is None:
         server_for(engine).run(transport='stdio')
     else:

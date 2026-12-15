@@ -34,7 +34,7 @@ jobs:
             --label "org.opencontainers.image.version=${IMAGE##*:}" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           bash scripts/fetch-test-ldraw.sh "$RUNNER_TEMP"
-          bash scripts/smoke-container.sh "$IMAGE" "$RUNNER_TEMP/ldraw"
+          bash scripts/smoke-container.sh "$IMAGE" "$RUNNER_TEMP/complete.zip"
       - name: Publish to GHCR
         shell: bash
         env:

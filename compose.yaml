@@ -1,0 +1,33 @@
+services:
+  engine:
+    image: ${ENGINE_IMAGE:?Set the versioned GHCR image}
+    restart: unless-stopped
+    command:
+      - python
+      - -m
+      - lego_engine.mcp_server
+      - --transport
+      - http
+      - --host
+      - 0.0.0.0
+      - --port
+      - '8000'
+      - --ldraw
+      - /data/ldraw
+      - --install-ldraw
+      - --cache
+      - /data
+    environment:
+      MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set the Google client ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set the Google client secret}
+      GOOGLE_ALLOWED_EMAILS: ${GOOGLE_ALLOWED_EMAILS:?Set the Google allowlist}
+      MCP_OAUTH_REDIRECT_URIS: ${MCP_OAUTH_REDIRECT_URIS:?Set the MCP client callback URLs}
+      LEGO_LDRAW_ARCHIVE: ${LEGO_LDRAW_ARCHIVE:-}
+    expose:
+      - '8000'
+    volumes:
+      - engine-data:/data
+
+volumes:
+  engine-data:
