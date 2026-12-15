@@ -49,6 +49,8 @@ steps:
       workflow_run: 49663012012
   DEV-006:
     title: Katalogdrivna Technic-pinnar och runda pinnhål
-    status: in_progress
+    status: completed
     verification:
-      pin_frame_and_regression_ci: pending
+      pin_frame_and_regression_ci: passed
+      verified_commit: 41292606c489f0a7e5527ae8cf91f6cddc26ef60
+      workflow_run: 49664471876
