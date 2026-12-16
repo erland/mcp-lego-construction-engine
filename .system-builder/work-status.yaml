@@ -96,3 +96,8 @@ steps:
       wheel_arches_and_regression_ci: passed
       verified_commit: fd3680a64bde34cb2749d44ccdcd3d7ab423c88d
       workflow_run: 49730596570
+  DEV-013:
+    title: Fler fälgnav för City-hjulpinnar
+    status: in_progress
+    verification:
+      rim_hubs_and_regression_ci: pending

@@ -107,6 +107,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
         await self.exercise_city_wheels(call)
+        await self.exercise_rim_hubs(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -449,6 +450,40 @@ class WallTest(unittest.TestCase):
         low_arch = await options('28326', plate['instance_id'], 1)
         await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
 
+    async def exercise_rim_hubs(self, call):
+        rims = {'4624': 30, '30027b': 32, '30027c': 32, '30027d': 32, '6014b': 30}
+        parts = ['4600', '4489b', *rims]
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        revision = mount['revision']
+
+        async def options(part):
+            return await call('find_placements', expected_revision=revision, part_id=part,
+                              anchor_id=mount['instance_id'], **ref)
+
+        for part, x in rims.items():
+            rows = (await call('list_parts', category='Wheel', query=part, **ref))['result']
+            self.assertIn('wheel_pin_bore', rows[0]['connections'])
+            results = await options(part)
+            self.assertEqual({tuple(c['position_ldu']) for c in results['candidates']}, {(-x, 5, 0), (x, 5, 0)})
+
+        # A known bore is useful only when the rest of the wheel clears the holder.
+        large_wheel = await options('4489b')
+        self.assertFalse(large_wheel['candidates'])
+        self.assertGreater(large_wheel['rejected']['collision'], 0)
+
+        for part, x in (('4624', -30), ('30027b', 32)):
+            results = await options(part)
+            choice = next(c for c in results['candidates'] if c['position_ldu'] == [x, 5, 0])
+            self.assertEqual(choice['checks']['wheel_pin_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            placed = await call('add_part', expected_revision=revision, placement_id=choice['placement_id'], **ref)
+            revision = placed['revision']
+
+        self.assertFalse((await options('6014b'))['candidates'])
+        model = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id'] for r in model['bom']}, {'4600', '4624', '30027b'})
+
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
@@ -519,9 +554,9 @@ class WallTest(unittest.TestCase):
         second = (await call('list_parts', model_id=model_id, category='Plate', query='2 x 3', limit=1, offset=1))['result']
         self.assertEqual((len(first), len(second)), (1, 1))
         self.assertNotEqual(first[0]['part_id'], second[0]['part_id'])
-        await call('create_model', expect_error='Unsupported parts', allowed_parts=['4624'])
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['3641'])
         await call('seed_part', expect_error='unsupported', model_id=model_id,
-                   expected_revision=0, part_id='4624')
+                   expected_revision=0, part_id='3641')
         base = await call('seed_part', model_id=model_id, expected_revision=0, part_id='3021')
         options = await call('find_placements', model_id=model_id, expected_revision=1,
                              part_id='3002', anchor_id=base['instance_id'])

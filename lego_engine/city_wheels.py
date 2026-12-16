@@ -42,22 +42,43 @@ class WheelPin(Kind):
         return None
 
 
+# Each profile describes the mounting face and the inward end of its bore
+# in source-primitive coordinates. The two rim fragments are not full parts.
+BORE_PROFILES = {
+    '11208s02.dat': (
+        ((0, 0, -12.5), (0, 0, -2.419)),
+        ((0, 0, 12.5), (0, 0, 2.419)),
+    ),
+    '4624s01.dat': (((0, 0, 8), (0, 0, -2)),),
+    'wpinhol2.dat': (((0, -1, 0), (0, 0, 0)),),
+}
+
+
 class WheelBore(Kind):
     name = BORE
+    version = '2'
 
     def claims(self, file_name):
-        # Each radial half of this LDraw hub has both ends of the bore.
-        return file_name == '11208s02.dat'
+        return file_name in BORE_PROFILES
 
     def from_reference(self, file_name, transform):
-        axis = transform.direction(Z)
-        if not isclose(length(axis), 1, abs_tol=EPSILON):
-            return []
-        return [
-            make(BORE, transform.point((0, 0, sign * 12.5)), scale(axis, sign),
-                 length=12.5 - 2.419, source=file_name)
-            for sign in (-1, 1)
-        ]
+        contacts = []
+        for face, inner in BORE_PROFILES[file_name]:
+            mouth = transform.point(face)
+            outward = sub(mouth, transform.point(inner))
+            depth = length(outward)
+            if depth <= EPSILON or not unit_radial_plane(transform, sub(face, inner), outward):
+                continue
+            contacts.append(make(BORE, mouth, outward, length=depth, source=file_name))
+        return contacts
+
+
+def unit_radial_plane(transform, local_axis, placed_axis):
+    radial = [column(transform.rotation, i) for i in range(3) if not local_axis[i]]
+    a, b = radial
+    axis = scale(placed_axis, 1 / length(placed_axis))
+    return (all(isclose(length(vector), 1, abs_tol=EPSILON) for vector in radial)
+            and max(abs(dot(a, b)), abs(dot(a, axis)), abs(dot(b, axis))) < EPSILON)
 
 
 @dataclass(frozen=True)
