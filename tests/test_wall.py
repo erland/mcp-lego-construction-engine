@@ -114,6 +114,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_wide_wheels(call)
         await self.exercise_brackets(call)
         await self.exercise_wings_and_arches(call)
+        await self.exercise_accessories(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -787,6 +788,70 @@ class WallTest(unittest.TestCase):
             export = await call('export_model', expected_revision=revision, **ref)
             self.assertEqual(sum(r['quantity'] for r in export['bom']), 5)
             if arch == '92950' and (out := os.environ.get('ARCH_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_accessories(self, call):
+        all_parts = (await call('create_model'))['model_id']
+        for part, category, connection in (
+            ('30150', 'Container', 'underside_stud_socket'),
+            ('4599b', 'Tap', 'underside_stud_socket'),
+            ('90397', 'Minifig Accessory', 'underside_stud_socket'),
+            *((part, 'Minifig Accessory', 'bar') for part in ('64644', '92585', '76700', '4349')),
+        ):
+            rows = (await call('list_parts', model_id=all_parts, category=category, query=part))['result']
+            self.assertIn(connection, next(row['connections'] for row in rows if row['part_id'] == part))
+        # Unsupported flexible assemblies and parts without a known connection
+        # must neither enter the catalogue nor be usable through a restricted list.
+        for part in ('76384', '60169', '88704', '30162'):
+            rows = (await call('list_parts', model_id=all_parts, category='Minifig Accessory', query=part))['result']
+            self.assertNotIn(part, [r['part_id'] for r in rows])
+            await call('create_model', expect_error='Unsupported parts', allowed_parts=[part])
+
+        # Containers, taps and surfboards all use the same stud placement path.
+        for part, base, mount, turn, top in (
+            ('30150', '3021', (0, -8, 0), 0, '3023'),
+            ('4599b', '3024', (0, -24, 0), 0, '3070b'),
+            ('90397', '3023', (0, -8, 0), 1, '3023'),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=[part, base, top]))['model_id']}
+            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=seed['instance_id'], color=4, limit=64, **ref)
+            choice = next(c for c in options['candidates']
+                          if tuple(c['position_ldu']) == mount and c['quarter_turns'] == turn)
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            holder = await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=2, part_id=top,
+                                 anchor_id=holder['instance_id'], color=15, limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['checks']['stud_contact'] == 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=choice['placement_id'], **ref)
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 3)
+
+        # A normal clip on a plate accepts rigid accessory handles.
+        for tool in ('64644', '92585', '76700', '4349'):
+            ref = {'model_id': (await call('create_model', allowed_parts=['3024', '15712', tool]))['model_id']}
+            seed = await call('seed_part', expected_revision=0, part_id='3024', color=7, **ref)
+            options = await call('find_placements', expected_revision=1, part_id='15712', color=0,
+                                 anchor_id=seed['instance_id'], **ref)
+            choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
+            clip = await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=2, part_id=tool, color=4,
+                                 anchor_id=clip['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=choice['placement_id'], **ref)
+            after = await call('find_placements', expected_revision=3, part_id=tool, color=4,
+                               anchor_id=clip['instance_id'], limit=64, **ref)
+            self.assertFalse(any(c['position_ldu'] == choice['position_ldu']
+                                 and c['rotation_ldraw'] == choice['rotation_ldraw']
+                                 for c in after['candidates']))
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
+                             {'3024': 1, '15712': 1, tool: 1})
+            if tool == '76700' and (out := os.environ.get('ACCESSORY_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_side_studs(self, call):

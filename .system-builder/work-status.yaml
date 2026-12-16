@@ -145,3 +145,10 @@ steps:
       wings_arches_and_regression_ci: passed
       verified_commit: e337b0012fcdd9e4259b3c9cdff5760b59e3de35
       workflow_run: 49802555697
+  DEV-020:
+    title: Katalogdrivna behållare, kranar och styva minifigurtillbehör
+    status: completed
+    verification:
+      accessories_and_regression_ci: passed
+      verified_commit: cef2e333b92f7cc15bf7f1e18d5e3fdb0b14e1b0
+      workflow_run: 49820404564
