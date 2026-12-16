@@ -112,6 +112,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hollow_wheel_pins(call)
         await self.exercise_vehicle_base(call)
         await self.exercise_wide_wheels(call)
+        await self.exercise_brackets(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -650,6 +651,57 @@ class WallTest(unittest.TestCase):
         small = await call('seed_part', expected_revision=0, part_id='4600', **ref)
         revision = small['revision']
         self.assertFalse(await options('55981', small['instance_id']))
+
+    async def exercise_brackets(self, call):
+        # Both upward and downward brackets, plus stepped stud holders.
+        cases = (
+            ('73562', '3022', (0, -32, 30), '3022', (0, -16, 0), False),
+            ('5712', '3623', (0, -32, 0), '3623', (0, -40, 0), False),
+            ('36840', '3024', (0, -8, 0), '3070b', (0, -10, -22), True),
+            ('73825', '3024', (0, -8, 0), '3069b', (0, -20, -22), True),
+            ('99207', '3023', (0, -8, 0), '3068b', (0, -20, -22), True),
+            ('99781', '3023', (0, -8, 0), '3069b', (0, 2, -22), True),
+            ('44728', '3023', (0, -8, 0), '3068b', (0, 12, -22), True),
+            ('2436a', '3023', (0, -8, 0), '2431', (0, 2, -22), True),
+        )
+        model = await call('create_model')
+        rows = (await call('list_parts', model_id=model['model_id'], category='Bracket', limit=64))['result']
+        catalog = {row['part_id']: row['connections'] for row in rows}
+        for bracket, base, mount, panel, target, side in cases:
+            self.assertIn('underside_stud_socket', catalog[bracket])
+            self.assertIn('side_stud' if side else 'top_stud', catalog[bracket])
+            ref = {'model_id': (await call('create_model', allowed_parts=[base, bracket, panel]))['model_id']}
+            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            options = await call('find_placements', expected_revision=1, part_id=bracket,
+                                 anchor_id=seed['instance_id'], color=4, limit=64, **ref)
+            chosen = next(c for c in options['candidates']
+                          if tuple(c['position_ldu']) == mount and c['quarter_turns'] == 0)
+            self.assertEqual(chosen['checks']['stud_contact'], 'verified')
+            self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+            holder = await call('add_part', expected_revision=1, placement_id=chosen['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=2, part_id=panel,
+                                 anchor_id=holder['instance_id'], color=15, limit=64,
+                                 side_studs_only=side, **ref)
+            chosen = next(c for c in options['candidates'] if tuple(c['position_ldu']) == target
+                          and c['quarter_turns'] == (None if side else 0))
+            self.assertEqual(chosen['checks']['stud_contact'], 'verified')
+            self.assertEqual(chosen['checks']['side_stud_contact'], 'verified' if side else 'not_applicable')
+            self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=chosen['placement_id'], **ref)
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 3)
+            if bracket == '44728' and (out := os.environ.get('BRACKET_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        # The downward flange may hang over an edge, not intersect a plate.
+        ref = {'model_id': (await call('create_model', allowed_parts=['3022', '99781']))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3022', **ref)
+        options = await call('find_placements', expected_revision=1, part_id='99781',
+                             anchor_id=seed['instance_id'], limit=64, **ref)
+        locations = {(tuple(c['position_ldu']), c['quarter_turns']) for c in options['candidates']}
+        self.assertIn(((0, -8, -10), 0), locations)
+        self.assertNotIn(((0, -8, 10), 0), locations)
+        self.assertGreater(options['rejected']['collision'], 0)
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

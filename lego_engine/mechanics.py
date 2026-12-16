@@ -23,7 +23,7 @@ from . import city_wheels, click_hinges, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
-    'antenna', 'bar', 'baseplate', 'brick', 'car', 'hinge', 'panel', 'plate',
+    'antenna', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'hinge', 'panel', 'plate',
     'slope', 'technic', 'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -169,10 +169,15 @@ class Mechanics:
     def info(self, part_id):
         info = self.service.info(f'{part_id}.dat')
         part = self.catalog_part(part_id)
-        if (part is not None and part.category.casefold() == 'car'
+        if (part is not None and part.category.casefold() in {'car', 'bracket'}
                 and info.found and not any(underside_stud_socket(c) for c in info.connectors)):
             source = self.root / 'parts' / f'{part_id}.dat'
-            sockets = stud_cavities.underside_sockets(source, self.service, info)
+            primitives = ('box5.dat',)
+            if part.category.casefold() == 'bracket':
+                # The flange can extend below the mounting plate. Partial
+                # cavity primitives still require the complete mesh checks.
+                primitives = stud_cavities.BRACKET_BOXES
+            sockets = stud_cavities.underside_sockets(source, self.service, info, primitives=primitives)
             if sockets:
                 return replace(info, connectors=(*info.connectors, *sockets))
         if part is not None and part.category.casefold() == 'wheel' and info.found:
@@ -225,6 +230,29 @@ class Mechanics:
                 return solid.meet(tyre_sol, tyre_pose, rim_sol, rim_pose).depth > OVERLAP.tolerance
         return True
 
+    @lru_cache(maxsize=16)
+    def bracket_solid(self, part_id):
+        info = self.info(part_id)
+        shape = self.solids.get(info.name)
+        part = self.catalog_part(part_id)
+        if shape is None or part is None or part.category.casefold() != 'bracket':
+            return shape
+        if not any(c.source == stud_cavities.BRACKET_SOURCE for c in info.connectors):
+            return shape
+        return stud_cavities.clear_bracket_cavity(
+            shape, self.root / 'parts' / f'{part_id}.dat', self.service, info)
+
+    def bracket_overlap(self, a, a_pose, b, b_pose):
+        a_id, b_id = a.name.removesuffix('.dat'), b.name.removesuffix('.dat')
+        if not any(c.source == stud_cavities.BRACKET_SOURCE for info in (a, b) for c in info.connectors):
+            return True
+        a_sol, b_sol = self.bracket_solid(a_id), self.bracket_solid(b_id)
+        if a_sol is None or b_sol is None:
+            return True
+        if b_sol.grid.size < a_sol.grid.size:
+            return solid.meet(b_sol, b_pose, a_sol, a_pose).depth > OVERLAP.tolerance
+        return solid.meet(a_sol, a_pose, b_sol, b_pose).depth > OVERLAP.tolerance
+
     def check(self, part_id, pose, index, *, side_anchor=None):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
@@ -237,7 +265,8 @@ class Mechanics:
                 for piece in near:
                     overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
                     if (overlap is not None and overlap.kind == 'overlap'
-                            and self.tyre_overlap(info, pose, piece.info, piece.pose)):
+                            and self.tyre_overlap(info, pose, piece.info, piece.pose)
+                            and self.bracket_overlap(info, pose, piece.info, piece.pose)):
                         return (), 'rejected', (), ()
                     if self.solids.get(info.name) is None or self.solids.get(piece.info.name) is None:
                         collision = 'unknown'

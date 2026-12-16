@@ -44,7 +44,7 @@ jobs:
             CITY_WHEELS_MPD="$RUNNER_TEMP/city-wheels.mpd" SIDE_STUDS_MPD="$RUNNER_TEMP/side-studs.mpd" \
             WHEEL_ARCHES_MPD="$RUNNER_TEMP/wheel-arches.mpd" \
             TYRE_PROFILES_MPD="$RUNNER_TEMP/tyre-profiles.mpd" \
-            HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" WIDE_WHEELS_MPD="$RUNNER_TEMP/wide-wheels.mpd" \
+            HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" WIDE_WHEELS_MPD="$RUNNER_TEMP/wide-wheels.mpd" BRACKET_MPD="$RUNNER_TEMP/bracket.mpd" \
             python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
@@ -67,6 +67,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < tyre-profiles.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < hollow-pins.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < wide-wheels.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < bracket.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -120,3 +121,7 @@ jobs:
         with:
           name: wide-wheels-mpd
           path: ${{ runner.temp }}/wide-wheels.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bracket-mpd
+          path: ${{ runner.temp }}/bracket.mpd

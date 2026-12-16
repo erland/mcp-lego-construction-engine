@@ -1,5 +1,8 @@
 """Find stud sockets at explicit recessed mounting faces in LDraw."""
+from dataclasses import replace
 from itertools import product
+
+import numpy as np
 
 from app.connect import Pose
 from app.connect.connector import make
@@ -9,10 +12,12 @@ from app.ldraw import Bfc, SubfileRef, parse_text
 from app.library.names import normalise_reference
 
 GRID = DATA['grid']
+BRACKET_BOXES = ('box5.dat', 'box4-1.dat', 'box4-4a.dat', 'box5-1.dat')
+BRACKET_SOURCE = 'cavity:bracket_box'
 
 
-def open_boxes(path):
-    """Yield downward-facing openings made with the inverted box5 primitive."""
+def open_boxes(path, primitives=('box5.dat',)):
+    """Yield downward-facing openings made with the inverted box primitives."""
     invert_next = False
     for record in parse_text(path.read_bytes()):
         if isinstance(record, Bfc) and record.statement == 'INVERTNEXT':
@@ -21,7 +26,7 @@ def open_boxes(path):
             continue
         inverted = invert_next
         invert_next = False
-        if not inverted or normalise_reference(record.name) != 'box5.dat':
+        if not inverted or normalise_reference(record.name) not in primitives:
             continue
         # The box is open at local Y=0. Only use rectangular horizontal
         # openings with vertical walls, including quarter-turns about Y.
@@ -36,8 +41,8 @@ def open_boxes(path):
         yield Footprint(min(xs), max(xs), min(zs), max(zs), record.position[1])
 
 
-def underside_sockets(path, service, info):
-    boxes = tuple(open_boxes(path))
+def underside_sockets(path, service, info, *, primitives=('box5.dat',)):
+    boxes = tuple(open_boxes(path, primitives))
     if not boxes:
         return ()
     stud_centres = {
@@ -71,4 +76,38 @@ def underside_sockets(path, service, info):
             ):
                 continue
             sockets.update(grid_cells(mesh, cell, GRID))
-    return tuple(make('anti_stud', p, (0, 1, 0), source='cavity:box5.dat') for p in sorted(sockets))
+    source = BRACKET_SOURCE if primitives == BRACKET_BOXES else 'cavity:box5.dat'
+    return tuple(make('anti_stud', p, (0, 1, 0), source=source) for p in sorted(sockets))
+
+
+def clear_bracket_cavity(shape, path, service, info):
+    """Clear voxel fill only within a source-proven open mounting cavity."""
+    boxes = tuple(open_boxes(path, BRACKET_BOXES))
+    if not boxes:
+        return shape
+    walker, _ = service.walker()
+    walk = walker.walk(info.name)
+    if not walk.found or walk.missing or walk.cycles:
+        return shape
+    mesh = walk.mesh
+    if info.shape.bounds is None:
+        return shape
+    bottom = info.shape.bounds[1][1]
+    grid = shape.grid.copy()
+    # Restrict to openings for which the stud-socket probe succeeded.
+    for box in boxes:
+        if not any(c.source == BRACKET_SOURCE and c.position[1] == box.bottom
+                   and box.x0 < c.position[0] < box.x1 and box.z0 < c.position[2] < box.z1
+                   for c in info.connectors):
+            continue
+        cells = np.argwhere(grid)
+        points = shape.centre(cells)
+        mask = ((points[:, 0] > box.x0) & (points[:, 0] < box.x1)
+                & (points[:, 2] > box.z0) & (points[:, 2] < box.z1)
+                & (points[:, 1] > box.bottom - GRID['probe_depth']))
+        # From the interior point down to the outside, the full mesh must
+        # have no intervening surface. In particular retain internal ribs.
+        for cell, (x, y, z) in zip(cells[mask], points[mask]):
+            if not mesh.crosses_vertical(x, z, y, bottom + shape.step):
+                grid[tuple(cell)] = False
+    return replace(shape, grid=grid)
