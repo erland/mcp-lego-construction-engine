@@ -138,3 +138,8 @@ steps:
       brackets_and_regression_ci: passed
       verified_commit: c18f43ca69dc765e335e3b2cff8184f9c77ed46c
       workflow_run: 49785962076
+  DEV-019:
+    title: Katalogdrivna kilplattor och bågar med studkoppling
+    status: in_progress
+    verification:
+      wings_arches_and_regression_ci: pending

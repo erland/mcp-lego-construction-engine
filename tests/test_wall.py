@@ -113,6 +113,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_vehicle_base(call)
         await self.exercise_wide_wheels(call)
         await self.exercise_brackets(call)
+        await self.exercise_wings_and_arches(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -702,6 +703,91 @@ class WallTest(unittest.TestCase):
         self.assertIn(((0, -8, -10), 0), locations)
         self.assertNotIn(((0, -8, 10), 0), locations)
         self.assertGreater(options['rejected']['collision'], 0)
+
+    async def exercise_wings_and_arches(self, call):
+        # The centered wing uses a square 2x2 mounting cavity. The handed
+        # variants also work at their recognized end sockets, including moved IDs.
+        cases = (
+            ('51739', '3022', (0, -8, 0), '3022', (0, -16, 0), 0),
+            ('41769', '3024', (-10, -8, 30), '3710', (0, -16, 30), 1),
+            ('41770', '3024', (10, -8, 30), '3710', (0, -16, 30), 1),
+            ('41769a', '3024', (-10, -8, 30), '3710', (0, -16, 30), 1),
+            ('41770a', '3024', (10, -8, 30), '3710', (0, -16, 30), 1),
+        )
+        for wing, base, mount, cap, target, turn in cases:
+            ref = {'model_id': (await call('create_model', allowed_parts=[base, wing, cap]))['model_id']}
+            rows = (await call('list_parts', category='Wing', **ref))['result']
+            self.assertEqual([r['part_id'] for r in rows], [wing])
+            self.assertIn('underside_stud_socket', rows[0]['connections'])
+            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            options = await call('find_placements', expected_revision=1, part_id=wing,
+                                 anchor_id=seed['instance_id'], color=4, limit=64, **ref)
+            selected = next(c for c in options['candidates']
+                            if tuple(c['position_ldu']) == mount and c['quarter_turns'] == 0)
+            self.assertEqual(selected['checks']['stud_contact'], 'verified')
+            self.assertEqual(selected['checks']['formblocks_overlap'], 'verified')
+            if wing == '51739':
+                self.assertGreater(options['rejected']['collision'], 0)
+            added = await call('add_part', expected_revision=1, placement_id=selected['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=2, part_id=cap,
+                                 anchor_id=added['instance_id'], color=15, limit=64, **ref)
+            selected = next(c for c in options['candidates']
+                            if tuple(c['position_ldu']) == target and c['quarter_turns'] == turn)
+            self.assertEqual(selected['checks']['stud_contact'], 'verified')
+            self.assertEqual(selected['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=selected['placement_id'], **ref)
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 3)
+            if wing == '51739' and (out := os.environ.get('WING_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        for arch, base, half_span, height in (
+            ('3659', '3710', 30, 24), ('92950', '3666', 50, 24), ('3307', '3666', 50, 48),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=[base, '3005', arch]))['model_id']}
+            rows = (await call('list_parts', category='Arch', **ref))['result']
+            self.assertEqual([r['part_id'] for r in rows], [arch])
+            self.assertIn('underside_stud_socket', rows[0]['connections'])
+            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            revision = seed['revision']
+
+            async def options(part, anchor):
+                return await call('find_placements', expected_revision=revision, part_id=part,
+                                  anchor_id=anchor, limit=64, color=4, **ref)
+
+            async def place(result, location):
+                nonlocal revision
+                chosen = next(c for c in result['candidates'] if tuple(c['position_ldu']) == location
+                              and c['quarter_turns'] == 0)
+                self.assertEqual(chosen['checks']['stud_contact'], 'verified')
+                self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+                applied = await call('add_part', expected_revision=revision, placement_id=chosen['placement_id'], **ref)
+                revision = applied['revision']
+                return applied['instance_id']
+
+            pillars = [await place(await options('3005', seed['instance_id']), (x, -24, 0))
+                       for x in (-half_span, half_span)]
+            target = (0, -24 - height, 0)
+            if arch == '3659':
+                # A taller column in the opening must block this arch pose.
+                obstruction = await place(await options('3005', seed['instance_id']), (-10, -24, 0))
+                await place(await options('3005', obstruction), (-10, -48, 0))
+                obstructed = await options(arch, pillars[0])
+                self.assertGreater(obstructed['rejected']['collision'], 0)
+                self.assertFalse(any(tuple(c['position_ldu']) == target and c['quarter_turns'] == 0
+                                     for c in obstructed['candidates']))
+                for _ in range(2):
+                    revision = (await call('undo', expected_revision=revision, **ref))['revision']
+            choices = await options(arch, pillars[0])
+            aligned = next(c for c in choices['candidates'] if tuple(c['position_ldu']) == target
+                           and c['quarter_turns'] == 0)
+            self.assertEqual(set(aligned['contacts']), set(pillars))
+            bridge = await place(choices, target)
+            await place(await options(base, bridge), (0, target[1] - 8, 0))
+            export = await call('export_model', expected_revision=revision, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 5)
+            if arch == '92950' and (out := os.environ.get('ARCH_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

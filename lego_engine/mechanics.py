@@ -9,6 +9,7 @@ from threading import RLock
 
 from app.connect import ConnectService, OverlapSettings, Pose, SnapSettings, neighbours
 from app.connect import solid
+from app.connect.connector import merge
 from app.connect.kinds import Registry, load
 from app.connect.overlap import measure
 from app.connect.shape import Placed
@@ -23,8 +24,8 @@ from . import city_wheels, click_hinges, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
-    'antenna', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'hinge', 'panel', 'plate',
-    'slope', 'technic', 'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen',
+    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'hinge', 'panel', 'plate',
+    'slope', 'technic', 'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen', 'wing',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -169,8 +170,10 @@ class Mechanics:
     def info(self, part_id):
         info = self.service.info(f'{part_id}.dat')
         part = self.catalog_part(part_id)
-        if (part is not None and part.category.casefold() in {'car', 'bracket'}
-                and info.found and not any(underside_stud_socket(c) for c in info.connectors)):
+        if (part is not None and info.found
+                and (part.category.casefold() == 'wing'
+                     or (part.category.casefold() in {'car', 'bracket'}
+                         and not any(underside_stud_socket(c) for c in info.connectors)))):
             source = self.root / 'parts' / f'{part_id}.dat'
             primitives = ('box5.dat',)
             if part.category.casefold() == 'bracket':
@@ -179,7 +182,10 @@ class Mechanics:
                 primitives = stud_cavities.BRACKET_BOXES
             sockets = stud_cavities.underside_sockets(source, self.service, info, primitives=primitives)
             if sockets:
-                return replace(info, connectors=(*info.connectors, *sockets))
+                combined = (*info.connectors, *sockets)
+                if part.category.casefold() == 'wing':
+                    combined = tuple(merge(combined))
+                return replace(info, connectors=combined)
         if part is not None and part.category.casefold() == 'wheel' and info.found:
             source = self.root / 'parts' / f'{part_id}.dat'
             bores = city_wheels.wide_bores(source)
