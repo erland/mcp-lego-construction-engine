@@ -110,3 +110,10 @@ steps:
       tyre_profiles_and_regression_ci: passed
       verified_commit: c9043afa6287e5f0dd79b9cd1de99a6e9a4466c7
       workflow_run: 49735632742
+  DEV-015:
+    title: Ihåliga City-hjulpinnar med anslutande basgeometri
+    status: completed
+    verification:
+      hollow_wheel_pins_and_regression_ci: passed
+      verified_commit: 0ec4f9bfa39cb322cf154c08a1acc2c7babd014f
+      workflow_run: 49737012981

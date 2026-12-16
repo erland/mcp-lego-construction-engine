@@ -8,7 +8,7 @@ import numpy as np
 from app.connect import Pose
 from app.connect.connector import make
 from app.connect.kinds import Freedom, Kind, Mate, axial_mate
-from app.connect.vec import column, distance, dot, length, scale, sub
+from app.connect.vec import add, apply, column, distance, dot, length, scale, sub
 from app.ldraw import Bfc, SubfileRef, parse_text
 from app.library.names import normalise_reference
 
@@ -22,19 +22,43 @@ Z = (0, 0, 1)
 EPSILON = 0.001
 
 
+PIN_SPANS = {'wpin.dat': 12, 'wpin2.dat': 12, 'wpin2a.dat': 12, 'wpin5a.dat': 8, 'wpin5e.dat': 1}
+HOLLOW_PIN = 'wpin5a.dat'
+PIN_POCKET = 'wpin5e.dat'
+
+
 class WheelPin(Kind):
     name = PIN
+    version = '2'
     mates_with = frozenset({BORE})
 
     def claims(self, file_name):
-        return file_name in {'wpin.dat', 'wpin2.dat', 'wpin2a.dat'}
+        return file_name in PIN_SPANS
 
     def from_reference(self, file_name, transform):
-        axis = transform.direction((0, -1, 0))
-        if not isclose(length(axis), 1, abs_tol=EPSILON):
+        axis = apply(transform.rotation, (0, -1, 0))
+        depth = length(axis) * PIN_SPANS[file_name]
+        if depth <= EPSILON or not unit_radial_plane(transform, (0, 1, 0), axis):
             return []
-        # The shaft in wpin.dat runs from its mounting face to Y=-12.
-        return [make(PIN, transform.translation, axis, length=12, source=file_name)]
+        return [make(PIN, transform.translation, axis, length=depth, source=file_name)]
+
+    def settle(self, mesh, own):
+        # The bottom pocket only extends a hollow pin when its outer end
+        # meets the shaft base in the same direction. It cannot hold a wheel alone.
+        pockets = [c for c in own if c.source == PIN_POCKET]
+        pins = []
+        for pin in own:
+            if pin.source == PIN_POCKET:
+                continue
+            if pin.source == HOLLOW_PIN:
+                pocket = next((c for c in pockets
+                               if dot(c.axis, pin.axis) > 1 - 1e-8
+                               and distance(add(c.position, scale(c.axis, c.length)), pin.position) < EPSILON),
+                              None)
+                if pocket is not None:
+                    pin = replace(pin, position=pocket.position, length=pin.length + pocket.length)
+            pins.append(pin)
+        return pins
 
     def mate(self, a, b):
         if a.length >= b.length:
