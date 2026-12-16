@@ -112,6 +112,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hollow_wheel_pins(call)
         await self.exercise_vehicle_base(call)
         await self.exercise_vehicle_body(call)
+        await self.exercise_part_ids(call)
         await self.exercise_wide_wheels(call)
         await self.exercise_brackets(call)
         await self.exercise_wings_and_arches(call)
@@ -1061,6 +1062,66 @@ class WallTest(unittest.TestCase):
 
         # An opening pane is not supported merely because a frame is.
         await call('create_model', expect_error='Unsupported parts', allowed_parts=['86210'])
+
+    async def exercise_part_ids(self, call):
+        # LDraw alias plus exact external keywords on ordinary, printed and
+        # clip-equipped pieces. No per-part routing is used by the engine.
+        for requested, canonical, category in (
+            ('99563', '99563', 'Tile'),
+            ('3010pb332', '3010p76', 'Brick'),
+            ('bricklink:3010pb332', '3010p76', 'Brick'),
+            ('30237b', '95820', 'Brick'),
+            ('4085d', '60897', 'Plate'),
+            ('98138pb055', '98138p87', 'Tile'),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=[
+                '3020', requested]))['model_id']}
+            rows = (await call('list_parts', category=category, query=requested, **ref))['result']
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]['part_id'], rows[0]['ldraw_id']), (requested, canonical))
+            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            if canonical != requested:
+                await call('find_placements', expect_error='not allowed', expected_revision=1,
+                           part_id=canonical, anchor_id=seed['instance_id'], **ref)
+            candidates = await call('find_placements', expected_revision=1, part_id=requested,
+                                    anchor_id=seed['instance_id'], limit=64, **ref)
+            choice = candidates['candidates'][0]
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            model = await call('inspect_model', **ref)
+            self.assertEqual((model['pieces'][-1]['part_id'], model['pieces'][-1]['ldraw_id']),
+                             (requested, canonical))
+            export = await call('export_model', expected_revision=2, **ref)
+            self.assertEqual({row['part_id'] for row in export['bom']}, {'3020', canonical})
+            self.assertIn(f' {canonical}.dat', export['mpd'])
+            if requested == '3010pb332' and (out := os.environ.get('PART_IDS_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        all_parts = (await call('create_model'))['model_id']
+        for requested, target in (('bricklink:3660', '3660b'), ('rebrickable:64567', '64567a'),
+                                  ('3023', '3023')):
+            rows = (await call('list_parts', model_id=all_parts, query=requested))['result']
+            self.assertEqual([(r['part_id'], r['ldraw_id']) for r in rows], [(requested, target)])
+        # Native LDraw 3660 points to an obsolete part and must not be silently
+        # substituted. BrickLink 64567 has two explicit matches. No guessing
+        # for an absent pattern or an unsupported mechanical family.
+        for part in ('3660', '64567', 'bricklink:64567', '15068pb439',
+                     'bricklink:60603', '../../3001'):
+            await call('create_model', expect_error='Unsupported parts', allowed_parts=[part])
+
+        # Explicit source selection can resolve a native-number conflict,
+        # and the canonical LDraw file is exported even for the seed.
+        ref = {'model_id': (await call('create_model', allowed_parts=[
+            'bricklink:3660', '3024']))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='bricklink:3660', **ref)
+        options = await call('find_placements', expected_revision=1, part_id='3024',
+                             anchor_id=seed['instance_id'], limit=64, **ref)
+        choice = options['candidates'][0]
+        self.assertEqual(choice['checks']['stud_contact'], 'verified')
+        await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+        export = await call('export_model', expected_revision=2, **ref)
+        self.assertEqual({r['part_id'] for r in export['bom']}, {'3660b', '3024'})
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

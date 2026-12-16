@@ -54,13 +54,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def create_model(allowed_parts: list[str] | None = None) -> dict[str, object]:
-        """Create a model. Omit the list to use every supported part."""
+        """Create a model. Omit the list to use every supported part. IDs may be LDraw or explicit bricklink:ID / rebrickable:ID."""
         return engine.create_model(allowed_parts, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_parts(model_id: str, query: str = '', category: str | None = None,
                    limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
-        """Search supported parts by ID, description or LDraw category. Page with limit and offset."""
+        """Search supported parts by ID, description or LDraw category. Exact BrickLink/Rebrickable metadata IDs resolve only when unique; ldraw_id is the export reference. Page with limit and offset."""
         return engine.list_parts(model_id, query, category, limit, offset, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)

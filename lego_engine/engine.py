@@ -82,11 +82,11 @@ class Engine:
                 catalog = self.mechanics.catalog
             matching = (
                 {'part_id': part.part_id, 'description': part.description, 'category': part.category,
-                 'connections': connections}
+                 'ldraw_id': part.ldraw_id, 'connections': connections}
                 for part in catalog
                 if part is not None
                 and (category is None or part.category.casefold() == category)
-                and query in ' '.join(f'{part.part_id} {part.description}'.casefold().split())
+                and query in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description}'.casefold().split())
                 and (connections := self.mechanics.capabilities(part.part_id))
             )
             return list(islice(matching, offset, offset + limit))
@@ -204,7 +204,8 @@ class Engine:
         with self.lock:
             model = self._model(model_id, owner=owner)
             return {'revision': model.revision, 'pieces': [
-                {'instance_id': p.id, 'part_id': p.part_id, 'color': p.color, 'position_ldu': p.pose.translation,
+                {'instance_id': p.id, 'part_id': p.part_id,
+                 'ldraw_id': self.mechanics.catalog_part(p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles}
                 for p in model.pieces
@@ -220,10 +221,12 @@ class Engine:
                 if step:
                     lines.append('0 STEP')
                 transform = ' '.join(f'{value + 0.0:.9g}' for value in piece.pose.as_list())
-                lines.append(f'1 {piece.color} {transform} {piece.part_id}.dat')
+                ldraw_id = self.mechanics.catalog_part(piece.part_id).ldraw_id
+                lines.append(f'1 {piece.color} {transform} {ldraw_id}.dat')
             lines.append('0 NOFILE')
             mpd = '\n'.join(lines) + '\n'
-            totals = Counter((piece.part_id, piece.color) for piece in model.pieces)
+            totals = Counter((self.mechanics.catalog_part(piece.part_id).ldraw_id, piece.color)
+                             for piece in model.pieces)
             return {
                 'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
                 'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
