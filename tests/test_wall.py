@@ -107,6 +107,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
         await self.exercise_targeted_60312(call)
+        await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
@@ -382,8 +383,31 @@ class WallTest(unittest.TestCase):
         self.assertTrue(result['complete'])
         self.assertGreater(result['filtered_out'], 0)
         self.assertEqual([x['position_ldu'] for x in result['candidates']], [[0, -16, 50]])
-        await mount('3004', rear, [0, -16, 50], 0, 28,
-                    bounds_ldu=bounds, rotation_ldraw=identity)
+        # Compare DEV-028's absolute position with the same intent expressed
+        # on the rotated orange plate. No world coordinates in the new request.
+        baseline = await call('find_placements', expected_revision=revision, part_id='3004',
+                              anchor_id=rear, limit=64, **ref)
+        inspected = await call('inspect_model', include_geometry=True, **ref)
+        plate = next(piece for piece in inspected['pieces'] if piece['instance_id'] == rear)
+        self.assertEqual(len(plate['geometry']['top_studs_local_ldu']), 8)
+        self.assertTrue(plate['geometry']['anchor_top_regions_available'])
+        relative = await search('3004', rear, anchor_top_region='max_x',
+                                anchor_quarter_turns=[3], color=28)
+        self.assertTrue(relative['complete'])
+        self.assertEqual(relative['revision'], revision)
+        self.assertGreater(len(baseline['candidates']), len(relative['candidates']))
+        self.assertEqual(len(relative['candidates']), 1)
+        choice = relative['candidates'][0]
+        self.assertEqual(choice['position_ldu'], result['candidates'][0]['position_ldu'])
+        self.assertEqual(choice['rotation_ldraw'], result['candidates'][0]['rotation_ldraw'])
+        self.assertEqual(choice['anchor_alignment']['quarter_turns_anchor'], 3)
+        self.assertEqual(choice['checks']['stud_contact'], 'verified')
+        self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+        added = await call('add_part', expected_revision=revision, placement_id=choice['placement_id'], **ref)
+        revision = added['revision']
+        blocked_edge = await search('3004', rear, anchor_top_region='max_x', anchor_quarter_turns=[3])
+        self.assertFalse(blocked_edge['candidates'])
+        self.assertGreater(blocked_edge['rejected'].get('collision', 0), 0)
         await mount('3002', front, [0, -16, -70], 1, 4)
 
         sides = []
@@ -412,6 +436,34 @@ class WallTest(unittest.TestCase):
         seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
         revision = seed['revision']
         await mount('72454', seed['instance_id'], [0, -24, 0], 0, 1)
+
+    async def exercise_relative_regions(self, call):
+        ref = {'model_id': (await call('create_model', allowed_parts=['3021', '3024']))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3021', **ref)
+        args = {'expected_revision': 1, 'part_id': '3024', 'anchor_id': seed['instance_id'], **ref}
+        edge = await call('find_placements', anchor_top_region='max_z', anchor_quarter_turns=[0], **args)
+        self.assertEqual([x['position_ldu'] for x in edge['candidates']],
+                         [[0, -8, 10], [-20, -8, 10], [20, -8, 10]])
+        self.assertEqual(edge['candidates'][0]['anchor_alignment']['center_offset_xz_ldu'], [0, 10])
+        corner = await call('find_placements', anchor_top_region='min_x_max_z',
+                            anchor_quarter_turns=[0], **args)
+        self.assertEqual([x['position_ldu'] for x in corner['candidates']], [[-20, -8, 10]])
+        center = await call('find_placements', anchor_top_region='center', **args)
+        self.assertEqual(center['candidates'], [])
+        self.assertTrue(center['complete'])
+        await call('find_placements', anchor_top_region='max_z', side_studs_only=True,
+                   expect_error='conflicts', **args)
+        await call('find_placements', anchor_top_region='max_z',
+                   expect_error='anchor_id is required', **{**args, 'anchor_id': None})
+        await call('find_placements', anchor_top_region='max_z',
+                   expect_error='Unknown anchor', **{**args, 'anchor_id': 'missing'})
+        await call('find_placements', anchor_top_region='max_z',
+                   expect_error='Part is not allowed', **{**args, 'part_id': '3004'})
+
+        no_studs = {'model_id': (await call('create_model', allowed_parts=['3070b', '3024']))['model_id']}
+        tile = await call('seed_part', expected_revision=0, part_id='3070b', **no_studs)
+        await call('find_placements', expected_revision=1, part_id='3024', anchor_id=tile['instance_id'],
+                   anchor_top_region='center', expect_error='no known top studs', **no_studs)
 
     async def exercise_bodywork(self, call):
         parts = ['65202', '57783', '15207', '45677', '50745']

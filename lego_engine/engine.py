@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.connect import Pose, SpatialHash
 
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
+from .placement_intent import geometry
 
 MAX_POSES = 256
 PositionLDU = tuple[float, float, float]
@@ -159,7 +160,7 @@ class Engine:
             return self._append(model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
-                        side_studs_only=False, placement_filter=None, owner=None):
+                        side_studs_only=False, placement_filter=None, anchor_intent=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -174,6 +175,17 @@ class Engine:
                 if anchor is None:
                     raise ValueError('Unknown anchor')
                 anchors = [anchor]
+            top_anchor = None
+            if anchor_intent is not None:
+                if anchor_id is None:
+                    raise ValueError('anchor_id is required for relative placement')
+                if anchor_intent.top_region is not None and side_studs_only:
+                    raise ValueError('Anchor top region conflicts with side_studs_only')
+                moving = self.mechanics.info(part_id)
+                anchor_intent.validate(anchor, moving)
+                anchor_inverse = anchor.pose.inverse()
+                if anchor_intent.top_region is not None:
+                    top_anchor = anchor_id
             found = []
             rejected = Counter()
             budget_reached = False
@@ -183,23 +195,34 @@ class Engine:
                 if placement_filter is not None and not placement_filter.matches(pose):
                     filtered_out += 1
                     continue
+                relative = None
+                if anchor_intent is not None:
+                    relative = anchor_intent.evaluate(pose, anchor_inverse, anchor.shape.bounds, moving.shape.bounds)
+                    if relative is None:
+                        filtered_out += 1
+                        continue
                 if checked == MAX_POSES:
                     budget_reached = True
                     break
                 checked += 1
                 contacts, collision, connection_types, hinge_angles = self.mechanics.check(
-                    part_id, pose, model.index, side_anchor=anchor_id if side_studs_only else None)
+                    part_id, pose, model.index, side_anchor=anchor_id if side_studs_only else None,
+                    top_anchor=top_anchor)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
                 elif (not contacts or (anchor_id is not None and anchor_id not in contacts)
                       or (side_studs_only and 'side_stud' not in connection_types)):
                     rejected['no_free_contact'] += 1
                 else:
-                    found.append((pose, contacts, connection_types, hinge_angles))
-            found.sort(key=lambda result: (-len(result[1]), sum(v*v for v in result[0].translation),
-                                           result[0].translation, result[0].rotation))
+                    found.append((pose, contacts, connection_types, hinge_angles, relative))
+            def rank(result):
+                pose, contacts, _, _, relative = result
+                return ((relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
+                        sum(v*v for v in pose.translation), pose.translation, pose.rotation)
+
+            found.sort(key=rank)
             candidates = []
-            for pose, contacts, connection_types, hinge_angles in found[:limit]:
+            for pose, contacts, connection_types, hinge_angles, relative in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
                 model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
@@ -209,6 +232,8 @@ class Engine:
                     'contacts': contacts, 'checks': self._checks(connection_types),
                     'hinge_angles_deg': hinge_angles,
                 })
+                if relative is not None:
+                    candidates[-1]['anchor_alignment'] = relative
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                 'filtered_out': filtered_out,
@@ -254,14 +279,15 @@ class Engine:
             model.index.remove(piece.id)
             return {'instance_id': piece.id, **self._changed(model)}
 
-    def inspect_model(self, model_id, *, owner=None):
+    def inspect_model(self, model_id, *, include_geometry=False, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
             return {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self.mechanics.catalog_part(p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
-                 'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles}
+                 'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
+                 **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {})}
                 for p in model.pieces
             ]}
 

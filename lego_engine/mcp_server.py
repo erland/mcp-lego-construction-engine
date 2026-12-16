@@ -13,6 +13,7 @@ from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolic
 from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
 from .ldraw_install import install
 from .mechanics import Mechanics
+from .placement_intent import AnchorIntent, TopRegion
 
 
 def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
@@ -76,7 +77,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                         position_tolerance_ldu: float = 0.001,
                         bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                         quarter_turns: list[int] | None = None,
-                        rotation_ldraw: RotationLDraw | None = None) -> dict[str, object]:
+                        rotation_ldraw: RotationLDraw | None = None,
+                        anchor_top_region: TopRegion | None = None,
+                        anchor_quarter_turns: list[int] | None = None) -> dict[str, object]:
         """Find checked placements in model coordinates.
 
         anchor_id requires contact with that existing instance. Filter the new
@@ -84,14 +87,22 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         [min_xyz, max_xyz]. Limit orientation by quarter_turns about Y (0–3)
         or the nine rotation_ldraw values returned for a placement. All filters
         combine. side_studs_only requires a horizontal stud contact.
+        With anchor_id, anchor_top_region selects a flush edge, corner, or
+        center in the upright anchor's local X/Z frame. Edge results prefer
+        centered alignment along the edge. anchor_quarter_turns limits the
+        orientation relative to the anchor. inspect_model can show local bounds.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
             placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu, bounds_ldu,
                                                quarter_turns, rotation_ldraw)
+        anchor_intent = None
+        if anchor_top_region is not None or anchor_quarter_turns is not None:
+            turns = tuple(anchor_quarter_turns) if anchor_quarter_turns is not None else None
+            anchor_intent = AnchorIntent(anchor_top_region, turns)
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
-                                      owner=owner())
+                                      anchor_intent=anchor_intent, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_part(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:
@@ -104,9 +115,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.undo(model_id, expected_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def inspect_model(model_id: str) -> dict[str, object]:
-        """Inspect the current assembly, contacts and scoped checks."""
-        return engine.inspect_model(model_id, owner=owner())
+    def inspect_model(model_id: str, include_geometry: bool = False) -> dict[str, object]:
+        """Inspect the assembly and optionally each part's local and model bounds and local top studs."""
+        return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def export_model(model_id: str, expected_revision: int) -> dict[str, object]:
