@@ -24,9 +24,9 @@ from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_caviti
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
-    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container',
+    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'minifig accessory', 'panel', 'plate', 'slope', 'tap', 'technic',
-    'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen', 'wing',
+    'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
