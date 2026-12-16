@@ -110,6 +110,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
         await self.exercise_hollow_wheel_pins(call)
+        await self.exercise_vehicle_base(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -568,6 +569,34 @@ class WallTest(unittest.TestCase):
                              {holder: 1, '4624': wheel_count, '3641': wheel_count})
             if holder == '7222' and (out := os.environ.get('HOLLOW_PINS_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_vehicle_base(self, call):
+        all_parts = (await call('create_model'))['model_id']
+        for part, expected in (('24055', ['24055']), ('510', [])):
+            rows = (await call('list_parts', model_id=all_parts, category='Vehicle', query=part))['result']
+            self.assertEqual([row['part_id'] for row in rows], expected)
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['510'])
+        parts = ['24055', '4624', '3641']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        base = await call('seed_part', expected_revision=0, part_id='24055', **ref)
+        revision = base['revision']
+
+        async def attach(part, anchor, check, x):
+            nonlocal revision
+            options = await call('find_placements', expected_revision=revision, part_id=part,
+                                 anchor_id=anchor, **ref)
+            choice = next(c for c in options['candidates'] if c['position_ldu'] == [x, 5, -20])
+            self.assertEqual(choice['checks'][check], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            applied = await call('add_part', expected_revision=revision, placement_id=choice['placement_id'], **ref)
+            revision = applied['revision']
+            return applied['instance_id']
+
+        for x in (-50, 50):
+            rim = await attach('4624', base['instance_id'], 'wheel_pin_contact', x)
+            await attach('3641', rim, 'tyre_seat_contact', x)
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']}, {'24055': 1, '4624': 2, '3641': 2})
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

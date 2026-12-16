@@ -117,3 +117,8 @@ steps:
       hollow_wheel_pins_and_regression_ci: passed
       verified_commit: 0ec4f9bfa39cb322cf154c08a1acc2c7babd014f
       workflow_run: 49737012981
+  DEV-016:
+    title: Katalogstöd för fordonsbaser med igenkända hjulpinnar
+    status: in_progress
+    verification:
+      vehicle_bases_and_regression_ci: pending
