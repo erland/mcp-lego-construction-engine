@@ -37,7 +37,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo and export. '
-        'The pilot supports upright studs, straight axles, Technic pins, clips on bars and click-hinge placement and reports scoped digital checks.'
+        'Use side_studs_only in find_placements to search for sideways stud connections. '
+        'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
@@ -69,9 +70,11 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_placements(model_id: str, expected_revision: int, part_id: str, color: int = 16,
-                        anchor_id: str | None = None, limit: int = 20) -> dict[str, object]:
-        """Find checked placements for a part, optionally on a specific existing instance."""
-        return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit, owner=owner())
+                        anchor_id: str | None = None, limit: int = 20,
+                        side_studs_only: bool = False) -> dict[str, object]:
+        """Find checked placements. Use side_studs_only to require a horizontal stud contact with the anchor."""
+        return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
+                                      side_studs_only=side_studs_only, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_part(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:

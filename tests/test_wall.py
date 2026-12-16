@@ -107,6 +107,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
         await self.exercise_city_wheels(call)
+        await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -421,6 +422,64 @@ class WallTest(unittest.TestCase):
         rims = await options('11208', mount['instance_id'], 80)
         self.assertEqual({tuple(c['position_ldu']) for c in rims}, {(-34.5, 5, 0), (34.5, 5, 0)})
         await attach(rims, 'wheel_pin_contact')
+
+    async def exercise_side_studs(self, call):
+        parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        for part, category in (('30414', 'Brick'), ('87609', 'Plate')):
+            rows = (await call('list_parts', category=category, query=part, **ref))['result']
+            self.assertEqual(len(rows), 1)
+            self.assertIn('side_stud', rows[0]['connections'])
+        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        revision = base['revision']
+
+        async def options(part, anchor, color, *, side_only=False, limit=64):
+            return await call('find_placements', expected_revision=revision, part_id=part,
+                              anchor_id=anchor, color=color, limit=limit, side_studs_only=side_only, **ref)
+
+        async def add(candidate, anchor, *, side=False):
+            nonlocal revision
+            self.assertIn(anchor, candidate['contacts'])
+            self.assertEqual(candidate['checks']['stud_contact'], 'verified')
+            self.assertEqual(candidate['checks']['side_stud_contact'], 'verified' if side else 'not_applicable')
+            self.assertEqual(candidate['checks']['formblocks_overlap'], 'verified')
+            piece = await call('add_part', expected_revision=revision, placement_id=candidate['placement_id'], **ref)
+            revision = piece['revision']
+            return piece['instance_id']
+
+        chassis = base['instance_id']
+        self.assertFalse((await options('3069b', chassis, 1, side_only=True))['candidates'])
+        for part, mount_position, turn, detail, detail_position in (
+            ('87609', [-50, -16, -20], 1, '3069b', [-68, -10, 0]),
+            ('30414', [50, -8, 0], 3, '3023', [68, 2, 0]),
+        ):
+            mounts = await options(part, chassis, 15)
+            upright = next(c for c in mounts['candidates']
+                           if c['position_ldu'] == mount_position and c['quarter_turns'] == turn)
+            mount = await add(upright, chassis)
+            choices = await options(detail, mount, 1, side_only=True, limit=20)
+            self.assertTrue(all(c['checks']['side_stud_contact'] == 'verified' for c in choices['candidates']))
+            sideways = next(c for c in choices['candidates'] if c['position_ldu'] == detail_position)
+            self.assertIsNone(sideways['quarter_turns'])
+            panel = await add(sideways, mount, side=True)
+            after = await options(detail, mount, 1, side_only=True)
+            self.assertGreater(after['rejected']['collision'], 0)
+            self.assertFalse(any(c['position_ldu'] == sideways['position_ldu']
+                                 and c['rotation_ldraw'] == sideways['rotation_ldraw']
+                                 for c in after['candidates']))
+            if detail == '3023':
+                # Attach a tile to the now-horizontal top studs of a standard plate.
+                tiles = await options('3070b', panel, 14)
+                tile = next(c for c in tiles['candidates'] if c['position_ldu'][0] == 76)
+                await add(tile, panel, side=True)
+
+        model = await call('inspect_model', **ref)
+        self.assertEqual(sum(p['checks']['side_stud_contact'] == 'verified' for p in model['pieces']), 3)
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id'] for row in export['bom']}, set(parts))
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 5)
+        if out := os.environ.get('SIDE_STUDS_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.

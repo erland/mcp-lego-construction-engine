@@ -111,7 +111,7 @@ class Engine:
                 raise ValueError('Model already has a seed')
             return self._append(model, part_id, color, Pose())
 
-    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *, owner=None):
+    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *, side_studs_only=False, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -129,14 +129,17 @@ class Engine:
             found = []
             rejected = Counter()
             budget_reached = False
-            for number, pose in enumerate(self.mechanics.proposals(part_id, anchors)):
+            proposals = self.mechanics.proposals(part_id, anchors, side_studs_only=side_studs_only)
+            for number, pose in enumerate(proposals):
                 if number == MAX_POSES:
                     budget_reached = True
                     break
-                contacts, collision, connection_types, hinge_angles = self.mechanics.check(part_id, pose, model.index)
+                contacts, collision, connection_types, hinge_angles = self.mechanics.check(
+                    part_id, pose, model.index, side_anchor=anchor_id if side_studs_only else None)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
-                elif not contacts or (anchor_id is not None and anchor_id not in contacts):
+                elif (not contacts or (anchor_id is not None and anchor_id not in contacts)
+                      or (side_studs_only and 'side_stud' not in connection_types)):
                     rejected['no_free_contact'] += 1
                 else:
                     found.append((pose, contacts, connection_types, hinge_angles))
@@ -166,6 +169,7 @@ class Engine:
     @staticmethod
     def _checks(connection_types):
         return {'stud_contact': 'verified' if 'stud' in connection_types else 'not_applicable',
+                'side_stud_contact': 'verified' if 'side_stud' in connection_types else 'not_applicable',
                 'axle_contact': 'verified' if 'axle' in connection_types else 'not_applicable',
                 'pin_contact': 'verified' if 'pin' in connection_types else 'not_applicable',
                 'wheel_pin_contact': 'verified' if 'wheel_pin' in connection_types else 'not_applicable',

@@ -82,3 +82,10 @@ steps:
       city_wheels_and_regression_ci: passed
       verified_commit: de7ed93c8f6d67c06427129d273f242e7ef4e9c5
       workflow_run: 49727375944
+  DEV-011:
+    title: Katalogdrivna sidostuds med sökning över MCP
+    status: completed
+    verification:
+      side_studs_and_regression_ci: passed
+      verified_commit: 703cefde442b28d66c18b07c44d3390e3b5623bc
+      workflow_run: 49728468321
