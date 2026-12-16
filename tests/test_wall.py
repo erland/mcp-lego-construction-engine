@@ -106,6 +106,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_clips(call)
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
+        await self.exercise_city_wheels(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -358,6 +359,68 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 3)
         if out := os.environ.get('BODYWORK_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_city_wheels(self, call):
+        parts = ['65202', '4600', '11208', '11209', '3022']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        for number, category, connection in (
+            ('65202', 'Car', 'wheel_pin'),
+            ('4600', 'Plate', 'wheel_pin'),
+            ('11208', 'Wheel', 'wheel_pin_bore'),
+            ('11209', 'Tyre', 'tyre_bore'),
+        ):
+            rows = (await call('list_parts', category=category, query=number, **ref))['result']
+            self.assertEqual(len(rows), 1)
+            self.assertIn(connection, rows[0]['connections'])
+
+        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        revision = base['revision']
+
+        async def options(part, anchor, color):
+            return (await call('find_placements', expected_revision=revision, part_id=part,
+                               color=color, anchor_id=anchor, limit=64, **ref))['candidates']
+
+        async def attach(candidates, check):
+            nonlocal revision
+            self.assertTrue(candidates)
+            chosen = candidates[0]
+            self.assertEqual(chosen['checks'][check], 'verified')
+            self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+            placed = await call('add_part', expected_revision=revision,
+                                placement_id=chosen['placement_id'], **ref)
+            revision = placed['revision']
+            return placed['instance_id'], chosen['position_ldu']
+
+        chassis = base['instance_id']
+        self.assertFalse(await options('11209', chassis, 0))
+        remaining = {(x, 5, z) for x in (-54.5, 54.5) for z in (-80, 80)}
+        for _ in range(4):
+            rims = await options('11208', chassis, 80)
+            self.assertEqual({tuple(c['position_ldu']) for c in rims}, remaining)
+            # The decorated face is on local -Z. Face it out on both sides.
+            outward = [c for c in rims if c['rotation_ldraw'][2] * c['position_ldu'][0] < 0]
+            wheel, position = await attach(outward, 'wheel_pin_contact')
+            remaining.remove(tuple(position))
+            tyres = await options('11209', wheel, 0)
+            self.assertTrue(all(c['position_ldu'] == position for c in tyres))
+            await attach(tyres, 'tyre_seat_contact')
+            self.assertFalse(await options('11209', wheel, 0))
+        self.assertFalse(await options('11208', chassis, 80))
+
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
+                         {'11208': 4, '11209': 4, '65202': 1})
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 8)
+        if out := os.environ.get('CITY_WHEELS_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        # A separate wheel-holder plate uses the same primitive as the chassis.
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        revision = mount['revision']
+        rims = await options('11208', mount['instance_id'], 80)
+        self.assertEqual({tuple(c['position_ldu']) for c in rims}, {(-34.5, 5, 0), (34.5, 5, 0)})
+        await attach(rims, 'wheel_pin_contact')
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.

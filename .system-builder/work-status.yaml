@@ -75,3 +75,8 @@ steps:
       bodywork_and_regression_ci: passed
       verified_commit: 65d2cdeed6a780521a3b58b4a7455050feea3896
       workflow_run: 49725946936
+  DEV-010:
+    title: City-hjulpinnar, fälgar och däck
+    status: in_progress
+    verification:
+      city_wheels_and_regression_ci: pending
