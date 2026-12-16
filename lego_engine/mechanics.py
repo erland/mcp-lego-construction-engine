@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from itertools import permutations, product
 from math import ceil
-from re import fullmatch
+from re import fullmatch, search
 from pathlib import Path
 from threading import RLock
 
@@ -24,8 +24,9 @@ from . import city_wheels, click_hinges, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
-    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'hinge', 'panel', 'plate',
-    'slope', 'technic', 'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen', 'wing',
+    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container',
+    'hinge', 'minifig accessory', 'panel', 'plate', 'slope', 'tap', 'technic',
+    'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen', 'wing',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -42,6 +43,20 @@ class CatalogPart:
     part_id: str
     description: str
     category: str
+
+
+def supported_category(header, category):
+    if category.casefold() not in CATALOG_CATEGORIES:
+        return False
+    if category.casefold() == 'minifig accessory':
+        # The engine places rigid transforms only. Exclude flexible assemblies
+        # named as such in the official LDraw description, not individual IDs.
+        name = header.description.casefold()
+        if (search(r'^(?:minifig (?:tool )?)?(?:string|cord|rope|net|whip)\b', name)
+                or search(r'^(?:minifig )?chain\b(?! (?:link|end)\b)', name)
+                or search(r'\b(?:flexible|formed|with hose)\b', name)):
+            return False
+    return True
 
 
 def top_stud(connector):
@@ -124,7 +139,7 @@ class Mechanics:
                 current = moved_target(header)
                 continue
             category = category_of(header)
-            if kind == KIND_PART and category.casefold() in CATALOG_CATEGORIES:
+            if kind == KIND_PART and supported_category(header, category):
                 return CatalogPart(part_id, header.description, category)
             return None
         return None
@@ -138,7 +153,7 @@ class Mechanics:
                 continue
             header = read_header(path)
             category = category_of(header)
-            if category.casefold() in CATALOG_CATEGORIES and kind_of(header) == KIND_PART:
+            if kind_of(header) == KIND_PART and supported_category(header, category):
                 parts.append(CatalogPart(path.stem, header.description, category))
         return parts
 
