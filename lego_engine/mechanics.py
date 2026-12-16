@@ -20,7 +20,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import city_wheels, click_hinges, stud_cavities
+from . import city_wheels, click_hinges, curved_sockets, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
@@ -201,6 +201,12 @@ class Mechanics:
                 if part.category.casefold() == 'wing':
                     combined = tuple(merge(combined))
                 return replace(info, connectors=combined)
+        if (part is not None and info.found
+                and part.category.casefold() in {'tile', 'slope'}
+                and not any(underside_stud_socket(c) for c in info.connectors)):
+            sockets = curved_sockets.sockets(self.service, info, part.category.casefold())
+            if sockets:
+                info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
         if part is not None and part.category.casefold() == 'wheel' and info.found:
             source = self.root / 'parts' / f'{part_id}.dat'
             bores = city_wheels.wide_bores(source)

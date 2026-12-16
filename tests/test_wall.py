@@ -115,6 +115,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_brackets(call)
         await self.exercise_wings_and_arches(call)
         await self.exercise_accessories(call)
+        await self.exercise_curved_sockets(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -852,6 +853,68 @@ class WallTest(unittest.TestCase):
             self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
                              {'3024': 1, '15712': 1, tool: 1})
             if tool == '76700' and (out := os.environ.get('ACCESSORY_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_curved_sockets(self, call):
+        parts = ('25269', '25269p01', '1748', '29119', '29120')
+        model = (await call('create_model'))['model_id']
+        for part in parts:
+            category = 'Slope' if part in ('29119', '29120') else 'Tile'
+            rows = (await call('list_parts', model_id=model, category=category, query=part))['result']
+            self.assertIn('underside_stud_socket',
+                          next(row['connections'] for row in rows if row['part_id'] == part))
+
+        # Quarter-round and patterned tiles can sit in all four orientations.
+        for part in ('25269', '25269p01'):
+            ref = {'model_id': (await call('create_model', allowed_parts=['3024', part]))['model_id']}
+            base = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=base['instance_id'], limit=64, **ref)
+            self.assertEqual({c['quarter_turns'] for c in options['candidates']}, {0, 1, 2, 3})
+            self.assertTrue(all(tuple(c['position_ldu']) == (0, -8, 0) for c in options['candidates']))
+            choice = options['candidates'][0]
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            self.assertFalse((await call('find_placements', expected_revision=2, part_id=part,
+                                        anchor_id=base['instance_id'], **ref))['candidates'])
+            export = await call('export_model', expected_revision=2, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 2)
+            if part == '25269p01' and (out := os.environ.get('CURVED_TILE_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        # Half-round tile has two separate attachment centres.
+        ref = {'model_id': (await call('create_model', allowed_parts=['3024', '1748']))['model_id']}
+        base = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+        options = await call('find_placements', expected_revision=1, part_id='1748',
+                             anchor_id=base['instance_id'], limit=64, **ref)
+        self.assertEqual({tuple(c['position_ldu']) for c in options['candidates'] if c['quarter_turns'] == 0},
+                         {(-10, -8, 0), (10, -8, 0)})
+        await call('add_part', expected_revision=1, placement_id=options['candidates'][0]['placement_id'], **ref)
+
+        # The mirrored slopes mount at their recessed upper socket, but
+        # their lower overhang must not intersect the supporting plate.
+        for part in ('29119', '29120'):
+            ref = {'model_id': (await call('create_model', allowed_parts=['3022', part]))['model_id']}
+            base = await call('seed_part', expected_revision=0, part_id='3022', **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=base['instance_id'], limit=64, **ref)
+            self.assertGreater(options['rejected'].get('collision', 0), 0)
+            self.assertEqual({tuple(c['position_ldu']) for c in options['candidates'] if c['quarter_turns'] == 0},
+                             {(-10, 8, -20), (10, 8, -20)})
+            choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0
+                          and tuple(c['position_ldu']) == (-10, 8, -20))
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            remaining = await call('find_placements', expected_revision=2, part_id=part,
+                                   anchor_id=base['instance_id'], limit=64, **ref)
+            self.assertFalse(any(c['position_ldu'] == choice['position_ldu']
+                                 and c['quarter_turns'] == choice['quarter_turns']
+                                 for c in remaining['candidates']))
+            export = await call('export_model', expected_revision=2, **ref)
+            self.assertEqual(sum(r['quantity'] for r in export['bom']), 2)
+            if part == '29120' and (out := os.environ.get('CURVED_SLOPE_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_side_studs(self, call):

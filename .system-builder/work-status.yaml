@@ -152,3 +152,10 @@ steps:
       accessories_and_regression_ci: passed
       verified_commit: cef2e333b92f7cc15bf7f1e18d5e3fdb0b14e1b0
       workflow_run: 49820404564
+  DEV-021:
+    title: Katalogdrivna rundade tiles och försänkta studfästen för slopes
+    status: completed
+    verification:
+      curved_sockets_and_regression_ci: passed
+      verified_commit: 84f2fdbb280bfe3315d358df1138d0578e4d41e8
+      workflow_run: 49823676033
