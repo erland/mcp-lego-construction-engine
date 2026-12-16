@@ -2,7 +2,7 @@
 
 En lokal MCP-server för att sätta ihop verkliga LDraw-delar via placeringsförslag från FormBlocks. En klient kan välja tillåtna delar, skapa modellen, placera delarna, ångra och exportera MPD med byggsteg och dellista. Modellerna finns i processens minne under den lokala MCP-sessionen.
 
-Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från FormBlocks. Upprätta studs stöds för `Baseplate`, `Brick`, `Plate`, `Slope` och `Tile`. Kategorierna `Technic` och `Wheel` omfattar även raka axlar och kompatibla hål. Det gäller till exempel hjul med kryssaxelhål, även kompletta hjul med däck som är definierade som en del i LDraw. Technic-kategorin omfattar också släta pinnar och friktionspinnar med geometri för runda pinnhål. Kategorierna `Bar` och `Antenna` samt delar med clips eller handtag i de andra stödda kategorierna kan monteras via clips och stänger.
+Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från FormBlocks. Upprätta studs stöds för `Baseplate`, `Brick`, `Plate`, `Slope`, `Tile` och fordonsdelar i `Car`, `Panel`, `Wedge` och `Windscreen` när FormBlocks hittar gränssnitten. Ett chassi kan vara ankare via toppstuds. För en del som ska monteras ovanpå chassit behöver motorn hitta ett underfäste. City-hjul på chassits sidofästen och sidomonterade studs har egna kopplingsbehov. Kategorierna `Technic` och `Wheel` omfattar även raka axlar och kompatibla hål. Det gäller till exempel hjul med kryssaxelhål, även kompletta hjul med däck som är definierade som en del i LDraw. Technic-kategorin omfattar också släta pinnar och friktionspinnar med geometri för runda pinnhål. Kategorierna `Bar` och `Antenna` samt delar med clips eller handtag i de andra stödda kategorierna kan monteras via clips och stänger.
 
 `list_parts` filtrerar på LDraw-kategori (`category`), del-ID eller beskrivning (`query`). Svaren visar delens kategori och möjliga kopplingsgränssnitt. Använd `limit` och `offset` för fler träffar. Ett utelämnat delurval betyder alla stödda delar. En angiven lista med del-ID:n begränsar sökning och placering, även när listan är tom. Kända flyttade LDraw-ID:n som `3023` fungerar fortfarande när de anges uttryckligen.
 
@@ -29,10 +29,10 @@ En verifierad placering har stud- eller axelkontakt inom modellens kontrollprofi
 ## Verifiera exempelmodellerna
 
 ```bash
-WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd HATCH_MPD=hatch.mpd .venv/bin/python -m unittest discover -s tests -v
+WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd HATCH_MPD=hatch.mpd BODYWORK_MPD=bodywork.mpd .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. Lucktestet kontrollerar två kombinationer av gångjärnshalvor och exporterar en lucka i 135° öppningsvinkel. CI läser alla fem MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
+Testet bygger muren med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Testet bygger också en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. Lucktestet kontrollerar två kombinationer av gångjärnshalvor och exporterar en lucka i 135° öppningsvinkel. Karossprovet bygger vindruta, panel och formad kil på chassit från LEGO 60312. CI läser exempelmodellernas MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
 
 ## Privat MCP-pilot över HTTPS
 
