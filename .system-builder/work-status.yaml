@@ -196,6 +196,8 @@ steps:
       workflow_run: 49837547500
   DEV-027:
     title: Katalogdrivet stöd för stöd, cylindrar, avgasrör och växtdelar
-    status: in_progress
+    status: completed
     verification:
-      category_placement_and_regression_ci: pending
+      category_placement_and_regression_ci: passed
+      verified_commit: f4b25308d5dbfe2deb2ab71fbfc7ac6d5b5f6d2c
+      workflow_run: 49880670593
