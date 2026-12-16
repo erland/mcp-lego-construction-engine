@@ -194,3 +194,8 @@ steps:
       compound_tyre_and_regression_ci: passed
       verified_commit: b6a48be7c8334338c38a1677a7ce2977444878c2
       workflow_run: 49837547500
+  DEV-027:
+    title: Katalogdrivet stöd för stöd, cylindrar, avgasrör och växtdelar
+    status: in_progress
+    verification:
+      category_placement_and_regression_ci: pending

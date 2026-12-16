@@ -118,6 +118,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_brackets(call)
         await self.exercise_wings_and_arches(call)
         await self.exercise_accessories(call)
+        await self.exercise_catalog_categories(call)
         await self.exercise_curved_sockets(call)
         await self.exercise_claw_clips(call)
         await self.exercise_doors_windows(call)
@@ -875,6 +876,42 @@ class WallTest(unittest.TestCase):
             self.assertEqual(sum(r['quantity'] for r in export['bom']), 5)
             if arch == '92950' and (out := os.environ.get('ARCH_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_catalog_categories(self, call):
+        # Include reference-set parts and other members of the same categories.
+        cases = (
+            ('3940b', '3022', 'Support', 'underside_stud_socket', 'stud_contact'),
+            ('19789', '3022', 'Support', 'underside_stud_socket', 'stud_contact'),
+            ('58176', '4085d', 'Cylinder', 'bar', 'clip_contact'),
+            ('24593', '3031', 'Cylinder', 'underside_stud_socket', 'stud_contact'),
+            ('65571', '15712', 'Exhaust', 'bar', 'clip_contact'),
+            ('40620', '15712', 'Exhaust', 'bar', 'clip_contact'),
+            ('2435', '3024', 'Plant', 'underside_stud_socket', 'stud_contact'),
+            ('32607', '3024', 'Plant', 'underside_stud_socket', 'stud_contact'),
+            ('51270', '3024', 'Plant', 'underside_stud_socket', 'stud_contact'),
+            ('15279', '3024', 'Plant', 'underside_stud_socket', 'stud_contact'),
+        )
+        for part, base, category, connection, check in cases:
+            ref = {'model_id': (await call('create_model', allowed_parts=[part, base]))['model_id']}
+            rows = (await call('list_parts', category=category, query=part, **ref))['result']
+            self.assertIn(connection, next(row['connections'] for row in rows if row['part_id'] == part))
+            anchor = await call('seed_part', expected_revision=0, part_id=base, **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=anchor['instance_id'], limit=64, **ref)
+            self.assertTrue(options['candidates'], (part, options['rejected']))
+            choice = options['candidates'][0]
+            self.assertEqual(choice['checks'][check], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+
+        # A known bar is insufficient when the cylinder collides with this clip.
+        ref = {'model_id': (await call('create_model', allowed_parts=['58176', '15712']))['model_id']}
+        anchor = await call('seed_part', expected_revision=0, part_id='15712', **ref)
+        options = await call('find_placements', expected_revision=1, part_id='58176',
+                             anchor_id=anchor['instance_id'], **ref)
+        self.assertFalse(options['candidates'])
+        self.assertGreater(options['rejected'].get('collision', 0), 0)
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['2207'])
 
     async def exercise_accessories(self, call):
         all_parts = (await call('create_model'))['model_id']

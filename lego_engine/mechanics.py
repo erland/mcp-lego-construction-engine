@@ -24,7 +24,8 @@ from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_
 from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-CATALOG_CATEGORIES = frozenset({
+ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
+CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
     'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'minifig accessory', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
@@ -48,12 +49,17 @@ class CatalogPart:
 
 
 def supported_category(header, category):
-    if category.casefold() not in CATALOG_CATEGORIES:
+    category = category.casefold()
+    if category not in CATALOG_CATEGORIES:
         return False
-    if category.casefold() == 'minifig accessory':
+    name = header.description.casefold()
+    if category in ADDITIONAL_RIGID_CATEGORIES and search(
+        r'^~?\s*(?:duplo|quatro|primo)\b', name
+    ):
+        return False
+    if category == 'minifig accessory' or category in ADDITIONAL_RIGID_CATEGORIES:
         # The engine places rigid transforms only. Exclude flexible assemblies
         # named as such in the official LDraw description, not individual IDs.
-        name = header.description.casefold()
         if (search(r'^(?:minifig (?:tool )?)?(?:string|cord|rope|net|whip)\b', name)
                 or search(r'^(?:minifig )?chain\b(?! (?:link|end)\b)', name)
                 or search(r'\b(?:flexible|formed|with hose)\b', name)):
