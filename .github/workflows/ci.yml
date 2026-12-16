@@ -44,6 +44,7 @@ jobs:
             CITY_WHEELS_MPD="$RUNNER_TEMP/city-wheels.mpd" SIDE_STUDS_MPD="$RUNNER_TEMP/side-studs.mpd" \
             WHEEL_ARCHES_MPD="$RUNNER_TEMP/wheel-arches.mpd" \
             TYRE_PROFILES_MPD="$RUNNER_TEMP/tyre-profiles.mpd" \
+            HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" \
             python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
@@ -64,6 +65,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < side-studs.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < wheel-arches.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < tyre-profiles.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < hollow-pins.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -109,3 +111,7 @@ jobs:
         with:
           name: tyre-profiles-mpd
           path: ${{ runner.temp }}/tyre-profiles.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hollow-pins-mpd
+          path: ${{ runner.temp }}/hollow-pins.mpd

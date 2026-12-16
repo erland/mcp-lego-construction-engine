@@ -109,6 +109,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_city_wheels(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
+        await self.exercise_hollow_wheel_pins(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -522,6 +523,51 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 4)
         if out := os.environ.get('TYRE_PROFILES_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_hollow_wheel_pins(self, call):
+        parts = ['39767', '7222', '4624', '30027b', '11208', '3641']
+        for holder, category, y, zs, rim_x in (
+            ('39767', 'Plate', 5, (0,), (41.3, 43.3, 45.8)),
+            ('7222', 'Technic', 21.25, (-20, 20), (11.8, 13.8, 16.3)),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+            rows = (await call('list_parts', category=category, query=holder, **ref))['result']
+            self.assertIn('wheel_pin', rows[0]['connections'])
+            seed = await call('seed_part', expected_revision=0, part_id=holder, **ref)
+            revision = seed['revision']
+
+            async def options(part, anchor, color):
+                return (await call('find_placements', expected_revision=revision, part_id=part,
+                                   anchor_id=anchor, color=color, limit=64, **ref))['candidates']
+
+            async def attach(candidates, check):
+                nonlocal revision
+                chosen = candidates[0]
+                self.assertEqual(chosen['checks'][check], 'verified')
+                self.assertEqual(chosen['checks']['formblocks_overlap'], 'verified')
+                placed = await call('add_part', expected_revision=revision,
+                                    placement_id=chosen['placement_id'], **ref)
+                revision = placed['revision']
+                return placed['instance_id'], tuple(chosen['position_ldu'])
+
+            mount = seed['instance_id']
+            for rim, x in zip(('4624', '30027b', '11208'), rim_x):
+                rims = await options(rim, mount, 7)
+                self.assertEqual({tuple(c['position_ldu']) for c in rims},
+                                 {(side * x, y, z) for side in (-1, 1) for z in zs})
+
+            wheel_count = 2 * len(zs)
+            for _ in range(wheel_count):
+                wheel, position = await attach(await options('4624', mount, 7), 'wheel_pin_contact')
+                tyres = await options('3641', wheel, 0)
+                self.assertTrue(all(tuple(c['position_ldu']) == position for c in tyres))
+                await attach(tyres, 'tyre_seat_contact')
+            self.assertFalse(await options('4624', mount, 7))
+            export = await call('export_model', expected_revision=revision, **ref)
+            self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
+                             {holder: 1, '4624': wheel_count, '3641': wheel_count})
+            if holder == '7222' and (out := os.environ.get('HOLLOW_PINS_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
