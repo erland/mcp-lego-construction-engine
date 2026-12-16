@@ -1,6 +1,6 @@
 """Wheel-pin interfaces and coaxial rim/tyre seats from LDraw geometry."""
 from dataclasses import dataclass, replace
-from math import cos, isclose, pi
+from math import atan2, cos, isclose, pi
 from re import fullmatch
 
 import numpy as np
@@ -87,6 +87,7 @@ class RadialSeat:
     half_width: float
     lip_start: float
     channel_radius: float | None = None
+    channel_end: float = 0
     sides: int = 0
 
     def connector(self, kind):
@@ -114,43 +115,79 @@ class TyreBore(Kind):
     name = TYRE
 
 
-def cylinders(path, inverted):
-    """Read full circular coaxial primitive spans with the requested BFC orientation."""
+def oriented_references(path):
     invert_next = False
     for record in parse_text(path.read_bytes()):
         if isinstance(record, Bfc) and record.statement == 'INVERTNEXT':
             invert_next = True
-        if not isinstance(record, SubfileRef):
+        if isinstance(record, SubfileRef):
+            yield normalise_reference(record.name), Pose.from_ldraw(record.position, record.matrix), invert_next
+            invert_next = False
+
+
+def radial_surfaces(path, inverted):
+    """Return full concentric bands, including bands tiled by eighth sectors."""
+    references = []
+    subparts = {}
+    for name, pose, flip in oriented_references(path):
+        child = path.parent / name
+        if fullmatch(r's/[a-z0-9_-]+\.dat', name) and child.is_file():
+            if name not in subparts:
+                subparts[name] = tuple(oriented_references(child))
+            references.extend((ref, pose.compose(local), flip != invert)
+                              for ref, local, invert in subparts[name])
+        else:
+            references.append((name, pose, flip))
+
+    complete = set()
+    sectors = {}
+    for name, pose, flip in references:
+        match = fullmatch(r'(?:(8|48)/)?(4-4|1-8)(cylo|con([1-9][0-9]*))\.dat', name)
+        if flip != inverted or match is None or pose.translation[:2] != (0, 0):
             continue
-        invert = invert_next
-        invert_next = False
-        reference = normalise_reference(record.name)
-        match = fullmatch(r'(?:(8|48)/)?4-4cylo\.dat', reference)
-        if invert != inverted or match is None or record.position[:2] != (0, 0):
-            continue
-        a, axis, b = (column(record.matrix, i) for i in range(3))
+        a, axis, b = (column(pose.rotation, i) for i in range(3))
         radius = length(a)
         if (not radius or abs(a[2]) > EPSILON or abs(b[2]) > EPSILON
                 or not isclose(length(b), radius, abs_tol=EPSILON)
                 or abs(dot(a, b)) > EPSILON or axis[:2] != (0, 0) or not axis[2]):
             continue
-        start = record.position[2]
-        low, high = sorted((start, start + axis[2]))
-        sides = int(match[1] or 16)
-        yield round(low, 4), round(high, 4), round(radius, 4), sides
+        start = pose.translation[2]
+        r0, r1 = radius, radius
+        if match[4]:
+            # conN has base radius N+1 at Y=0 and tip radius N at Y=1.
+            ratio = int(match[4])
+            r0, r1 = radius * (ratio + 1), radius * ratio
+        band = sorted(((start, r0), (start + axis[2], r1)))
+        surface = tuple(round(v, 4) for point in band for v in point) + (int(match[1] or 16),)
+        if match[2] == '4-4':
+            complete.add(surface)
+            continue
+        eighth = atan2(a[1], a[0]) / (pi / 4)
+        sector = round(eighth)
+        if abs(eighth - sector) <= EPSILON:
+            if a[0] * b[1] - a[1] * b[0] < 0:
+                sector -= 1
+            sectors.setdefault(surface, set()).add(sector % 8)
+    return complete | {surface for surface, covered in sectors.items() if len(covered) == 8}
 
 
 def radial_seat(path, is_tyre):
-    """Recognize opposed equal lips and, on a tyre, its narrower central bore."""
-    spans = set(cylinders(path, inverted=is_tyre))
-    for low, high, radius, sides in sorted(spans, reverse=True):
-        if not 0 < low < high or (-high, -low, radius, sides) not in spans:
+    """Recognize equal lips and, on a tyre, the bore between them."""
+    surfaces = radial_surfaces(path, inverted=is_tyre)
+    for low, r0, high, radius, sides in sorted(surfaces, reverse=True):
+        if not (0 < low < high and r0 == radius and (-high, radius, -low, radius, sides) in surfaces):
             continue
         if not is_tyre:
             return RadialSeat(radius, high, low)
-        for start, end, neck, segments in sorted(spans):
-            if (start, end) == (-low, low) and 0 < neck < radius:
-                return RadialSeat(radius, high, low, neck, min(sides, segments))
+        for start, neck, end, neck_end, segments in sorted(surfaces):
+            if not (start == -end and 0 < end <= low and 0 < neck == neck_end < radius):
+                continue
+            if end == low:
+                return RadialSeat(radius, high, low, neck, end, min(sides, segments))
+            for facet_count in (16, 48, 8):
+                if ((end, neck, low, radius, facet_count) in surfaces
+                        and (-low, radius, -end, neck, facet_count) in surfaces):
+                    return RadialSeat(radius, high, low, neck, end, min(sides, segments, facet_count))
     return None
 
 
@@ -161,7 +198,10 @@ def clear_tyre_bore(solid, profile):
     axial = np.abs(points[:, 2])
     radius = np.linalg.norm(points[:, :2], axis=1)
     # Inscribed radius clears only space inside the faceted LDraw cylinders.
-    bore = np.where(axial < profile.lip_start, profile.channel_radius, profile.radius)
+    if profile.channel_end == profile.lip_start:
+        bore = np.where(axial < profile.lip_start, profile.channel_radius, profile.radius)
+    else:
+        bore = np.interp(axial, (profile.channel_end, profile.lip_start), (profile.channel_radius, profile.radius))
     empty = (axial < profile.half_width) & (radius < bore * cos(pi / profile.sides))
     grid = solid.grid.copy()
     grid[tuple(cells[empty].T)] = False
