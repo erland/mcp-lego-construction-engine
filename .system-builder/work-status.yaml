@@ -154,6 +154,8 @@ steps:
       workflow_run: 49820404564
   DEV-021:
     title: Katalogdrivna rundade tiles och försänkta studfästen för slopes
-    status: in_progress
+    status: completed
     verification:
-      curved_sockets_and_regression_ci: pending
+      curved_sockets_and_regression_ci: passed
+      verified_commit: 84f2fdbb280bfe3315d358df1138d0578e4d41e8
+      workflow_run: 49823676033
