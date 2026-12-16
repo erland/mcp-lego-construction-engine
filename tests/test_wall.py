@@ -111,6 +111,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_tyre_profiles(call)
         await self.exercise_hollow_wheel_pins(call)
         await self.exercise_vehicle_base(call)
+        await self.exercise_wide_wheels(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -597,6 +598,58 @@ class WallTest(unittest.TestCase):
             await attach('3641', rim, 'tyre_seat_contact', x)
         export = await call('export_model', expected_revision=revision, **ref)
         self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']}, {'24055': 1, '4624': 2, '3641': 2})
+
+    async def exercise_wide_wheels(self, call):
+        tyres = ['58090', '30391', '30648', '35578', '56891', '89201', '92402']
+        parts = ['40687', '55981', '4600', '4624', '11208', '3641', '11209', *tyres]
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        for part, category, connection in (
+            ('40687', 'Plate', 'wheel_pin'), ('55981', 'Wheel', 'wheel_pin_bore'),
+            *((tyre, 'Tyre', 'tyre_bore') for tyre in tyres),
+        ):
+            rows = (await call('list_parts', category=category, query=part, **ref))['result']
+            self.assertIn(connection, rows[0]['connections'])
+        base = await call('seed_part', expected_revision=0, part_id='40687', **ref)
+        revision = base['revision']
+
+        async def options(part, anchor):
+            return (await call('find_placements', expected_revision=revision, part_id=part,
+                               anchor_id=anchor, limit=64, **ref))['candidates']
+
+        async def attach(candidates, check, x):
+            nonlocal revision
+            choice = next(c for c in candidates if c['position_ldu'] == [x, 10, 0])
+            self.assertEqual(choice['checks'][check], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            added = await call('add_part', expected_revision=revision,
+                               placement_id=choice['placement_id'], **ref)
+            revision = added['revision']
+            return added['instance_id']
+
+        for incompatible in ('4624', '11208'):
+            self.assertFalse(await options(incompatible, base['instance_id']))
+        for x in (-60, 60):
+            rim = await attach(await options('55981', base['instance_id']), 'wheel_pin_contact', x)
+            for tyre in tyres:
+                matches = await options(tyre, rim)
+                self.assertTrue(matches, tyre)
+                self.assertTrue(all(c['position_ldu'] == [x, 10, 0] for c in matches))
+            for incompatible in ('3641', '11209'):
+                self.assertFalse(await options(incompatible, rim))
+            await attach(await options('58090', rim), 'tyre_seat_contact', x)
+            self.assertFalse(await options('58090', rim))
+        self.assertFalse(await options('55981', base['instance_id']))
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
+                         {'40687': 1, '55981': 2, '58090': 2})
+        if out := os.environ.get('WIDE_WHEELS_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
+        # The large bore must not be offered for the smaller standard pin.
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        small = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        revision = small['revision']
+        self.assertFalse(await options('55981', small['instance_id']))
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

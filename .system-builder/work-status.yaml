@@ -124,3 +124,10 @@ steps:
       vehicle_bases_and_regression_ci: passed
       verified_commit: 8d79fab8ce08ed7e45c0707b7b56a316ebfb825c
       workflow_run: 49738083180
+  DEV-017:
+    title: Breda förstärkta hjulpinnar, försänkta nav och gemensamma däckprofiler
+    status: completed
+    verification:
+      wide_wheels_and_regression_ci: passed
+      verified_commit: 9989d02ab21053be52a0511728ad265f441c1f65
+      workflow_run: 49784528640
