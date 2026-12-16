@@ -1,4 +1,5 @@
 """FormBlocks integration for supported LEGO connection families."""
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from itertools import permutations, product
@@ -18,7 +19,7 @@ from app.connect.vec import add, apply, determinant, dot, rotation_about, scale,
 from app.library import LibraryService
 from app.library.categories import category_of
 from app.library.headers import read_header
-from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
+from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities
 
@@ -43,6 +44,7 @@ class CatalogPart:
     part_id: str
     description: str
     category: str
+    ldraw_id: str
 
 
 def supported_category(header, category):
@@ -123,9 +125,47 @@ class Mechanics:
         self.service = ConnectService(self.library, cache, registry=registry)
         self.solids = solid.for_library(self.library, cache)
 
+    @cached_property
+    def catalog_headers(self):
+        return {path.stem: read_header(path)
+                for path in sorted((self.root / 'parts').glob('*.dat'))
+                if fullmatch(r'[a-z0-9][a-z0-9_-]*', path.stem) and path.is_file()}
+
+    @cached_property
+    def external_ids(self):
+        """Index only explicitly named exact external IDs, not inferred spellings."""
+        matches = defaultdict(set)
+        for part_id, header in self.catalog_headers.items():
+            if kind_of(header) != KIND_PART:
+                continue
+            for keyword in header.keywords:
+                match = fullmatch(r'(bricklink|rebrickable) ([a-z0-9][a-z0-9_-]*)',
+                                  keyword.casefold())
+                if match:
+                    matches[match.groups()].add(part_id)
+        return matches
+
     @lru_cache(maxsize=1024)
     def catalog_part(self, part_id):
-        """Read a part's official header without loading its geometry."""
+        """Resolve metadata, keeping existing native LDraw references intact."""
+        if fullmatch(r'[a-z0-9][a-z0-9_-]*', part_id):
+            path = self.root / 'parts' / f'{part_id}.dat'
+            if path.is_file():
+                return self.native_part(part_id)
+            source, external_id = 'bricklink', part_id
+        else:
+            match = fullmatch(r'(bricklink|rebrickable):([a-z0-9][a-z0-9_-]*)', part_id)
+            if not match:
+                return None
+            source, external_id = match.groups()
+        candidates = self.external_ids.get((source, external_id), set())
+        # Do not choose a variant just because the other candidates are unsupported.
+        if len(candidates) != 1:
+            return None
+        target = self.native_part(next(iter(candidates)))
+        return replace(target, part_id=part_id) if target is not None else None
+
+    def native_part(self, part_id):
         current = part_id
         seen = set()
         while current not in seen and fullmatch(r'[a-z0-9][a-z0-9_-]*', current):
@@ -135,26 +175,25 @@ class Mechanics:
                 return None
             header = read_header(path)
             kind = kind_of(header)
-            if kind == KIND_MOVED:
+            if kind in {KIND_MOVED, KIND_ALIAS}:
+                if not header.first_reference:
+                    return None
                 current = moved_target(header)
                 continue
             category = category_of(header)
             if kind == KIND_PART and supported_category(header, category):
-                return CatalogPart(part_id, header.description, category)
+                return CatalogPart(part_id, header.description, category, part_id)
             return None
         return None
 
     @cached_property
     def catalog(self):
-        """Index canonical catalog metadata once, without resolving meshes."""
+        """List canonical metadata once, without resolving meshes or duplicating aliases."""
         parts = []
-        for path in sorted((self.root / 'parts').glob('*.dat')):
-            if not fullmatch(r'[a-z0-9][a-z0-9_-]*', path.stem) or not path.is_file():
-                continue
-            header = read_header(path)
+        for part_id, header in self.catalog_headers.items():
             category = category_of(header)
             if kind_of(header) == KIND_PART and supported_category(header, category):
-                parts.append(CatalogPart(path.stem, header.description, category))
+                parts.append(CatalogPart(part_id, header.description, category, part_id))
         return parts
 
     @lru_cache(maxsize=1024)
@@ -186,8 +225,10 @@ class Mechanics:
 
     @lru_cache(maxsize=32)
     def info(self, part_id):
-        info = self.service.info(f'{part_id}.dat')
         part = self.catalog_part(part_id)
+        if part is not None and part.ldraw_id != part_id:
+            return self.info(part.ldraw_id)
+        info = self.service.info(f'{part_id}.dat')
         if (part is not None and info.found
                 and (part.category.casefold() == 'wing'
                      or (part.category.casefold() in {'car', 'bracket'}
