@@ -1,6 +1,7 @@
 """Wheel-pin interfaces and coaxial rim/tyre seats from LDraw geometry."""
+from collections import defaultdict
 from dataclasses import dataclass, replace
-from math import atan2, cos, isclose, pi
+from math import atan2, cos, hypot, isclose, pi
 from re import fullmatch
 
 import numpy as np
@@ -122,6 +123,7 @@ class RadialSeat:
     channel_radius: float | None = None
     channel_end: float = 0
     sides: int = 0
+    bore_bands: tuple = ()
 
     def connector(self, kind):
         # The snap engine stores this profile with the connector through placement.
@@ -263,6 +265,87 @@ def radial_seat(path, is_tyre):
                 if ((end, neck, low, radius, facet_count) in surfaces
                         and (-low, radius, -end, neck, facet_count) in surfaces):
                     return RadialSeat(radius, high, low, neck, end, min(sides, segments, facet_count))
+    return compound_tyre_seat(surfaces) if is_tyre else None
+
+
+def compound_tyre_seat(surfaces):
+    """Match end beads, allowing separate shoulders and an asymmetric bore."""
+    for low, r0, high, radius, sides in sorted(surfaces, key=lambda b: b[2], reverse=True):
+        if not (0 < low < high and r0 == radius):
+            continue
+        for a, ra, b, rb, n in sorted(surfaces):
+            if not (a == -high and a < b < 0 and ra == rb == radius):
+                continue
+            lip = max(low, -b)
+            if lip >= high:
+                continue
+            bands = tuple(sorted(surfaces))
+            # Both shoulders must retain the bead. The full axial interval
+            # must be covered by inward, complete rings, with no guessed gaps.
+            if not all(any(x < hi and y > lo and min(rx, ry) < radius
+                           for x, rx, y, ry, _ in bands)
+                       for lo, hi in ((-lip, 0), (0, lip))):
+                continue
+            end = -high
+            for x, _, y, _, _ in bands:
+                if x > end + EPSILON:
+                    break
+                end = max(end, y)
+            if end >= high:
+                return RadialSeat(radius, high, lip,
+                                  min(min(rx, ry) for _, rx, _, ry, _ in bands),
+                                  sides=min(s[4] for s in bands), bore_bands=bands)
+    return None
+
+
+def full_ring(arcs):
+    """Check that the measured polygon edges cover the complete circumference."""
+    spans = []
+    for a, b in arcs:
+        a, b = a % (2 * pi), b % (2 * pi)
+        if (b - a) % (2 * pi) > pi:
+            a, b = b, a
+        span = (b - a) % (2 * pi)
+        if not EPSILON < span <= pi / 2:
+            continue
+        if a + span > 2 * pi:
+            spans.extend(((a, 2 * pi), (0, a + span - 2 * pi)))
+        else:
+            spans.append((a, a + span))
+    end = 0.
+    for a, b in sorted(spans):
+        if a > end + EPSILON:
+            return False
+        end = max(end, b)
+    return end >= 2 * pi - EPSILON
+
+
+def mesh_rim_seat(mesh):
+    """Find matched full polygon bead rings and smaller adjacent shoulders."""
+    groups = defaultdict(lambda: defaultdict(list))
+    for tri in mesh.triangles:
+        points = [tri[i:i+3] for i in (0, 3, 6)]
+        radii = [hypot(x, y) for x, y, z in points]
+        if max(radii) - min(radii) > 0.01:
+            continue
+        radius = round(sum(radii) / 3, 2)
+        levels = defaultdict(list)
+        for x, y, z in points:
+            levels[round(z, 3)].append(atan2(y, x))
+        if len(levels) != 2:
+            continue
+        a, b = sorted(levels)
+        for level, angles in levels.items():
+            if len(angles) == 2:
+                groups[a, radius, b][level].append(tuple(angles))
+    rings = {key for key, levels in groups.items()
+             if len(levels) == 2 and all(full_ring(arcs) for arcs in levels.values())}
+    for lo, radius, hi in sorted(rings, key=lambda r: r[2], reverse=True):
+        if not (0 < lo < hi and (-hi, radius, -lo) in rings):
+            continue
+        if any(0 <= start < lo and neck < radius and end == lo
+               and (-lo, neck, -start) in rings for start, neck, end in rings):
+            return RadialSeat(radius, hi, lo)
     return None
 
 
@@ -273,6 +356,18 @@ def clear_tyre_bore(solid, profile):
     axial = np.abs(points[:, 2])
     radius = np.linalg.norm(points[:, :2], axis=1)
     # Inscribed radius clears only space inside the faceted LDraw cylinders.
+    if profile.bore_bands:
+        # Keep the smallest inscribed radius where inward surfaces overlap.
+        z = points[:, 2]
+        bore = np.full(len(z), np.inf)
+        for a, ra, b, rb, n in profile.bore_bands:
+            covered = (a <= z) & (z <= b)
+            limit = (ra + (rb - ra) * (z[covered] - a) / (b - a)) * cos(pi / n)
+            bore[covered] = np.minimum(bore[covered], limit)
+        empty = np.isfinite(bore) & (radius < bore)
+        grid = solid.grid.copy()
+        grid[tuple(cells[empty].T)] = False
+        return replace(solid, grid=grid)
     if profile.channel_end == profile.lip_start:
         bore = np.where(axial < profile.lip_start, profile.channel_radius, profile.radius)
     else:

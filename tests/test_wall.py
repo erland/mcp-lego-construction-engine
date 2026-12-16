@@ -109,6 +109,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_city_wheels(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
+        await self.exercise_heavy_wheels(call)
         await self.exercise_hollow_wheel_pins(call)
         await self.exercise_vehicle_base(call)
         await self.exercise_vehicle_body(call)
@@ -547,6 +548,33 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 4)
         if out := os.environ.get('TYRE_PROFILES_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_heavy_wheels(self, call):
+        parts = ['32073', '56904', '56898', '56145', '54087', '70695', '11209']
+        for rim, tyre, wrong in [('56904', '56898', '70695'), ('56145', '70695', '56898'),
+                                 ('54087', '70695', '56898')]:
+            ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+            shaft = await call('seed_part', expected_revision=0, part_id='32073', **ref)
+            options = (await call('find_placements', expected_revision=1, part_id=rim,
+                                  anchor_id=shaft['instance_id'], **ref))['candidates']
+            self.assertTrue(options, rim)
+            mounted = await call('add_part', expected_revision=1,
+                                 placement_id=options[0]['placement_id'], **ref)
+            for part in (wrong, '11209', tyre):
+                rows = (await call('find_placements', expected_revision=2, part_id=part,
+                                   anchor_id=mounted['instance_id'], **ref))['candidates']
+                if part != tyre:
+                    self.assertFalse(rows, (rim, part))
+            self.assertTrue(rows, (rim, tyre))
+            self.assertEqual(rows[0]['checks']['tyre_seat_contact'], 'verified')
+            self.assertEqual(rows[0]['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=rows[0]['placement_id'], **ref)
+            self.assertFalse((await call('find_placements', expected_revision=3, part_id=tyre,
+                                         anchor_id=mounted['instance_id'], **ref))['candidates'])
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual({row['part_id'] for row in export['bom']}, {'32073', rim, tyre})
+            if rim == '56145' and (out := os.environ.get('HEAVY_WHEELS_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_hollow_wheel_pins(self, call):
         parts = ['39767', '7222', '4624', '30027b', '11208', '3641']

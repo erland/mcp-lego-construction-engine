@@ -187,3 +187,8 @@ steps:
       part_ids_and_regression_ci: passed
       verified_commit: 19cc84a334dc1954817d0130c590847fba0135c3
       workflow_run: 49835317868
+  DEV-026:
+    title: Katalogdrivna större fälgar och däck med sammansatta innerprofiler
+    status: in_progress
+    verification:
+      compound_tyre_and_regression_ci: pending
