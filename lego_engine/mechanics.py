@@ -165,15 +165,18 @@ class Mechanics:
         info = self.info(part_id)
         if not info.found or info.shape.bounds is None:
             return ()
-        if part.category.casefold() == 'vehicle' and not any(
-            c.kind == city_wheels.PIN for c in info.connectors
-        ):
-            return ()
         studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
             ('side_stud', lambda c: c.kind == 'stud' and side_axis(c.axis)),
             ('side_stud_socket', lambda c: c.kind == 'anti_stud' and side_axis(c.axis)),
         ) if any(match(connector) for connector in info.connectors))
+        # Vehicle bodies and bases may mount through ordinary LEGO studs
+        # without providing a wheel pin. Keep the existing pin gate for
+        # vehicles with neither a supported stud nor a stud socket.
+        if part.category.casefold() == 'vehicle' and not studs and not any(
+            c.kind == city_wheels.PIN for c in info.connectors
+        ):
+            return ()
         shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip'}}
         hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
                   and c.ref is not None

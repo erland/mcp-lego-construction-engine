@@ -111,6 +111,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_tyre_profiles(call)
         await self.exercise_hollow_wheel_pins(call)
         await self.exercise_vehicle_base(call)
+        await self.exercise_vehicle_body(call)
         await self.exercise_wide_wheels(call)
         await self.exercise_brackets(call)
         await self.exercise_wings_and_arches(call)
@@ -373,7 +374,7 @@ class WallTest(unittest.TestCase):
             Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_city_wheels(self, call):
-        parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020']
+        parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020', '98835']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         for number, category, connection in (
             ('65202', 'Car', 'wheel_pin'),
@@ -408,6 +409,12 @@ class WallTest(unittest.TestCase):
         arches_before_wheels = await options('50745', chassis, 1)
         shifted = ([40, -24, 60], 3)
         self.assertIn(shifted, [(c['position_ldu'], c['quarter_turns']) for c in arches_before_wheels])
+        # A front mudguard is initially allowed at this mounting position,
+        # but the same rigid geometry must not intersect an installed tyre.
+        front_before = await options('98835', chassis, 1)
+        front_shifted = next(c for c in front_before if c['quarter_turns'] == 0
+                             and c['position_ldu'][:2] == [-20, -32]
+                             and abs(c['position_ldu'][2] + 29.975) < 0.001)
         remaining = {(x, 5, z) for x in (-54.5, 54.5) for z in (-80, 80)}
         for _ in range(4):
             rims = await options('11208', chassis, 80)
@@ -428,6 +435,14 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 8)
         if out := os.environ.get('CITY_WHEELS_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+        front_after = await call('find_placements', expected_revision=revision, part_id='98835',
+                                 anchor_id=chassis, color=1, limit=64, **ref)
+        self.assertTrue(front_after['candidates'])
+        self.assertGreater(front_after['rejected']['collision'], 0)
+        self.assertFalse(any(c['position_ldu'] == front_shifted['position_ldu']
+                             and c['rotation_ldraw'] == front_shifted['rotation_ldraw']
+                             for c in front_after['candidates']))
 
         # Moving the wheel arch toward the centre of the car fouls the tyre.
         wheel_arches = await options('50745', chassis, 1)
@@ -579,10 +594,10 @@ class WallTest(unittest.TestCase):
 
     async def exercise_vehicle_base(self, call):
         all_parts = (await call('create_model'))['model_id']
-        for part, expected in (('24055', ['24055']), ('510', [])):
+        for part, expected in (('24055', ['24055']), ('510', ['510']), ('10715', [])):
             rows = (await call('list_parts', model_id=all_parts, category='Vehicle', query=part))['result']
             self.assertEqual([row['part_id'] for row in rows], expected)
-        await call('create_model', expect_error='Unsupported parts', allowed_parts=['510'])
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['10715'])
         parts = ['24055', '4624', '3641']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         base = await call('seed_part', expected_revision=0, part_id='24055', **ref)
@@ -604,6 +619,45 @@ class WallTest(unittest.TestCase):
             await attach('3641', rim, 'tyre_seat_contact', x)
         export = await call('export_model', expected_revision=revision, **ref)
         self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']}, {'24055': 1, '4624': 2, '3641': 2})
+
+    async def exercise_vehicle_body(self, call):
+        # Front mudguards with different curvature/headlights and another
+        # body style are admitted by the same general category rule.
+        for part in ('98835', '93587', '93597', '80567', '93591'):
+            ref = {'model_id': (await call('create_model', allowed_parts=[
+                '3020', part, '3024']))['model_id']}
+            rows = (await call('list_parts', category='Vehicle', query=part, **ref))['result']
+            self.assertEqual(len(rows), 1)
+            self.assertTrue({'top_stud', 'underside_stud_socket'} <= set(rows[0]['connections']))
+            self.assertNotIn('wheel_pin', rows[0]['connections'])
+            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=seed['instance_id'], limit=64, **ref)
+            choice = options['candidates'][0]
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            mounted = await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            caps = await call('find_placements', expected_revision=2, part_id='3024',
+                              anchor_id=mounted['instance_id'], limit=64, **ref)
+            cap = next(c for c in caps['candidates'] if c['checks']['stud_contact'] == 'verified')
+            self.assertEqual(cap['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=cap['placement_id'], **ref)
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual({r['part_id'] for r in export['bom']}, {'3020', part, '3024'})
+            if part == '98835' and (out := os.environ.get('VEHICLE_BODY_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        # A stud-only trailer base can be an anchor even without wheel pins.
+        ref = {'model_id': (await call('create_model', allowed_parts=['510', '3024']))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='510', **ref)
+        rows = (await call('list_parts', category='Vehicle', query='510', **ref))['result']
+        self.assertEqual(rows[0]['connections'], ['top_stud'])
+        choices = await call('find_placements', expected_revision=1, part_id='3024',
+                             anchor_id=seed['instance_id'], limit=64, **ref)
+        choice = choices['candidates'][0]
+        self.assertEqual(choice['checks']['stud_contact'], 'verified')
+        self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+        await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
 
     async def exercise_wide_wheels(self, call):
         tyres = ['58090', '30391', '30648', '35578', '56891', '89201', '92402']
