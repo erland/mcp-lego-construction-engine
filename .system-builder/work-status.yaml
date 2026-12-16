@@ -98,6 +98,8 @@ steps:
       workflow_run: 49730596570
   DEV-013:
     title: Fler fälgnav för City-hjulpinnar
-    status: in_progress
+    status: completed
     verification:
-      rim_hubs_and_regression_ci: pending
+      rim_hubs_and_regression_ci: passed
+      verified_commit: eb1015568035b65c98eea36c6a20dda52b01f2d2
+      workflow_run: 49733400932
