@@ -116,6 +116,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_wings_and_arches(call)
         await self.exercise_accessories(call)
         await self.exercise_curved_sockets(call)
+        await self.exercise_claw_clips(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -916,6 +917,56 @@ class WallTest(unittest.TestCase):
             self.assertEqual(sum(r['quantity'] for r in export['bom']), 2)
             if part == '29120' and (out := os.environ.get('CURVED_SLOPE_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_claw_clips(self, call):
+        parts = ('48729', '48729a', '48729b', '3484', '30095', '6020')
+        model = (await call('create_model'))['model_id']
+        for part in parts:
+            rows = (await call('list_parts', model_id=model, category='Bar', query=part))['result']
+            row = next(r for r in rows if r['part_id'] == part)
+            self.assertTrue({'bar', 'clip'} <= set(row['connections']))
+        # Both ends must work: the shaft in a regular clip, then a bar held
+        # by the claw itself. Include the moved ID and all three variants.
+        for claw in parts[:4]:
+            ref = {'model_id': (await call('create_model', allowed_parts=[
+                '3024', '15712', claw, '30374', '3705']))['model_id']}
+            seed = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+            options = await call('find_placements', expected_revision=1, part_id='15712',
+                                 anchor_id=seed['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
+            clip = await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=2, part_id=claw,
+                                 anchor_id=clip['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            held = await call('add_part', expected_revision=2, placement_id=choice['placement_id'], **ref)
+            options = await call('find_placements', expected_revision=3, part_id='30374',
+                                 anchor_id=held['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=3, placement_id=choice['placement_id'], **ref)
+            occupied = await call('find_placements', expected_revision=4, part_id='30374',
+                                  anchor_id=held['instance_id'], limit=64, **ref)
+            self.assertFalse(occupied['candidates'])
+            self.assertGreater(occupied['rejected'].get('collision', 0), 0)
+            incompatible = await call('find_placements', expected_revision=4, part_id='3705',
+                                      anchor_id=held['instance_id'], **ref)
+            self.assertFalse(incompatible['candidates'])
+            export = await call('export_model', expected_revision=4, **ref)
+            self.assertEqual({r['part_id']: r['quantity'] for r in export['bom']},
+                             {'3024': 1, '15712': 1, claw: 1, '30374': 1})
+            if claw == '48729b' and (out := os.environ.get('CLAW_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        # Independent examples of inline clips, not just the claw family.
+        for part in parts[4:]:
+            ref = {'model_id': (await call('create_model', allowed_parts=[part, '30374']))['model_id']}
+            seed = await call('seed_part', expected_revision=0, part_id=part, **ref)
+            options = await call('find_placements', expected_revision=1, part_id='30374',
+                                 anchor_id=seed['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
