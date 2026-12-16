@@ -25,17 +25,24 @@ EPSILON = 0.001
 PIN_SPANS = {'wpin.dat': 12, 'wpin2.dat': 12, 'wpin2a.dat': 12, 'wpin5a.dat': 8, 'wpin5e.dat': 1}
 HOLLOW_PIN = 'wpin5a.dat'
 PIN_POCKET = 'wpin5e.dat'
+FLAT_PIN = '40687s02.dat'
+WIDE_BORE = 'wide_counterbore'
 
 
 class WheelPin(Kind):
     name = PIN
-    version = '2'
+    version = '3'
     mates_with = frozenset({BORE})
 
     def claims(self, file_name):
-        return file_name in PIN_SPANS
+        return file_name in PIN_SPANS or file_name == FLAT_PIN
 
     def from_reference(self, file_name, transform):
+        if file_name == FLAT_PIN:
+            axis = apply(transform.rotation, (1, 0, 0))
+            if not isclose(length(axis), 1, abs_tol=EPSILON) or not unit_radial_plane(transform, (1, 0, 0), axis):
+                return []
+            return [make(PIN, transform.point((40, 10, 0)), axis, length=20, source=file_name)]
         axis = apply(transform.rotation, (0, -1, 0))
         depth = length(axis) * PIN_SPANS[file_name]
         if depth <= EPSILON or not unit_radial_plane(transform, (0, 1, 0), axis):
@@ -61,6 +68,8 @@ class WheelPin(Kind):
         return pins
 
     def mate(self, a, b):
+        if (a.source == FLAT_PIN) != (b.source == WIDE_BORE):
+            return None
         if a.length >= b.length:
             return axial_mate(a, b, spin_step=0, cos_limit=1 - 1e-8)
         return None
@@ -166,7 +175,7 @@ def radial_surfaces(path, inverted):
     complete = set()
     sectors = {}
     for name, pose, flip in references:
-        match = fullmatch(r'(?:(8|48)/)?(4-4|1-8)(cylo|con([1-9][0-9]*))\.dat', name)
+        match = fullmatch(r'(?:(8|48)/)?(4-4|1-8)(cylo|cyli|con([1-9][0-9]*))\.dat', name)
         if flip != inverted or match is None or pose.translation[:2] != (0, 0):
             continue
         a, axis, b = (column(pose.rotation, i) for i in range(3))
@@ -192,12 +201,54 @@ def radial_surfaces(path, inverted):
             if a[0] * b[1] - a[1] * b[0] < 0:
                 sector -= 1
             sectors.setdefault(surface, set()).add(sector % 8)
-    return complete | {surface for surface, covered in sectors.items() if len(covered) == 8}
+    surfaces = complete | {surface for surface, covered in sectors.items() if len(covered) == 8}
+    # A continuous cylinder (or cone) may be represented by adjacent bands.
+    # Join only when their endpoints and slopes agree.
+    for _ in range(len(surfaces)):
+        joined = {(a, ra, d, rd, n)
+                  for a, ra, b, rb, n in surfaces
+                  for c, rc, d, rd, m in surfaces
+                  if n == m and b == c and rb == rc
+                  and isclose((rb-ra)/(b-a), (rd-rc)/(d-c), abs_tol=EPSILON)}
+        if not joined - surfaces:
+            break
+        surfaces |= joined
+    return surfaces
+
+
+def wide_bores(path):
+    # Recessed hub: radius 8 entry for 2 LDU, then radius 6 for 16 LDU
+    # and a retaining groove. This is not a standard small wheel-pin bore.
+    surfaces = radial_surfaces(path, inverted=True)
+    for n in (16, 48, 8):
+        if {(-20, 8, -18, 8, n), (-18, 6, -2, 6, n),
+            (-2, 7, 2, 7, n), (2, 6, 18, 6, n),
+            (18, 8, 20, 8, n)} <= surfaces:
+            return tuple(make(BORE, (0, 0, z), (0, 0, sign),
+                              length=20, source=WIDE_BORE)
+                         for sign, z in ((-1, -20), (1, 20)))
+    return ()
 
 
 def radial_seat(path, is_tyre):
     """Recognize equal lips and, on a tyre, the bore between them."""
     surfaces = radial_surfaces(path, inverted=is_tyre)
+    if not is_tyre:
+        # Some rims have an open recess between the flange and shoulder
+        # on one side. The matching outer edges still define the seat.
+        for start, r0, end, radius, sides in sorted(surfaces):
+            if not (start < end < 0 and radius == r0):
+                continue
+            low, high = -end, -start
+            if ((low, radius, high, radius, sides) not in surfaces
+                    and any(a == low and ra == rb == radius and low < b < high and n == sides
+                            for a, ra, b, rb, n in surfaces)
+                    and any(b == high and ra == rb == radius and low < a < high and n == sides
+                            for a, ra, b, rb, n in surfaces)
+                    and any(a == -low and b < 0 and ra == radius and rb < radius and n == sides
+                            and (-b, rb, low, radius, sides) in surfaces
+                            for a, ra, b, rb, n in surfaces)):
+                return RadialSeat(radius, high, low)
     for low, r0, high, radius, sides in sorted(surfaces, reverse=True):
         if not (0 < low < high and r0 == radius and (-high, radius, -low, radius, sides) in surfaces):
             continue

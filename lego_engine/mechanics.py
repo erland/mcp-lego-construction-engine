@@ -175,6 +175,11 @@ class Mechanics:
             sockets = stud_cavities.underside_sockets(source, self.service, info)
             if sockets:
                 return replace(info, connectors=(*info.connectors, *sockets))
+        if part is not None and part.category.casefold() == 'wheel' and info.found:
+            source = self.root / 'parts' / f'{part_id}.dat'
+            bores = city_wheels.wide_bores(source)
+            if bores:
+                info = replace(info, connectors=(*info.connectors, *bores))
         profile = self.wheel_profile(part_id)
         if profile is not None:
             kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM
