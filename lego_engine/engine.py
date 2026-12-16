@@ -21,6 +21,7 @@ class Piece:
     pose: Pose
     contacts: tuple[str, ...] = ()
     connection_types: tuple[str, ...] = ()
+    hinge_angles: tuple[float, ...] = ()
 
 
 @dataclass
@@ -95,8 +96,8 @@ class Engine:
         model.candidates.clear()
         return {'revision': model.revision}
 
-    def _append(self, model, part_id, color, pose, contacts=(), connection_types=()):
-        piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types)
+    def _append(self, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
+        piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
         placed = self.mechanics.service.placed(piece.id, len(model.pieces), part_id, pose)
         model.index.put(placed)
         model.pieces.append(piece)
@@ -132,24 +133,25 @@ class Engine:
                 if number == MAX_POSES:
                     budget_reached = True
                     break
-                contacts, collision, connection_types = self.mechanics.check(part_id, pose, model.index)
+                contacts, collision, connection_types, hinge_angles = self.mechanics.check(part_id, pose, model.index)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
                 elif not contacts or (anchor_id is not None and anchor_id not in contacts):
                     rejected['no_free_contact'] += 1
                 else:
-                    found.append((pose, contacts, connection_types))
+                    found.append((pose, contacts, connection_types, hinge_angles))
             found.sort(key=lambda result: (-len(result[1]), sum(v*v for v in result[0].translation),
                                            result[0].translation, result[0].rotation))
             candidates = []
-            for pose, contacts, connection_types in found[:limit]:
+            for pose, contacts, connection_types, hinge_angles in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
-                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types)
+                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
                 candidates.append({
                     'placement_id': candidate_id, 'position_ldu': pose.translation,
                     'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
                     'contacts': contacts, 'checks': self._checks(connection_types),
+                    'hinge_angles_deg': hinge_angles,
                 })
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
@@ -167,6 +169,7 @@ class Engine:
                 'axle_contact': 'verified' if 'axle' in connection_types else 'not_applicable',
                 'pin_contact': 'verified' if 'pin' in connection_types else 'not_applicable',
                 'clip_contact': 'verified' if 'clip' in connection_types else 'not_applicable',
+                'hinge_click_contact': 'verified' if 'hinge' in connection_types else 'not_applicable',
                 'formblocks_overlap': 'verified' if connection_types else 'not_applicable',
                 'assembly_path': 'unknown', 'physical_build': 'not_tested'}
 
@@ -177,10 +180,10 @@ class Engine:
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
             self._part(model, candidate.part_id, candidate.color)
-            contacts, collision, connection_types = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
+            contacts, collision, connection_types, hinge_angles = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
-            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types)
+            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles)
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -197,7 +200,7 @@ class Engine:
             return {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
-                 'contacts': p.contacts, 'checks': self._checks(p.connection_types)}
+                 'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles}
                 for p in model.pieces
             ]}
 

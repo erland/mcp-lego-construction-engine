@@ -1,4 +1,4 @@
-"""FormBlocks integration for studs, axles, pins, clips and bars."""
+"""FormBlocks integration for supported LEGO connection families."""
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from itertools import permutations, product
@@ -10,15 +10,17 @@ from threading import RLock
 from app.connect import ConnectService, OverlapSettings, Pose, SnapSettings, neighbours
 from app.connect import solid
 from app.connect.overlap import measure
-from app.connect.snap import snap
+from app.connect.snap import candidates, choose
 from app.connect.vec import add, apply, determinant, rotation_about, scale, sub
 from app.library import LibraryService
 from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
+from . import click_hinges
+
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-CATALOG_CATEGORIES = frozenset({'antenna', 'bar', 'baseplate', 'brick', 'plate', 'slope', 'tile', 'technic', 'wheel'})
+CATALOG_CATEGORIES = frozenset({'antenna', 'bar', 'baseplate', 'brick', 'hinge', 'plate', 'slope', 'tile', 'technic', 'wheel'})
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
 SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}
@@ -132,7 +134,10 @@ class Mechanics:
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
         ) if any(match(connector) for connector in info.connectors))
         shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip'}}
-        return studs + tuple(sorted(shafts))
+        hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
+                  and c.ref is not None
+                  and (c.kind == click_hinges.SINGLE or click_hinges.click_angles(self.root, c.source))}
+        return studs + tuple(sorted(shafts | hinges))
 
     @lru_cache(maxsize=32)
     def info(self, part_id):
@@ -150,15 +155,16 @@ class Mechanics:
                 for piece in near:
                     overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
                     if overlap is not None and overlap.kind == 'overlap':
-                        return (), 'rejected', ()
+                        return (), 'rejected', (), ()
                     if self.solids.get(info.name) is None or self.solids.get(piece.info.name) is None:
                         collision = 'unknown'
             finally:
                 solid.use(previous)
-        seat = snap(info, pose, near, registry=self.service.registry, settings=SNAP)
+        # Test the actual pose, before the editor snap rounds translations for display.
+        seat = choose(candidates(info, pose, near, registry=self.service.registry, settings=SNAP), settings=SNAP)
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
-            return (), collision, ()
-        contacts, kinds = set(), set()
+            return (), collision, (), ()
+        contacts, kinds, hinge_angles = set(), set(), set()
         nearby = {piece.key: piece for piece in near}
         for pair in seat.pairs:
             if pair.key is None:
@@ -169,10 +175,13 @@ class Mechanics:
                 kinds.add('stud')
             elif kind := linear_connection(moving, anchor):
                 kinds.add(kind)
+            elif (angle := click_hinges.seated_angle(self.root, moving, anchor)) is not None:
+                kinds.add('hinge')
+                hinge_angles.add(angle)
             else:
                 continue
             contacts.add(pair.key)
-        return tuple(sorted(contacts)), collision, tuple(sorted(kinds))
+        return tuple(sorted(contacts)), collision, tuple(sorted(kinds)), tuple(sorted(hinge_angles))
 
     def proposals(self, part_id, anchors):
         connectors = self.info(part_id).connectors
@@ -210,6 +219,16 @@ class Mechanics:
                                 continue
                             position = add(add(start, shift), mate.correction.translation)
                             pose = Pose(rotation, position)
+                            if pose not in seen:
+                                seen.add(pose)
+                                yield pose
+
+        hinges = [c for c in connectors if c.kind in click_hinges.CLICK_KINDS]
+        if hinges:
+            for anchor in anchors:
+                for fixed in anchor.model_connectors:
+                    for moving in hinges:
+                        for pose in click_hinges.proposals(self.root, moving, fixed):
                             if pose not in seen:
                                 seen.add(pose)
                                 yield pose
