@@ -117,6 +117,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_accessories(call)
         await self.exercise_curved_sockets(call)
         await self.exercise_claw_clips(call)
+        await self.exercise_doors_windows(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -967,6 +968,45 @@ class WallTest(unittest.TestCase):
             choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')
             self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
             await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+
+    async def exercise_doors_windows(self, call):
+        # Both left/right vehicle door families and several frame sizes.
+        for part, category in (
+            ('3821', 'Door'), ('3822', 'Door'),
+            ('92262', 'Door'), ('92263', 'Door'),
+            ('60596', 'Door'), ('60594', 'Window'),
+            ('60598', 'Window'), ('4132', 'Window'), ('60806', 'Window'),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=[
+                '3020', part, '3024']))['model_id']}
+            rows = (await call('list_parts', category=category, query=part, **ref))['result']
+            row = next(r for r in rows if r['part_id'] == part)
+            self.assertTrue({'top_stud', 'underside_stud_socket'} <= set(row['connections']))
+            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            options = await call('find_placements', expected_revision=1, part_id=part,
+                                 anchor_id=seed['instance_id'], limit=64, **ref)
+            choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
+            self.assertEqual(choice['checks']['stud_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            placed = await call('add_part', expected_revision=1, placement_id=choice['placement_id'], **ref)
+            repeated = await call('find_placements', expected_revision=2, part_id=part,
+                                  anchor_id=seed['instance_id'], limit=64, **ref)
+            self.assertFalse(any(c['position_ldu'] == choice['position_ldu']
+                                 and c['rotation_ldraw'] == choice['rotation_ldraw']
+                                 for c in repeated['candidates']))
+            self.assertGreater(repeated['rejected']['collision'], 0)
+            caps = await call('find_placements', expected_revision=2, part_id='3024',
+                              anchor_id=placed['instance_id'], limit=64, **ref)
+            cap = next(c for c in caps['candidates'] if c['checks']['stud_contact'] == 'verified')
+            self.assertEqual(cap['checks']['formblocks_overlap'], 'verified')
+            await call('add_part', expected_revision=2, placement_id=cap['placement_id'], **ref)
+            export = await call('export_model', expected_revision=3, **ref)
+            self.assertEqual({r['part_id'] for r in export['bom']}, {'3020', part, '3024'})
+            if part == '60594' and (out := os.environ.get('DOOR_WINDOW_MPD')):
+                Path(out).write_bytes(export['mpd'].encode())
+
+        # An opening pane is not supported merely because a frame is.
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['86210'])
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']

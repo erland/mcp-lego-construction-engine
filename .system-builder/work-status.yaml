@@ -166,3 +166,10 @@ steps:
       claw_clips_and_regression_ci: passed
       verified_commit: 738a8ddac4d2b85eebc04d410441c370b1c0ab98
       workflow_run: 49826443463
+  DEV-023:
+    title: Katalogdrivna dörrar och fönsterramar med befintliga kopplingar
+    status: completed
+    verification:
+      doors_windows_and_regression_ci: passed
+      verified_commit: 83d4bf8c613c442870d571c0904c550172764dea
+      workflow_run: 49830967178
