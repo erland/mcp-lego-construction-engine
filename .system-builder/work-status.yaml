@@ -147,6 +147,8 @@ steps:
       workflow_run: 49802555697
   DEV-020:
     title: Katalogdrivna behållare, kranar och styva minifigurtillbehör
-    status: in_progress
+    status: completed
     verification:
-      accessories_and_regression_ci: pending
+      accessories_and_regression_ci: passed
+      verified_commit: cef2e333b92f7cc15bf7f1e18d5e3fdb0b14e1b0
+      workflow_run: 49820404564
