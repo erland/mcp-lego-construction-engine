@@ -126,6 +126,8 @@ steps:
       workflow_run: 49738083180
   DEV-017:
     title: Breda förstärkta hjulpinnar, försänkta nav och gemensamma däckprofiler
-    status: in_progress
+    status: completed
     verification:
-      wide_wheels_and_regression_ci: pending
+      wide_wheels_and_regression_ci: passed
+      verified_commit: 9989d02ab21053be52a0511728ad265f441c1f65
+      workflow_run: 49784528640
