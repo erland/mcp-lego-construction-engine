@@ -133,6 +133,8 @@ steps:
       workflow_run: 49784528640
   DEV-018:
     title: Katalogdrivna vinklade fästplattor med studkoppling
-    status: in_progress
+    status: completed
     verification:
-      brackets_and_regression_ci: pending
+      brackets_and_regression_ci: passed
+      verified_commit: c18f43ca69dc765e335e3b2cff8184f9c77ed46c
+      workflow_run: 49785962076
