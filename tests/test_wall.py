@@ -107,6 +107,8 @@ class WallTest(unittest.TestCase):
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
         await self.exercise_city_wheels(call)
+        await self.exercise_rim_hubs(call)
+        await self.exercise_tyre_profiles(call)
         await self.exercise_side_studs(call)
 
     async def exercise_axles(self, call, ldraw):
@@ -449,6 +451,78 @@ class WallTest(unittest.TestCase):
         low_arch = await options('28326', plate['instance_id'], 1)
         await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
 
+    async def exercise_rim_hubs(self, call):
+        rims = {'4624': 30, '30027b': 32, '30027c': 32, '30027d': 32, '6014b': 30}
+        parts = ['4600', '4489b', *rims]
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        revision = mount['revision']
+
+        async def options(part):
+            return await call('find_placements', expected_revision=revision, part_id=part,
+                              anchor_id=mount['instance_id'], **ref)
+
+        for part, x in rims.items():
+            rows = (await call('list_parts', category='Wheel', query=part, **ref))['result']
+            self.assertIn('wheel_pin_bore', rows[0]['connections'])
+            results = await options(part)
+            self.assertEqual({tuple(c['position_ldu']) for c in results['candidates']}, {(-x, 5, 0), (x, 5, 0)})
+
+        # A known bore is useful only when the rest of the wheel clears the holder.
+        large_wheel = await options('4489b')
+        self.assertFalse(large_wheel['candidates'])
+        self.assertGreater(large_wheel['rejected']['collision'], 0)
+
+        for part, x in (('4624', -30), ('30027b', 32)):
+            results = await options(part)
+            choice = next(c for c in results['candidates'] if c['position_ldu'] == [x, 5, 0])
+            self.assertEqual(choice['checks']['wheel_pin_contact'], 'verified')
+            self.assertEqual(choice['checks']['formblocks_overlap'], 'verified')
+            placed = await call('add_part', expected_revision=revision, placement_id=choice['placement_id'], **ref)
+            revision = placed['revision']
+
+        self.assertFalse((await options('6014b'))['candidates'])
+        model = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id'] for r in model['bom']}, {'4600', '4624', '30027b'})
+
+    async def exercise_tyre_profiles(self, call):
+        parts = ['4600', '4624', '3641', '4084', '30027b', '30028b', '11209']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        revision = mount['revision']
+
+        async def options(part, anchor, color):
+            return (await call('find_placements', expected_revision=revision, part_id=part,
+                               anchor_id=anchor, color=color, **ref))['candidates']
+
+        async def attach(candidates, x, check):
+            nonlocal revision
+            pose = next(c for c in candidates if c['position_ldu'] == [x, 5, 0])
+            self.assertEqual(pose['checks'][check], 'verified')
+            self.assertEqual(pose['checks']['formblocks_overlap'], 'verified')
+            result = await call('add_part', expected_revision=revision, placement_id=pose['placement_id'], **ref)
+            revision = result['revision']
+            return result['instance_id']
+
+        for part in ('3641', '4084', '30028b'):
+            rows = (await call('list_parts', category='Tyre', query=part, **ref))['result']
+            self.assertIn('tyre_bore', rows[0]['connections'])
+        self.assertFalse(await options('3641', mount['instance_id'], 0))
+        compact = await attach(await options('4624', mount['instance_id'], 7), -30, 'wheel_pin_contact')
+        self.assertFalse(await options('11209', compact, 0))  # Different diameter.
+        self.assertFalse(await options('30028b', compact, 0))  # Same diameter, different width.
+        self.assertTrue(await options('4084', compact, 0))
+        await attach(await options('3641', compact, 0), -30, 'tyre_seat_contact')
+        self.assertFalse(await options('3641', compact, 0))
+
+        wider = await attach(await options('30027b', mount['instance_id'], 7), 32, 'wheel_pin_contact')
+        await attach(await options('30028b', wider, 0), 32, 'tyre_seat_contact')
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({row['part_id'] for row in export['bom']}, {'4600', '4624', '3641', '30027b', '30028b'})
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 4)
+        if out := os.environ.get('TYRE_PROFILES_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
+
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
@@ -519,9 +593,9 @@ class WallTest(unittest.TestCase):
         second = (await call('list_parts', model_id=model_id, category='Plate', query='2 x 3', limit=1, offset=1))['result']
         self.assertEqual((len(first), len(second)), (1, 1))
         self.assertNotEqual(first[0]['part_id'], second[0]['part_id'])
-        await call('create_model', expect_error='Unsupported parts', allowed_parts=['4624'])
+        await call('create_model', expect_error='Unsupported parts', allowed_parts=['does_not_exist'])
         await call('seed_part', expect_error='unsupported', model_id=model_id,
-                   expected_revision=0, part_id='4624')
+                   expected_revision=0, part_id='does_not_exist')
         base = await call('seed_part', model_id=model_id, expected_revision=0, part_id='3021')
         options = await call('find_placements', model_id=model_id, expected_revision=1,
                              part_id='3002', anchor_id=base['instance_id'])
