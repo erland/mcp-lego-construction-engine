@@ -98,7 +98,7 @@ class Engine:
 
     def _append(self, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
         piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
-        placed = self.mechanics.service.placed(piece.id, len(model.pieces), part_id, pose)
+        placed = self.mechanics.placed(piece.id, len(model.pieces), part_id, pose)
         model.index.put(placed)
         model.pieces.append(piece)
         return {'instance_id': piece.id, **self._changed(model)}
@@ -168,6 +168,8 @@ class Engine:
         return {'stud_contact': 'verified' if 'stud' in connection_types else 'not_applicable',
                 'axle_contact': 'verified' if 'axle' in connection_types else 'not_applicable',
                 'pin_contact': 'verified' if 'pin' in connection_types else 'not_applicable',
+                'wheel_pin_contact': 'verified' if 'wheel_pin' in connection_types else 'not_applicable',
+                'tyre_seat_contact': 'verified' if 'tyre_seat' in connection_types else 'not_applicable',
                 'clip_contact': 'verified' if 'clip' in connection_types else 'not_applicable',
                 'hinge_click_contact': 'verified' if 'hinge' in connection_types else 'not_applicable',
                 'formblocks_overlap': 'verified' if connection_types else 'not_applicable',

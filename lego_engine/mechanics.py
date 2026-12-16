@@ -1,5 +1,5 @@
 """FormBlocks integration for supported LEGO connection families."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from itertools import permutations, product
 from math import ceil
@@ -9,7 +9,9 @@ from threading import RLock
 
 from app.connect import ConnectService, OverlapSettings, Pose, SnapSettings, neighbours
 from app.connect import solid
+from app.connect.kinds import Registry, load
 from app.connect.overlap import measure
+from app.connect.shape import Placed
 from app.connect.snap import candidates, choose
 from app.connect.vec import add, apply, determinant, rotation_about, scale, sub
 from app.library import LibraryService
@@ -17,12 +19,12 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import click_hinges
+from . import city_wheels, click_hinges
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
     'antenna', 'bar', 'baseplate', 'brick', 'car', 'hinge', 'panel', 'plate',
-    'slope', 'technic', 'tile', 'wedge', 'wheel', 'windscreen',
+    'slope', 'technic', 'tile', 'tyre', 'wedge', 'wheel', 'windscreen',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -89,7 +91,10 @@ class Mechanics:
     def __init__(self, library_root: Path, cache: Path):
         self.library = LibraryService(cache, folder=library_root)
         self.root = self.library.require().root
-        self.service = ConnectService(self.library, cache)
+        registry = Registry(dict(load().kinds))
+        for kind in (city_wheels.WheelPin(), city_wheels.WheelBore(), city_wheels.TyreSeat(), city_wheels.TyreBore()):
+            registry.register(kind)
+        self.service = ConnectService(self.library, cache, registry=registry)
         self.solids = solid.for_library(self.library, cache)
 
     @lru_cache(maxsize=1024)
@@ -140,11 +145,56 @@ class Mechanics:
         hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
                   and c.ref is not None
                   and (c.kind == click_hinges.SINGLE or click_hinges.click_angles(self.root, c.source))}
-        return studs + tuple(sorted(shafts | hinges))
+        wheels = {c.kind for c in info.connectors if c.kind in city_wheels.WHEEL_CONTACTS}
+        return studs + tuple(sorted(shafts | hinges | wheels))
 
     @lru_cache(maxsize=32)
     def info(self, part_id):
-        return self.service.info(f'{part_id}.dat')
+        info = self.service.info(f'{part_id}.dat')
+        profile = self.wheel_profile(part_id)
+        if profile is not None:
+            kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM
+            return replace(info, connectors=(*info.connectors, profile.connector(kind)))
+        return info
+
+    @lru_cache(maxsize=256)
+    def wheel_profile(self, part_id):
+        part = self.catalog_part(part_id)
+        if part is not None and part.category.casefold() in {'wheel', 'tyre'}:
+            source = self.root / 'parts' / f'{part_id}.dat'
+            return city_wheels.radial_seat(source, is_tyre=part.category.casefold() == 'tyre')
+        return None
+
+    def placed(self, key, order, part_id, pose):
+        return Placed.of(key, order, pose, self.info(part_id))
+
+    @lru_cache(maxsize=16)
+    def tyre_solid(self, part_id):
+        profile = self.wheel_profile(part_id)
+        if profile is None or profile.channel_radius is None:
+            return None
+        shape = self.solids.get(self.info(part_id).name)
+        if shape is None:
+            return None
+        return city_wheels.clear_tyre_bore(shape, profile)
+
+    def tyre_overlap(self, a, a_pose, b, b_pose):
+        # The voxelizer can fill the open bore on some tyres. Recheck that
+        # exact seated pair with only the source-proven empty bore removed.
+        for tyre, tyre_pose, rim, rim_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
+            registry = self.service.registry
+            if not any(
+                mate is not None and mate.residual < 1e-6
+                for t in tyre.connectors if t.kind == city_wheels.TYRE
+                for r in rim.connectors if r.kind == city_wheels.RIM
+                for mate in (registry.mate(t.placed(tyre_pose), r.placed(rim_pose)),)
+            ):
+                continue
+            tyre_sol = self.tyre_solid(tyre.name.removesuffix('.dat'))
+            rim_sol = self.solids.get(rim.name)
+            if tyre_sol is not None and rim_sol is not None:
+                return solid.meet(tyre_sol, tyre_pose, rim_sol, rim_pose).depth > OVERLAP.tolerance
+        return True
 
     def check(self, part_id, pose, index):
         """Check the final pose against all relevant neighbours."""
@@ -157,7 +207,8 @@ class Mechanics:
                 collision = 'verified'
                 for piece in near:
                     overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
-                    if overlap is not None and overlap.kind == 'overlap':
+                    if (overlap is not None and overlap.kind == 'overlap'
+                            and self.tyre_overlap(info, pose, piece.info, piece.pose)):
                         return (), 'rejected', (), ()
                     if self.solids.get(info.name) is None or self.solids.get(piece.info.name) is None:
                         collision = 'unknown'
@@ -176,6 +227,11 @@ class Mechanics:
             anchor = nearby[pair.key].model_connectors[pair.index]
             if underside_stud_socket(moving) and top_stud(anchor):
                 kinds.add('stud')
+            elif wheel := city_wheels.WHEEL_PAIRS.get(frozenset({moving.kind, anchor.kind})):
+                mate = self.service.registry.mate(moving, anchor)
+                if mate is None or mate.residual >= 1e-6:
+                    continue
+                kinds.add(wheel)
             elif kind := linear_connection(moving, anchor):
                 kinds.add(kind)
             elif (angle := click_hinges.seated_angle(self.root, moving, anchor)) is not None:
@@ -205,6 +261,13 @@ class Mechanics:
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
+                    if frozenset({moving.kind, fixed.kind}) in city_wheels.WHEEL_PAIRS:
+                        for rotation in SHAFT_ROTATIONS:
+                            start = sub(fixed.position, apply(rotation, moving.position))
+                            pose = Pose(rotation, start)
+                            if registry.mate(moving.placed(pose), fixed) is not None and pose not in seen:
+                                seen.add(pose)
+                                yield pose
                     family = linear_connection(moving, fixed)
                     if family is None:
                         continue
