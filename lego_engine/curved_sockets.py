@@ -1,0 +1,96 @@
+"""Recover stud sockets on partial-wall tiles and recessed curved slopes.
+
+Use the nominal stud grid and the actual flattened LDraw mesh, including
+mirrored references and patterned subparts. No part-ID profiles.
+"""
+from itertools import product
+from math import cos, sin, tau
+
+from app.connect.connector import make
+from app.connect.geometry import _ray_hit
+from app.connect.kinds.stud import DATA
+
+GRID = DATA['grid']
+# Standard stud radius is 6 LDU; allow the small contact tolerances of
+# LDraw's segmented walls (not a general-purpose proximity test).
+STUD_RADIUS = 6.0
+CONTACT_TOLERANCE = 0.5
+RAY_COUNT = 16
+
+
+def grid_centres(low, high):
+    pitch = GRID['pitch']
+    half = pitch / 2
+    # Anchor to a nominal outer grid edge, not the midpoint of a cutout.
+    edges = [(low, 1), (high, -1)]
+    points = set()
+    for edge, sign in edges:
+        if abs(edge / half - round(edge / half)) > 1e-6:
+            continue
+        x = edge + sign * half
+        while low + half - 1e-6 <= x <= high - half + 1e-6:
+            points.add(x)
+            x += sign * pitch
+    return sorted(points)
+
+
+def supported_socket(mesh, x, y, z, bottom, *, partial):
+    r = GRID['probe_radius']
+    probes = ((x, z), (x + r, z), (x - r, z), (x, z + r), (x, z - r))
+    if mesh.covered(x, z, y, GRID['plane_tolerance']):
+        return False
+    # A full-height stud must enter from below, and have a roof above.
+    if any(mesh.crosses_vertical(px, pz, y - GRID['probe_depth'],
+                                 bottom + GRID['probe_start'])
+           for px, pz in probes):
+        return False
+    if not mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - 6):
+        return False
+    # Require a bearing face at the proposed mounting plane.
+    if not any(mesh.covered(x + dx, z + dz, y, GRID['plane_tolerance'])
+               for dx, dz in ((8, 0), (-8, 0), (0, 8), (0, -8))):
+        return False
+    origin = (x, y - GRID['ray_height'], z)
+    contacts = []
+    for i in range(RAY_COUNT):
+        a = i * tau / RAY_COUNT
+        direction = (cos(a), 0, sin(a))
+        distance = min((d for tri in mesh.triangles
+                        if (d := _ray_hit(tri, origin, direction)) is not None),
+                       default=float('inf'))
+        if distance < STUD_RADIUS - CONTACT_TOLERANCE:
+            return False
+        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
+            contacts.append(i)
+    if not partial:
+        return all(i in contacts for i in (0, 4, 8, 12))
+    # A partial-wall socket needs close contacts surrounding the stud, not
+    # merely one wall or a nearby edge. No open semicircle is permitted.
+    return len(contacts) >= 3 and max(
+        b - a for a, b in zip(contacts, contacts[1:] + [contacts[0] + RAY_COUNT])
+    ) < RAY_COUNT / 2
+
+
+def sockets(service, info, category):
+    walker, _ = service.walker()
+    walk = walker.walk(info.name)
+    if not walk.found or walk.missing or walk.cycles:
+        return ()
+    mesh = walk.mesh
+    outline = mesh.footprint()
+    if outline is None:
+        return ()
+    if category == 'tile':
+        if outline.whole_cells(GRID['pitch'], GRID['cell_tolerance']) is None:
+            return ()
+        levels = (outline.bottom,)
+    else:
+        # Recessed plate-height mounting planes must actually occur in the
+        # mesh; don't search arbitrary heights or offsets.
+        levels = sorted({t[1] for t in mesh.triangles
+                         if t[1] == t[4] == t[7]
+                         and abs((outline.bottom - t[1]) / 8 - round((outline.bottom - t[1]) / 8)) < 1e-6})
+    return tuple(make('anti_stud', (x, y, z), (0, 1, 0), source='cavity:curved_grid')
+                 for x, y, z in product(grid_centres(outline.x0, outline.x1), levels,
+                                        grid_centres(outline.z0, outline.z1))
+                 if supported_socket(mesh, x, y, z, outline.bottom, partial=category == 'tile'))
