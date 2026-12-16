@@ -251,12 +251,18 @@ class Mechanics:
                 if part.category.casefold() == 'wing':
                     combined = tuple(merge(combined))
                 return replace(info, connectors=combined)
-        if (part is not None and info.found
-                and part.category.casefold() in {'tile', 'slope'}
-                and not any(underside_stud_socket(c) for c in info.connectors)):
-            sockets = curved_sockets.sockets(self.service, info, part.category.casefold())
-            if sockets:
-                info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
+        if part is not None and info.found and part.category.casefold() in {'tile', 'slope'}:
+            category = part.category.casefold()
+            underside = tuple(c for c in info.connectors if underside_stud_socket(c))
+            # Tube centres can hold offset studs but don't describe the
+            # standard stud rows between the tubes and the outer walls.
+            tube_only = category == 'slope' and bool(underside) and all(
+                c.source.startswith('tube:') for c in underside
+            )
+            if not underside or tube_only:
+                sockets = curved_sockets.sockets(self.service, info, category, tube_only=tube_only)
+                if sockets:
+                    info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
         if (part is not None and info.found and part.category.casefold() == 'bar'
                 and 'clip' in part.description.casefold()
                 and not {'clip', 'bar'} <= {c.kind for c in info.connectors}):

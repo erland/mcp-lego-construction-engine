@@ -106,6 +106,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_clips(call)
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
+        await self.exercise_targeted_60312(call)
         await self.exercise_city_wheels(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
@@ -341,6 +342,76 @@ class WallTest(unittest.TestCase):
         angle_set = {angle for p in second['candidates'] for angle in p['hinge_angles_deg']}
         self.assertTrue({90.0, 135.0, 180.0} <= angle_set)
         self.assertNotIn(157.5, angle_set)
+
+    async def exercise_targeted_60312(self, call):
+        # 60312, steps 2 and 4–8. The middle of 65202 is the origin.
+        parts = ['65202', '3710', '3020', '3004', '3002', '22889',
+                 '30413', '3010pb332', '3666', '72454']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='65202', **ref)
+        chassis, revision = seed['instance_id'], seed['revision']
+
+        async def search(part, anchor, **filters):
+            return await call('find_placements', expected_revision=revision, part_id=part,
+                              anchor_id=anchor, limit=1, **filters, **ref)
+
+        async def mount(part, anchor, xyz, turn, color, **filters):
+            nonlocal revision
+            result = await search(part, anchor, position_ldu=xyz, quarter_turns=[turn],
+                                  color=color, **filters)
+            self.assertTrue(result['complete'], result)
+            self.assertEqual(len(result['candidates']), 1, (part, xyz, result))
+            candidate = result['candidates'][0]
+            self.assertEqual(candidate['position_ldu'], xyz)
+            self.assertEqual(candidate['quarter_turns'], turn)
+            self.assertIn(anchor, candidate['contacts'])
+            self.assertEqual(candidate['checks']['stud_contact'], 'verified')
+            self.assertEqual(candidate['checks']['formblocks_overlap'], 'verified')
+            added = await call('add_part', expected_revision=revision,
+                               placement_id=candidate['placement_id'], **ref)
+            revision = added['revision']
+            return added['instance_id']
+
+        rows = {x: await mount('3710', chassis, [x, 8, 0], 1, 14 if abs(x) == 50 else 71)
+                for x in (-50, -30, 30, 50)}
+        rear = await mount('3020', chassis, [0, 8, 80], 1, 25)
+        front = await mount('3020', chassis, [0, 8, -80], 1, 2)
+        identity = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        bounds = [[-1, -17, 49], [1, -15, 51]]
+        result = await search('3004', rear, bounds_ldu=bounds, rotation_ldraw=identity)
+        self.assertTrue(result['complete'])
+        self.assertGreater(result['filtered_out'], 0)
+        self.assertEqual([x['position_ldu'] for x in result['candidates']], [[0, -16, 50]])
+        await mount('3004', rear, [0, -16, 50], 0, 28,
+                    bounds_ldu=bounds, rotation_ldraw=identity)
+        await mount('3002', front, [0, -16, -70], 1, 4)
+
+        sides = []
+        for sign, turn in ((-1, 1), (1, 3)):
+            anchor = rows[sign * 50]
+            side = await mount('22889', anchor, [sign * 40, -16, 0], 0, 1)
+            sides.append(side)
+            await mount('30413', side, [sign * 30, -24, 0], turn, 15)
+            await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
+        for z in (-50, 50):
+            await mount('3666', sides[0], [0, -24, z], 0, 1)
+
+        blocked = await search('22889', rows[-50], position_ldu=[-40, -16, 0], quarter_turns=[0])
+        self.assertEqual(blocked['candidates'], [])
+        self.assertGreater(blocked['rejected'].get('collision', 0), 0)
+        absent = await search('22889', rows[-50], position_ldu=[500, 500, 500])
+        self.assertTrue(absent['complete'])
+        self.assertEqual(absent['candidates'], [])
+        self.assertEqual(absent['rejected'], {})
+        self.assertGreater(absent['filtered_out'], 0)
+        await call('find_placements', expected_revision=revision, part_id='22889',
+                   bounds_ldu=[[1, 0, 0], [0, 0, 0]], expect_error='Bounds must be', **ref)
+
+        # A second open-centre slope has the same tube-only metadata gap.
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        revision = seed['revision']
+        await mount('72454', seed['instance_id'], [0, -24, 0], 0, 1)
 
     async def exercise_bodywork(self, call):
         parts = ['65202', '57783', '15207', '45677', '50745']

@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import islice
+from math import isclose, isfinite
 from threading import RLock
 from uuid import uuid4
 
@@ -11,6 +12,52 @@ from app.connect import Pose, SpatialHash
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 
 MAX_POSES = 256
+PositionLDU = tuple[float, float, float]
+RotationLDraw = tuple[float, float, float, float, float, float, float, float, float]
+
+
+@dataclass(frozen=True)
+class PlacementFilter:
+    position_ldu: PositionLDU | None = None
+    position_tolerance_ldu: float = 0.001
+    bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None
+    quarter_turns: list[int] | None = None
+    rotation_ldraw: RotationLDraw | None = None
+
+    def __post_init__(self):
+        if not isfinite(self.position_tolerance_ldu) or self.position_tolerance_ldu < 0:
+            raise ValueError('Position tolerance must be finite and non-negative')
+        if self.position_ldu is not None and not all(map(isfinite, self.position_ldu)):
+            raise ValueError('Position must be finite')
+        if self.bounds_ldu is not None:
+            lower, upper = self.bounds_ldu
+            if any(not isfinite(lo) or not isfinite(hi) or hi < lo for lo, hi in zip(lower, upper)):
+                raise ValueError('Bounds must be finite and ordered as [min_xyz, max_xyz]')
+        if self.quarter_turns is not None and (
+            not self.quarter_turns or any(turn not in range(4) for turn in self.quarter_turns)
+        ):
+            raise ValueError('Quarter turns must contain values from 0 to 3')
+        if self.rotation_ldraw is not None and not all(map(isfinite, self.rotation_ldraw)):
+            raise ValueError('Rotation must be finite')
+
+    def matches(self, pose):
+        xyz = pose.translation
+        if self.position_ldu is not None and any(
+            abs(value - target) > self.position_tolerance_ldu for value, target in zip(xyz, self.position_ldu)
+        ):
+            return False
+        if self.bounds_ldu is not None:
+            lower, upper = self.bounds_ldu
+            if any(not lo <= value <= hi for value, lo, hi in zip(xyz, lower, upper)):
+                return False
+        if self.quarter_turns is not None and pose.rotation not in (
+            ROTATIONS[turn] for turn in self.quarter_turns
+        ):
+            return False
+        return self.rotation_ldraw is None or all(
+            isclose(actual, target, rel_tol=0, abs_tol=1e-6)
+            for actual, target in zip(pose.rotation, self.rotation_ldraw)
+        )
 
 
 @dataclass(frozen=True)
@@ -111,7 +158,8 @@ class Engine:
                 raise ValueError('Model already has a seed')
             return self._append(model, part_id, color, Pose())
 
-    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *, side_studs_only=False, owner=None):
+    def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
+                        side_studs_only=False, placement_filter=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -130,10 +178,15 @@ class Engine:
             rejected = Counter()
             budget_reached = False
             proposals = self.mechanics.proposals(part_id, anchors, side_studs_only=side_studs_only)
-            for number, pose in enumerate(proposals):
-                if number == MAX_POSES:
+            checked = filtered_out = 0
+            for pose in proposals:
+                if placement_filter is not None and not placement_filter.matches(pose):
+                    filtered_out += 1
+                    continue
+                if checked == MAX_POSES:
                     budget_reached = True
                     break
+                checked += 1
                 contacts, collision, connection_types, hinge_angles = self.mechanics.check(
                     part_id, pose, model.index, side_anchor=anchor_id if side_studs_only else None)
                 if collision != 'verified':
@@ -158,6 +211,7 @@ class Engine:
                 })
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
+                'filtered_out': filtered_out,
                 'complete': not budget_reached and len(found) <= limit,
                 'truncated_by': 'pose_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
             }

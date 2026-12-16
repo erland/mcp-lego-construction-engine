@@ -71,7 +71,7 @@ def supported_socket(mesh, x, y, z, bottom, *, partial):
     ) < RAY_COUNT / 2
 
 
-def sockets(service, info, category):
+def sockets(service, info, category, *, tube_only=False):
     walker, _ = service.walker()
     walk = walker.walk(info.name)
     if not walk.found or walk.missing or walk.cycles:
@@ -90,7 +90,15 @@ def sockets(service, info, category):
         levels = sorted({t[1] for t in mesh.triangles
                          if t[1] == t[4] == t[7]
                          and abs((outline.bottom - t[1]) / 8 - round((outline.bottom - t[1]) / 8)) < 1e-6})
+    if tube_only:
+        # The tapered ends can shorten the mesh footprint near its bottom.
+        # Use the known stud lattice to locate cells in the open underside.
+        centres = sorted({(c.position[0], c.position[2]) for c in info.connectors
+                          if c.kind == 'stud' and c.axis[1] < -0.99})
+    else:
+        centres = tuple(product(grid_centres(outline.x0, outline.x1),
+                                grid_centres(outline.z0, outline.z1)))
     return tuple(make('anti_stud', (x, y, z), (0, 1, 0), source='cavity:curved_grid')
-                 for x, y, z in product(grid_centres(outline.x0, outline.x1), levels,
-                                        grid_centres(outline.z0, outline.z1))
-                 if supported_socket(mesh, x, y, z, outline.bottom, partial=category == 'tile'))
+                 for x, z in centres for y in levels
+                 if supported_socket(mesh, x, y, z, outline.bottom,
+                                     partial=category == 'tile' or tube_only))
