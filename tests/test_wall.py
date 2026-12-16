@@ -109,6 +109,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_targeted_60312(call)
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
+        await self.exercise_symmetric_clearance(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
         await self.exercise_heavy_wheels(call)
@@ -573,12 +574,28 @@ class WallTest(unittest.TestCase):
         # Moving the wheel arch toward the centre of the car fouls the tyre.
         wheel_arches = await options('50745', chassis, 1)
         self.assertNotIn(shifted, [(c['position_ldu'], c['quarter_turns']) for c in wheel_arches])
-        for x, turn in ((-40, 1), (40, 3)):
-            for z in (-80, 80):
-                candidates = [c for c in wheel_arches if c['position_ldu'] == [x, -24, z]
-                              and c['quarter_turns'] == turn and chassis in c['contacts']]
-                await attach(candidates, 'stud_contact')
-                wheel_arches = await options('50745', chassis, 1)
+        for end, z in (('min', -80), ('max', 80)):
+            pairs = await call('find_symmetric_placements', expected_revision=revision, part_id='50745',
+                               anchor_id=chassis, mirror_axis='x', anchor_end=end,
+                               negative_quarter_turns=[1], color=1, limit=1, **ref)
+            self.assertEqual(pairs['revision'], revision)
+            self.assertGreater(pairs['rejected'].get('collision', 0), 0)
+            self.assertEqual(len(pairs['candidates']), 1)
+            pair = pairs['candidates'][0]
+            self.assertEqual([(p['position_ldu'], p['quarter_turns']) for p in pair['placements']],
+                             [([-40, -24, z], 1), ([40, -24, z], 3)])
+            for piece in pair['placements']:
+                self.assertEqual(piece['checks']['stud_contact'], 'verified')
+                self.assertEqual(piece['checks']['formblocks_overlap'], 'verified')
+            before = await call('inspect_model', **ref)
+            result = await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], **ref)
+            self.assertEqual(result['revision'], revision + 1)
+            self.assertEqual(len(set(result['instance_ids'])), 2)
+            revision = result['revision']
+            after = await call('inspect_model', **ref)
+            self.assertEqual(len(after['pieces']), len(before['pieces']) + 2)
+            await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'],
+                       expect_error='Unknown placement pair', **ref)
         assembled = await call('export_model', expected_revision=revision, **ref)
         self.assertEqual({r['part_id']: r['quantity'] for r in assembled['bom']},
                          {'11208': 4, '11209': 4, '50745': 4, '65202': 1})
@@ -600,6 +617,23 @@ class WallTest(unittest.TestCase):
         revision = plate['revision']
         low_arch = await options('28326', plate['instance_id'], 1)
         await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
+
+    async def exercise_symmetric_clearance(self, call):
+        # Two individually valid 2x3 bricks can intersect across the mirror
+        # plane. The result must exclude this pair without changing the model.
+        ref = {'model_id': (await call('create_model', allowed_parts=['3020', '3002']))['model_id']}
+        plate = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        args = {'expected_revision': 1, 'anchor_id': plate['instance_id'], 'part_id': '3002', **ref}
+        for x in (-10, 10):
+            single = await call('find_placements', position_ldu=[x, -24, 0], quarter_turns=[0], **args)
+            self.assertTrue(single['candidates'])
+        before = await call('inspect_model', **ref)
+        pairs = await call('find_symmetric_placements', negative_quarter_turns=[0], limit=64, **args)
+        self.assertTrue(pairs['complete'])
+        self.assertGreater(pairs['rejected'].get('collision', 0), 0)
+        self.assertTrue(pairs['candidates'])
+        self.assertTrue(all(pair['placements'][0]['position_ldu'][0] <= -30 for pair in pairs['candidates']))
+        self.assertEqual(await call('inspect_model', **ref), before)
 
     async def exercise_rim_hubs(self, call):
         rims = {'4624': 30, '30027b': 32, '30027c': 32, '30027d': 32, '6014b': 30}

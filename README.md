@@ -42,6 +42,14 @@ Ange vid behov `anchor_quarter_turns` för tillåtna kvartsvarv relativt ankaret
 
 I 60312 kan den bruna klossen sökas på den vridna orange plattan med `anchor_top_region="max_x"` och `anchor_quarter_turns=[3]`. Med samma chassi och plattor gav sökning enbart med ankare 36 kandidater. Den relativa sökningen gav en kandidat på samma position och orientering som DEV-028:s absoluta filter, med samma mekaniska kontroller. Båda preciserade sökningarna använder ett placeringsanrop.
 
+### Sök och montera ett speglat delpar
+
+Ange `part_id` och `anchor_id` i `find_symmetric_placements`. Motorn placerar två exemplar av samma del och färg på motsatta sidor om ankarens lokala X=0- eller Z=0-plan. `anchor_end` rangordnar mot `min` eller `max` längs den andra axeln. `negative_quarter_turns` kan begränsa orienteringen på den negativa sidan i ankarens koordinater. Båda delarna måste ha verifierad kontakt med ankaret, vara fria från resten av modellen och ha plats samtidigt.
+
+Motorn härleder delens möjliga spegelaxlar från hörnpunkterna i komplett LDraw-geometri och använder rotationsmatriser med positiv determinant. Det intygar speglingen av hörnpunkterna. Dekorationer och hållfasthet ingår inte i kontrollen. Om ingen lokal spegelaxel kan härledas returneras `no_verified_local_mirror_axis` med `complete: false`.
+
+`add_placement_pair` tillämpar ett valt `pair_id` vid samma modellrevision. Båda delarna läggs till atomärt i en revision, anger två instans-ID:n och exporteras som individuella steg. Det befintliga verktyget `undo` tar bort den senast monterade delen. MCP-provet monterar ett par hjulhus över vardera hjulaxeln på 60312-chassit efter att hjulen och däcken har monterats. Det provar även att två individuellt giltiga placeringar avvisas som par när de kolliderar med varandra.
+
 För slopes vars undersideskopplingar bara beskriver rörens centrum kan motorn också känna igen studrader mellan rören och ytterväggarna. Den utgår från delens studrutnät och kräver en öppen infart, en anliggningsyta och omslutande kontakter i meshen. MCP-provet monterar sidomodulerna från steg 7 i 60312 på chassit och provar även `72454` med samma regel.
 
 Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Fysisk passform, rullning och andra typer av hjulpinnar återstår att verifiera.
