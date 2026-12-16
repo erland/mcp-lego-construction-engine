@@ -42,6 +42,7 @@ jobs:
             FRAME_MPD="$RUNNER_TEMP/frame.mpd" CLIPS_MPD="$RUNNER_TEMP/clips.mpd" \
             HATCH_MPD="$RUNNER_TEMP/hatch.mpd" BODYWORK_MPD="$RUNNER_TEMP/bodywork.mpd" \
             CITY_WHEELS_MPD="$RUNNER_TEMP/city-wheels.mpd" SIDE_STUDS_MPD="$RUNNER_TEMP/side-studs.mpd" \
+            WHEEL_ARCHES_MPD="$RUNNER_TEMP/wheel-arches.mpd" \
             python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
@@ -60,6 +61,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < bodywork.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < city-wheels.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < side-studs.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < wheel-arches.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -97,3 +99,7 @@ jobs:
         with:
           name: side-studs-mpd
           path: ${{ runner.temp }}/side-studs.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel-arches-mpd
+          path: ${{ runner.temp }}/wheel-arches.mpd

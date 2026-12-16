@@ -335,7 +335,7 @@ class WallTest(unittest.TestCase):
             self.assertEqual([(row['part_id'], row['category']) for row in rows], [(number, category)])
 
         mudguard = (await call('list_parts', category='Car', query='50745', **ref))['result']
-        self.assertIn('top_stud', mudguard[0]['connections'])
+        self.assertIn('underside_stud_socket', mudguard[0]['connections'])
         base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
         revision = base['revision']
         for part_id, color, choose in (
@@ -362,7 +362,7 @@ class WallTest(unittest.TestCase):
             Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_city_wheels(self, call):
-        parts = ['65202', '4600', '11208', '11209', '3022']
+        parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         for number, category, connection in (
             ('65202', 'Car', 'wheel_pin'),
@@ -394,6 +394,9 @@ class WallTest(unittest.TestCase):
 
         chassis = base['instance_id']
         self.assertFalse(await options('11209', chassis, 0))
+        arches_before_wheels = await options('50745', chassis, 1)
+        shifted = ([40, -24, 60], 3)
+        self.assertIn(shifted, [(c['position_ldu'], c['quarter_turns']) for c in arches_before_wheels])
         remaining = {(x, 5, z) for x in (-54.5, 54.5) for z in (-80, 80)}
         for _ in range(4):
             rims = await options('11208', chassis, 80)
@@ -415,6 +418,22 @@ class WallTest(unittest.TestCase):
         if out := os.environ.get('CITY_WHEELS_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
 
+        # Moving the wheel arch toward the centre of the car fouls the tyre.
+        wheel_arches = await options('50745', chassis, 1)
+        self.assertNotIn(shifted, [(c['position_ldu'], c['quarter_turns']) for c in wheel_arches])
+        for x, turn in ((-40, 1), (40, 3)):
+            for z in (-80, 80):
+                candidates = [c for c in wheel_arches if c['position_ldu'] == [x, -24, z]
+                              and c['quarter_turns'] == turn and chassis in c['contacts']]
+                await attach(candidates, 'stud_contact')
+                wheel_arches = await options('50745', chassis, 1)
+        assembled = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual({r['part_id']: r['quantity'] for r in assembled['bom']},
+                         {'11208': 4, '11209': 4, '50745': 4, '65202': 1})
+        self.assertEqual(assembled['mpd'].splitlines().count('0 STEP'), 12)
+        if out := os.environ.get('WHEEL_ARCHES_MPD'):
+            Path(out).write_bytes(assembled['mpd'].encode())
+
         # A separate wheel-holder plate uses the same primitive as the chassis.
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
@@ -422,6 +441,13 @@ class WallTest(unittest.TestCase):
         rims = await options('11208', mount['instance_id'], 80)
         self.assertEqual({tuple(c['position_ldu']) for c in rims}, {(-34.5, 5, 0), (34.5, 5, 0)})
         await attach(rims, 'wheel_pin_contact')
+
+        # A lower mudguard gets its sockets from the same LDraw cavity primitive.
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        plate = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        revision = plate['revision']
+        low_arch = await options('28326', plate['instance_id'], 1)
+        await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
 
     async def exercise_side_studs(self, call):
         parts = ['65202', '30414', '87609', '3069b', '3023', '3070b']
