@@ -215,3 +215,8 @@ steps:
       relative_placement_and_60312_ci: passed
       verified_commit: d118d4382c4ba4fccd240cbfc4ee694e3a078f5f
       workflow_run: 49887318260
+  DEV-030:
+    title: Symmetrisk placeringssökning och montering av delpar
+    status: in_progress
+    verification:
+      symmetric_pairs_and_60312_ci: pending

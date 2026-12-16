@@ -11,6 +11,7 @@ from app.connect import Pose, SpatialHash
 
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
+from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
 PositionLDU = tuple[float, float, float]
@@ -80,6 +81,7 @@ class Model:
     pieces: list[Piece] = field(default_factory=list)
     index: SpatialHash = field(default_factory=SpatialHash)
     candidates: dict[str, Piece] = field(default_factory=dict)
+    pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
 
 
 class Engine:
@@ -142,6 +144,7 @@ class Engine:
     def _changed(self, model):
         model.revision += 1
         model.candidates.clear()
+        model.pair_candidates.clear()
         return {'revision': model.revision}
 
     def _append(self, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
@@ -240,6 +243,118 @@ class Engine:
                 'complete': not budget_reached and len(found) <= limit,
                 'truncated_by': 'pose_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
             }
+
+    def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,
+                                  mirror_axis='x', anchor_end=None, negative_quarter_turns=None,
+                                  color=16, limit=8, owner=None):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            self._part(model, part_id, color)
+            if not 1 <= limit <= 64:
+                raise ValueError('Limit must be between 1 and 64')
+            if mirror_axis not in AXES or anchor_end not in (None, 'min', 'max'):
+                raise ValueError('Expected mirror axis x/z and optional anchor end min/max')
+            if negative_quarter_turns is not None and (
+                not negative_quarter_turns or any(turn not in range(4) for turn in negative_quarter_turns)
+            ):
+                raise ValueError('Negative-side quarter turns must contain values from 0 to 3')
+            anchor = model.index.get(anchor_id)
+            if anchor is None:
+                raise ValueError('Unknown anchor')
+            part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(part_id).name)
+            if not part_axes:
+                return {'revision': model.revision, 'candidates': [], 'rejected': {},
+                        'complete': False, 'truncated_by': None,
+                        'diagnostic': 'no_verified_local_mirror_axis'}
+
+            axis = AXES[mirror_axis]
+            along = 2 - axis
+            to_local = anchor.pose.inverse()
+            # Stage one candidate at a time in a separate index to check both
+            # wheels (or other obstacles) and pair-to-pair collisions.
+            trial = SpatialHash()
+            trial.extend(model.index.all())
+            seen = set()
+            found = []
+            rejected = Counter()
+            checked = 0
+            budget_reached = False
+            for source in self.mechanics.proposals(part_id, [anchor]):
+                local = to_local.compose(source)
+                if local.translation[axis] >= -EPSILON:
+                    continue
+                if negative_quarter_turns is not None and self._quarter_turns(local) not in negative_quarter_turns:
+                    continue
+                for part_axis in part_axes:
+                    reflected = mirror_pose(local, axis, part_axis)
+                    other = anchor.pose.compose(reflected)
+                    key = (source, other)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if checked == MAX_POSES:
+                        budget_reached = True
+                        break
+                    checked += 1
+                    seats = self._verify_pair(part_id, color, key, anchor_id, trial, len(model.pieces), rejected)
+                    if seats is not None:
+                        coordinate = local.translation[along]
+                        distance = coordinate if anchor_end == 'min' else -coordinate if anchor_end == 'max' else abs(coordinate)
+                        found.append((distance, key, seats))
+                if budget_reached:
+                    break
+            found.sort(key=lambda row: (row[0], row[1][0].as_list(), row[1][1].as_list()))
+            candidates = []
+            for _, poses, seats in found[:limit]:
+                key = repr((model_id, model.revision, part_id, color, anchor_id, poses)).encode()
+                pair_id = sha256(key).hexdigest()
+                model.pair_candidates[pair_id] = seats
+                candidates.append({'pair_id': pair_id, 'placements': [
+                    {'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
+                     'quarter_turns': self._quarter_turns(p.pose),
+                     'checks': self._checks(p.connection_types)}
+                    for p in seats
+                ]})
+            return {'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
+                    'complete': not budget_reached and len(found) <= limit,
+                    'truncated_by': 'pair_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
+                    'diagnostic': None}
+
+    def _verify_pair(self, part_id, color, poses, anchor_id, trial, order, rejected):
+        seats = []
+        try:
+            for pose in poses:
+                contacts, collision, kinds, hinge_angles = self.mechanics.check(part_id, pose, trial)
+                if collision != 'verified':
+                    rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
+                    return None
+                if anchor_id not in contacts:
+                    rejected['no_free_anchor_contact'] += 1
+                    return None
+                piece = Piece(uuid4().hex, part_id, color, pose, contacts, kinds, hinge_angles)
+                trial.put(self.mechanics.placed(piece.id, order + len(seats), part_id, pose))
+                seats.append(piece)
+            return tuple(seats)
+        finally:
+            for piece in seats:
+                trial.remove(piece.id)
+
+    def add_placement_pair(self, model_id, expected_revision, pair_id, *, owner=None):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            seats = model.pair_candidates.get(pair_id)
+            if seats is None:
+                raise ValueError('Unknown placement pair at this revision')
+            placed = [self.mechanics.placed(p.id, len(model.pieces) + i, p.part_id, p.pose)
+                      for i, p in enumerate(seats)]
+            try:
+                model.index.extend(placed)
+            except Exception:
+                for piece in placed:
+                    model.index.remove(piece.key)
+                raise
+            model.pieces.extend(seats)
+            return {'instance_ids': [p.id for p in seats], **self._changed(model)}
 
     @staticmethod
     def _quarter_turns(pose):

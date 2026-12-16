@@ -2,6 +2,7 @@
 import argparse
 from os import environ
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -103,6 +104,28 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,
+                                  mirror_axis: Literal['x', 'z'] = 'x',
+                                  anchor_end: Literal['min', 'max'] | None = None,
+                                  negative_quarter_turns: list[int] | None = None,
+                                  color: int = 16, limit: int = 8) -> dict[str, object]:
+        """Find a same-part pair mirrored across local X=0 or Z=0 on the anchor.
+
+        Both parts must connect to anchor_id. anchor_end ranks toward an end
+        along the other horizontal axis. negative_quarter_turns can constrain
+        the anchor-relative Y rotation on the negative side. Search is read-only.
+        """
+        return engine.find_symmetric_placements(
+            model_id, expected_revision, part_id, anchor_id, mirror_axis=mirror_axis,
+            anchor_end=anchor_end, negative_quarter_turns=negative_quarter_turns,
+            color=color, limit=limit, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def add_placement_pair(model_id: str, expected_revision: int, pair_id: str) -> dict[str, object]:
+        """Apply both placements from a symmetric pair at the expected revision."""
+        return engine.add_placement_pair(model_id, expected_revision, pair_id, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_part(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:
