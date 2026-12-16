@@ -13,7 +13,7 @@ from app.connect.kinds import Registry, load
 from app.connect.overlap import measure
 from app.connect.shape import Placed
 from app.connect.snap import candidates, choose
-from app.connect.vec import add, apply, determinant, rotation_about, scale, sub
+from app.connect.vec import add, apply, determinant, dot, rotation_about, scale, sub
 from app.library import LibraryService
 from app.library.categories import category_of
 from app.library.headers import read_header
@@ -28,6 +28,7 @@ CATALOG_CATEGORIES = frozenset({
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
+STUD_MATES = {'stud': 'anti_stud', 'anti_stud': 'stud'}
 SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}
 ROTATIONS = tuple(rotation_about((0.0, 1.0, 0.0), turn) for turn in range(4))
 SNAP = SnapSettings(reach=0.1, ground=False)
@@ -50,6 +51,15 @@ def underside_stud_socket(connector):
     return connector.kind == 'anti_stud' and connector.axis[1] > 0.99
 
 
+def side_axis(axis):
+    return max(abs(axis[0]), abs(axis[2])) >= 1 - 1e-8
+
+
+def side_stud_pair(moving, anchor):
+    return (STUD_MATES.get(moving.kind) == anchor.kind
+            and side_axis(anchor.axis) and dot(moving.axis, anchor.axis) <= -1 + 1e-8)
+
+
 def square_rotations():
     for axes in permutations(range(3)):
         for signs in product((1, -1), repeat=3):
@@ -59,7 +69,7 @@ def square_rotations():
                 yield matrix
 
 
-SHAFT_ROTATIONS = tuple(square_rotations())
+ORTHOGONAL_ROTATIONS = tuple(square_rotations())
 
 
 def linear_connection(moving, anchor):
@@ -140,6 +150,8 @@ class Mechanics:
             return ()
         studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
+            ('side_stud', lambda c: c.kind == 'stud' and side_axis(c.axis)),
+            ('side_stud_socket', lambda c: c.kind == 'anti_stud' and side_axis(c.axis)),
         ) if any(match(connector) for connector in info.connectors))
         shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip'}}
         hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
@@ -196,7 +208,7 @@ class Mechanics:
                 return solid.meet(tyre_sol, tyre_pose, rim_sol, rim_pose).depth > OVERLAP.tolerance
         return True
 
-    def check(self, part_id, pose, index):
+    def check(self, part_id, pose, index, *, side_anchor=None):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
         near = neighbours(index, info, pose, reach=SNAP.reach)
@@ -218,7 +230,7 @@ class Mechanics:
         seat = choose(candidates(info, pose, near, registry=self.service.registry, settings=SNAP), settings=SNAP)
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
             return (), collision, (), ()
-        contacts, kinds, hinge_angles = set(), set(), set()
+        contacts, kinds, hinge_angles, side_contacts = set(), set(), set(), set()
         nearby = {piece.key: piece for piece in near}
         for pair in seat.pairs:
             if pair.key is None:
@@ -227,6 +239,12 @@ class Mechanics:
             anchor = nearby[pair.key].model_connectors[pair.index]
             if underside_stud_socket(moving) and top_stud(anchor):
                 kinds.add('stud')
+            elif side_stud_pair(moving, anchor):
+                mate = self.service.registry.mate(moving, anchor)
+                if mate is None or mate.residual >= 1e-6:
+                    continue
+                kinds.update(('stud', 'side_stud'))
+                side_contacts.add(pair.key)
             elif wheel := city_wheels.WHEEL_PAIRS.get(frozenset({moving.kind, anchor.kind})):
                 mate = self.service.registry.mate(moving, anchor)
                 if mate is None or mate.residual >= 1e-6:
@@ -240,29 +258,54 @@ class Mechanics:
             else:
                 continue
             contacts.add(pair.key)
+        if side_anchor is not None and side_anchor not in side_contacts:
+            return (), collision, (), ()
         return tuple(sorted(contacts)), collision, tuple(sorted(kinds)), tuple(sorted(hinge_angles))
 
-    def proposals(self, part_id, anchors):
-        connectors = self.info(part_id).connectors
-        underside = [c for c in connectors if underside_stud_socket(c)]
-        seen = set()
+    def side_stud_proposals(self, connectors, anchors):
+        studs = [c for c in connectors if c.kind in STUD_MATES]
+        if not studs:
+            return
         for anchor in anchors:
-            for stud in anchor.model_connectors:
-                if not top_stud(stud):
+            for fixed in anchor.model_connectors:
+                if fixed.kind not in STUD_MATES or not side_axis(fixed.axis):
                     continue
-                for rotation in ROTATIONS:
-                    for connector in underside:
-                        pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
-                        if pose not in seen:
-                            seen.add(pose)
-                            yield pose
+                for moving in studs:
+                    if STUD_MATES[moving.kind] != fixed.kind:
+                        continue
+                    for rotation in ORTHOGONAL_ROTATIONS:
+                        if dot(apply(rotation, moving.axis), fixed.axis) <= -1 + 1e-8:
+                            yield Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
+
+    def proposals(self, part_id, anchors, *, side_studs_only=False):
+        connectors = self.info(part_id).connectors
+        seen = set()
+        if not side_studs_only:
+            underside = [c for c in connectors if underside_stud_socket(c)]
+            for anchor in anchors:
+                for stud in anchor.model_connectors:
+                    if not top_stud(stud):
+                        continue
+                    for rotation in ROTATIONS:
+                        for connector in underside:
+                            pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
+                            if pose not in seen:
+                                seen.add(pose)
+                                yield pose
+
+        for pose in self.side_stud_proposals(connectors, anchors):
+            if pose not in seen:
+                seen.add(pose)
+                yield pose
+        if side_studs_only:
+            return
 
         registry = self.service.registry
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
                     if frozenset({moving.kind, fixed.kind}) in city_wheels.WHEEL_PAIRS:
-                        for rotation in SHAFT_ROTATIONS:
+                        for rotation in ORTHOGONAL_ROTATIONS:
                             start = sub(fixed.position, apply(rotation, moving.position))
                             pose = Pose(rotation, start)
                             if registry.mate(moving.placed(pose), fixed) is not None and pose not in seen:
@@ -271,7 +314,7 @@ class Mechanics:
                     family = linear_connection(moving, fixed)
                     if family is None:
                         continue
-                    for rotation in SHAFT_ROTATIONS:
+                    for rotation in ORTHOGONAL_ROTATIONS:
                         start = sub(fixed.position, apply(rotation, moving.position))
                         initial = moving.placed(Pose(rotation, start))
                         shaft = fixed if fixed.kind in SHAFT_KINDS else initial
