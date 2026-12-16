@@ -173,3 +173,10 @@ steps:
       doors_windows_and_regression_ci: passed
       verified_commit: 83d4bf8c613c442870d571c0904c550172764dea
       workflow_run: 49830967178
+  DEV-024:
+    title: Katalogdrivna främre hjulhus och karossdelar med studfästen
+    status: completed
+    verification:
+      vehicle_body_and_regression_ci: passed
+      verified_commit: be2e6153f3b3c3bf17082696550eaa12a22f7533
+      workflow_run: 49832734389

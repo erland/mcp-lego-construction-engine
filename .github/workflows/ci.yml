@@ -46,7 +46,7 @@ jobs:
             TYRE_PROFILES_MPD="$RUNNER_TEMP/tyre-profiles.mpd" \
             HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" WIDE_WHEELS_MPD="$RUNNER_TEMP/wide-wheels.mpd" BRACKET_MPD="$RUNNER_TEMP/bracket.mpd" \
             WING_MPD="$RUNNER_TEMP/wing.mpd" ARCH_MPD="$RUNNER_TEMP/arch.mpd" ACCESSORY_MPD="$RUNNER_TEMP/accessory.mpd" \
-            CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" \
+            CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" VEHICLE_BODY_MPD="$RUNNER_TEMP/vehicle-body.mpd" \
             python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
@@ -77,6 +77,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < curved-slope.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < claw.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < door-window.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < vehicle-body.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -158,3 +159,7 @@ jobs:
         with:
           name: door-window-mpd
           path: ${{ runner.temp }}/door-window.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vehicle-body-mpd
+          path: ${{ runner.temp }}/vehicle-body.mpd
