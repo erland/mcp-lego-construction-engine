@@ -159,3 +159,10 @@ steps:
       curved_sockets_and_regression_ci: passed
       verified_commit: 84f2fdbb280bfe3315d358df1138d0578e4d41e8
       workflow_run: 49823676033
+  DEV-022:
+    title: Katalogdrivna mekaniska gripklor och genombrutna bars
+    status: completed
+    verification:
+      claw_clips_and_regression_ci: passed
+      verified_commit: 738a8ddac4d2b85eebc04d410441c370b1c0ab98
+      workflow_run: 49826443463
