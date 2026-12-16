@@ -203,6 +203,8 @@ steps:
       workflow_run: 49880670593
   DEV-028:
     title: Målinriktad placeringssökning och geometriskt verifierade studrader
-    status: in_progress
+    status: completed
     verification:
-      targeted_placement_and_60312_ci: pending
+      targeted_placement_and_60312_ci: passed
+      verified_commit: 16d8d9bc9bed6d009bc9823037d160b0364f8e52
+      workflow_run: 49884326301
