@@ -105,6 +105,8 @@ steps:
       workflow_run: 49733400932
   DEV-014:
     title: Däck för fler City-fälgar med härledda fälgprofiler
-    status: in_progress
+    status: completed
     verification:
-      tyre_profiles_and_regression_ci: pending
+      tyre_profiles_and_regression_ci: passed
+      verified_commit: c9043afa6287e5f0dd79b9cd1de99a6e9a4466c7
+      workflow_run: 49735632742
