@@ -19,7 +19,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import city_wheels, click_hinges
+from . import city_wheels, click_hinges, stud_cavities
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
@@ -163,6 +163,13 @@ class Mechanics:
     @lru_cache(maxsize=32)
     def info(self, part_id):
         info = self.service.info(f'{part_id}.dat')
+        part = self.catalog_part(part_id)
+        if (part is not None and part.category.casefold() == 'car'
+                and info.found and not any(underside_stud_socket(c) for c in info.connectors)):
+            source = self.root / 'parts' / f'{part_id}.dat'
+            sockets = stud_cavities.underside_sockets(source, self.service, info)
+            if sockets:
+                return replace(info, connectors=(*info.connectors, *sockets))
         profile = self.wheel_profile(part_id)
         if profile is not None:
             kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM

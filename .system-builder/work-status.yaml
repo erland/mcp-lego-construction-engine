@@ -89,3 +89,10 @@ steps:
       side_studs_and_regression_ci: passed
       verified_commit: 703cefde442b28d66c18b07c44d3390e3b5623bc
       workflow_run: 49728468321
+  DEV-012:
+    title: Hjulhus med försänkta studfästen och kontrollerad däckfrigång
+    status: completed
+    verification:
+      wheel_arches_and_regression_ci: passed
+      verified_commit: fd3680a64bde34cb2749d44ccdcd3d7ab423c88d
+      workflow_run: 49730596570
