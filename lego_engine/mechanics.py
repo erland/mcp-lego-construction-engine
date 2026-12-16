@@ -24,7 +24,7 @@ from . import city_wheels, click_hinges, stud_cavities
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 CATALOG_CATEGORIES = frozenset({
     'antenna', 'bar', 'baseplate', 'brick', 'car', 'hinge', 'panel', 'plate',
-    'slope', 'technic', 'tile', 'tyre', 'wedge', 'wheel', 'windscreen',
+    'slope', 'technic', 'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'windscreen',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -143,10 +143,15 @@ class Mechanics:
 
     @lru_cache(maxsize=1024)
     def capabilities(self, part_id):
-        if self.catalog_part(part_id) is None:
+        part = self.catalog_part(part_id)
+        if part is None:
             return ()
         info = self.info(part_id)
         if not info.found or info.shape.bounds is None:
+            return ()
+        if part.category.casefold() == 'vehicle' and not any(
+            c.kind == city_wheels.PIN for c in info.connectors
+        ):
             return ()
         studs = tuple(name for name, match in (
             ('top_stud', top_stud), ('underside_stud_socket', underside_stud_socket),
