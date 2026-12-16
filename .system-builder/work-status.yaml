@@ -182,6 +182,8 @@ steps:
       workflow_run: 49832734389
   DEV-025:
     title: Källgrundade alternativa och flyttade katalog-ID:n
-    status: in_progress
+    status: completed
     verification:
-      part_ids_and_regression_ci: pending
+      part_ids_and_regression_ci: passed
+      verified_commit: 19cc84a334dc1954817d0130c590847fba0135c3
+      workflow_run: 49835317868
