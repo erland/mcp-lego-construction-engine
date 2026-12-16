@@ -273,7 +273,14 @@ class Mechanics:
         part = self.catalog_part(part_id)
         if part is not None and part.category.casefold() in {'wheel', 'tyre'}:
             source = self.root / 'parts' / f'{part_id}.dat'
-            return city_wheels.radial_seat(source, is_tyre=part.category.casefold() == 'tyre')
+            is_tyre = part.category.casefold() == 'tyre'
+            profile = city_wheels.radial_seat(source, is_tyre=is_tyre)
+            if profile is None and not is_tyre:
+                walker, _ = self.service.walker()
+                walk = walker.walk(f'{part_id}.dat')
+                if walk.found and not walk.missing and not walk.cycles:
+                    profile = city_wheels.mesh_rim_seat(walk.mesh)
+            return profile
         return None
 
     def placed(self, key, order, part_id, pose):
@@ -292,9 +299,12 @@ class Mechanics:
     def tyre_overlap(self, a, a_pose, b, b_pose):
         # The voxelizer can fill the open bore on some tyres. Recheck that
         # exact seated pair with only the source-proven empty bore removed.
+        # Compound profiles prove the bore throughout its width; that same
+        # empty space also permits an axle to pass through the mounted wheel.
         for tyre, tyre_pose, rim, rim_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
             registry = self.service.registry
-            if not any(
+            profile = self.wheel_profile(tyre.name.removesuffix('.dat'))
+            if not (profile and profile.bore_bands) and not any(
                 mate is not None and mate.residual < 1e-6
                 for t in tyre.connectors if t.kind == city_wheels.TYRE
                 for r in rim.connectors if r.kind == city_wheels.RIM
