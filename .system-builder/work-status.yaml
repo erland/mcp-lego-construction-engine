@@ -208,3 +208,8 @@ steps:
       targeted_placement_and_60312_ci: passed
       verified_commit: 16d8d9bc9bed6d009bc9823037d160b0364f8e52
       workflow_run: 49884326301
+  DEV-029:
+    title: Relativa placeringsvillkor, rangordning och geometrisk modellinspektion
+    status: in_progress
+    verification:
+      relative_placement_and_60312_ci: pending

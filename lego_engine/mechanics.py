@@ -352,7 +352,7 @@ class Mechanics:
             return solid.meet(b_sol, b_pose, a_sol, a_pose).depth > OVERLAP.tolerance
         return solid.meet(a_sol, a_pose, b_sol, b_pose).depth > OVERLAP.tolerance
 
-    def check(self, part_id, pose, index, *, side_anchor=None):
+    def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
         near = neighbours(index, info, pose, reach=SNAP.reach)
@@ -376,6 +376,7 @@ class Mechanics:
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
             return (), collision, (), ()
         contacts, kinds, hinge_angles, side_contacts = set(), set(), set(), set()
+        touches_top_anchor = False
         nearby = {piece.key: piece for piece in near}
         for pair in seat.pairs:
             if pair.key is None:
@@ -384,6 +385,7 @@ class Mechanics:
             anchor = nearby[pair.key].model_connectors[pair.index]
             if underside_stud_socket(moving) and top_stud(anchor):
                 kinds.add('stud')
+                touches_top_anchor |= pair.key == top_anchor
             elif side_stud_pair(moving, anchor):
                 mate = self.service.registry.mate(moving, anchor)
                 if mate is None or mate.residual >= 1e-6:
@@ -403,7 +405,8 @@ class Mechanics:
             else:
                 continue
             contacts.add(pair.key)
-        if side_anchor is not None and side_anchor not in side_contacts:
+        if ((side_anchor is not None and side_anchor not in side_contacts)
+                or (top_anchor is not None and not touches_top_anchor)):
             return (), collision, (), ()
         return tuple(sorted(contacts)), collision, tuple(sorted(kinds)), tuple(sorted(hinge_angles))
 
