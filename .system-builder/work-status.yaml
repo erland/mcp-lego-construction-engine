@@ -91,6 +91,8 @@ steps:
       workflow_run: 49728468321
   DEV-012:
     title: Hjulhus med försänkta studfästen och kontrollerad däckfrigång
-    status: in_progress
+    status: completed
     verification:
-      wheel_arches_and_regression_ci: pending
+      wheel_arches_and_regression_ci: passed
+      verified_commit: fd3680a64bde34cb2749d44ccdcd3d7ab423c88d
+      workflow_run: 49730596570
