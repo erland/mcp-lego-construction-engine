@@ -68,3 +68,8 @@ steps:
       hinge_hatch_and_regression_ci: passed
       verified_commit: 432045f681af62f4585959bf0488757e8893263d
       workflow_run: 49670091611
+  DEV-009:
+    title: Katalogstöd för chassin och karossdelar med studkoppling
+    status: in_progress
+    verification:
+      bodywork_and_regression_ci: pending

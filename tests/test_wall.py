@@ -105,6 +105,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_pins(call)
         await self.exercise_clips(call)
         await self.exercise_hinges(call)
+        await self.exercise_bodywork(call)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
@@ -323,6 +324,40 @@ class WallTest(unittest.TestCase):
         angle_set = {angle for p in second['candidates'] for angle in p['hinge_angles_deg']}
         self.assertTrue({90.0, 135.0, 180.0} <= angle_set)
         self.assertNotIn(157.5, angle_set)
+
+    async def exercise_bodywork(self, call):
+        parts = ['65202', '57783', '15207', '45677', '50745']
+        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        for category, number in (('Car', '65202'), ('Windscreen', '57783'), ('Panel', '15207'), ('Wedge', '45677')):
+            rows = (await call('list_parts', category=category, query=number, **ref))['result']
+            self.assertEqual([(row['part_id'], row['category']) for row in rows], [(number, category)])
+
+        mudguard = (await call('list_parts', category='Car', query='50745', **ref))['result']
+        self.assertIn('top_stud', mudguard[0]['connections'])
+        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        revision = base['revision']
+        for part_id, color, choose in (
+            ('57783', 47, lambda c: c['position_ldu'][0] == 0 and c['position_ldu'][2] == -50
+             and c['quarter_turns'] == 0),
+            ('15207', 15, lambda c: c['position_ldu'][0] == 30 and c['position_ldu'][2] == 0
+             and c['quarter_turns'] == 3),
+            ('45677', 1, lambda c: c['position_ldu'][0] == 0 and c['position_ldu'][2] == 50
+             and c['quarter_turns'] == 2),
+        ):
+            options = await call('find_placements', expected_revision=revision, part_id=part_id, color=color,
+                                 anchor_id=base['instance_id'], limit=64, **ref)
+            selected = next(c for c in options['candidates'] if choose(c))
+            self.assertIn(base['instance_id'], selected['contacts'])
+            self.assertEqual(selected['checks']['stud_contact'], 'verified')
+            self.assertEqual(selected['checks']['formblocks_overlap'], 'verified')
+            applied = await call('add_part', expected_revision=revision, placement_id=selected['placement_id'], **ref)
+            revision = applied['revision']
+
+        export = await call('export_model', expected_revision=revision, **ref)
+        self.assertEqual([row['part_id'] for row in export['bom']], sorted(parts[:-1]))
+        self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 3)
+        if out := os.environ.get('BODYWORK_MPD'):
+            Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.

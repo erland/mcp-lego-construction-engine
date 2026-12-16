@@ -20,7 +20,10 @@ from app.library.index import KIND_MOVED, KIND_PART, kind_of, moved_target
 from . import click_hinges
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-CATALOG_CATEGORIES = frozenset({'antenna', 'bar', 'baseplate', 'brick', 'hinge', 'plate', 'slope', 'tile', 'technic', 'wheel'})
+CATALOG_CATEGORIES = frozenset({
+    'antenna', 'bar', 'baseplate', 'brick', 'car', 'hinge', 'panel', 'plate',
+    'slope', 'technic', 'tile', 'wedge', 'wheel', 'windscreen',
+})
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
 SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}

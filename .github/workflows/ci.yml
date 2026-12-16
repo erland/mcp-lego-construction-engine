@@ -40,7 +40,8 @@ jobs:
           PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
             WALL_MPD="$RUNNER_TEMP/wall.mpd" CAR_MPD="$RUNNER_TEMP/car.mpd" \
             FRAME_MPD="$RUNNER_TEMP/frame.mpd" CLIPS_MPD="$RUNNER_TEMP/clips.mpd" \
-            HATCH_MPD="$RUNNER_TEMP/hatch.mpd" python -m unittest discover -s tests -v
+            HATCH_MPD="$RUNNER_TEMP/hatch.mpd" BODYWORK_MPD="$RUNNER_TEMP/bodywork.mpd" \
+            python -m unittest discover -s tests -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
         run: |
@@ -55,6 +56,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < frame.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < clips.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < hatch.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < bodywork.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
@@ -80,3 +82,7 @@ jobs:
         with:
           name: hatch-mpd
           path: ${{ runner.temp }}/hatch.mpd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bodywork-mpd
+          path: ${{ runner.temp }}/bodywork.mpd
