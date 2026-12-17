@@ -17,6 +17,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from .auth import CALLBACK, GOOGLE_AUTHORIZE, LOGIN_SECONDS, NO_CACHE, SESSION_SECONDS
 from .oauth_store import token_hash
 from .preview import PreviewUnavailable, preview
+from .thumbnail import ThumbnailCache
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -27,6 +28,7 @@ HEADERS = {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
 }
+THUMBNAIL_HEADERS = {**HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'] + "; img-src 'self'"}
 VIEWER_HEADERS = {**HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'] +
                   "; script-src 'self'; connect-src 'self'"}
 CSS = """
@@ -42,6 +44,8 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .login,.empty{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:28px;max-width:520px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
 .card{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;min-width:0}
+.thumbnail{display:block;width:100%;aspect-ratio:8/5;object-fit:contain;background:#e8f0f3;border-radius:8px;margin-bottom:12px;color:#51616d;font-size:.88rem;text-align:center}
+.thumbnail-empty{display:grid;place-items:center}
 .card-link{display:block;color:inherit;text-decoration:none}.card-link:hover h2{text-decoration:underline}
 .panel{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;margin:16px 0}
 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
@@ -62,7 +66,7 @@ nav{display:flex;align-items:center;gap:20px;margin-top:24px}
 """
 
 
-def page(title, content, account='', status=200, *, viewer=False):
+def page(title, content, account='', status=200, *, viewer=False, thumbnails=False):
     return HTMLResponse(
         '<!doctype html><html lang="sv"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -70,7 +74,7 @@ def page(title, content, account='', status=200, *, viewer=False):
         '<body><header><a class="brand" href="/">LEGO Construction Engine</a>'
         f'{account}</header><main><h1>{escape(title)}</h1>{content}</main>'
         + ('<script src="/static/viewer.js" defer></script>' if viewer else '') + '</body></html>',
-        status_code=status, headers=VIEWER_HEADERS if viewer else HEADERS)
+        status_code=status, headers=VIEWER_HEADERS if viewer else THUMBNAIL_HEADERS if thumbnails else HEADERS)
 
 
 @dataclass(frozen=True)
@@ -132,6 +136,7 @@ class Portal:
         self.config = oauth.config
         self.sessions = WebSessions(engine.storage, self.config.origin)
         self.logins = {}
+        self.thumbnails = ThumbnailCache()
 
     async def login(self, request: Request):
         now = time()
@@ -212,7 +217,10 @@ class Portal:
         for row in rows[:PAGE_SIZE]:
             model_id = escape(row['model_id'])
             name = escape(row.get("name") or f"Modell {model_id[:8]}")
-            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}"><h2>{name}</h2><code>{model_id}</code>'
+            thumb = (f'<img class="thumbnail" loading="lazy" decoding="async" width="320" height="200" '
+                     f'src="/models/{model_id}/thumbnail?revision={row["revision"]}" alt="Förhandsvisning av {name}">'
+                     if row['piece_count'] else '<div class="thumbnail thumbnail-empty">Tom modell</div>')
+            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2><code>{model_id}</code>'
                          f'<dl><div><dt>Delar</dt><dd>{row["piece_count"]}</dd></div>'
                          f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
@@ -225,7 +233,7 @@ class Portal:
             links.append(f'<a href="/?page={number + 1}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
-        return page('Mina modeller', content, self.account(request, email))
+        return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
     def account(self, request, email):
         return (f'<div class="account"><span>{escape(email)}</span><form method="post" action="/logout">'
@@ -312,6 +320,20 @@ class Portal:
     async def viewer_script(self, request: Request):
         return Response((Path(__file__).parent / 'static' / 'viewer.js').read_bytes(),
                         media_type='application/javascript', headers=HEADERS)
+
+    async def thumbnail(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', status_code=401, headers=HEADERS)
+        try:
+            revision = self.revision(request.query_params.get('revision', ''))
+            data = await to_thread.run_sync(lambda: self.thumbnails.get(
+                self.engine, request.path_params['model_id'], revision, identity[0]))
+        except PreviewUnavailable as error:
+            return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
+        except ValueError as error:
+            return self.model_error(error)
+        return Response(data, media_type='image/png', headers=HEADERS)
 
     async def preview_mesh(self, request: Request):
         identity = await self.identity(request)
