@@ -147,11 +147,23 @@ class Engine:
                 'complete': True, 'truncated_by': None,
                 'diagnostic': 'insufficient_inventory', 'inventory': shortage}
 
-    def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *, owner=None):
+    def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *,
+                   required_connections=None, min_size_ldu=None, max_size_ldu=None,
+                   allow_horizontal_rotation=True, minimum_quantity=None, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
             if not 1 <= limit <= 64 or offset < 0:
                 raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
+            if minimum_quantity is not None and (type(minimum_quantity) is not int or minimum_quantity < 1):
+                raise ValueError('Minimum quantity must be a positive integer')
+            for size in (min_size_ldu, max_size_ldu):
+                if size is not None and (len(size) != 3 or any(not isfinite(v) or v < 0 for v in size)):
+                    raise ValueError('Size must contain three finite nonnegative LDU dimensions')
+            if min_size_ldu is not None and max_size_ldu is not None and any(
+                lo > hi for lo, hi in zip(min_size_ldu, max_size_ldu)
+            ):
+                raise ValueError('Minimum size must not exceed maximum size')
+            required = set(required_connections or ())
             query = ' '.join(query.casefold().split())
             category = category.strip().casefold() if category else None
             used = Counter(piece.part_id for piece in model.pieces) if model.inventory is not None else None
@@ -166,18 +178,35 @@ class Engine:
                 catalog = (match,)
             else:
                 catalog = self.mechanics.catalog
-            matching = (
-                {'part_id': part.part_id, 'description': part.description, 'category': part.category,
-                 'ldraw_id': part.ldraw_id, 'connections': connections,
-                 **({'quantity_remaining': model.inventory[part.part_id] - used[part.part_id]}
-                    if used is not None else {})}
-                for part in catalog
-                if part is not None
-                and (category is None or part.category.casefold() == category)
-                and query in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description}'.casefold().split())
-                and (connections := self.mechanics.capabilities(part.part_id))
-            )
-            return list(islice(matching, offset, offset + limit))
+
+            def size_matches(size):
+                orientations = (size, (size[2], size[1], size[0])) if allow_horizontal_rotation else (size,)
+                return any(
+                    (min_size_ldu is None or all(v >= lo - 0.01 for v, lo in zip(candidate, min_size_ldu)))
+                    and (max_size_ldu is None or all(v <= hi + 0.01 for v, hi in zip(candidate, max_size_ldu)))
+                    for candidate in orientations
+                )
+
+            def matching():
+                for part in catalog:
+                    if part is None or (category is not None and part.category.casefold() != category):
+                        continue
+                    if query not in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description}'.casefold().split()):
+                        continue
+                    remaining = None if used is None else model.inventory[part.part_id] - used[part.part_id]
+                    if minimum_quantity is not None and remaining is not None and remaining < minimum_quantity:
+                        continue
+                    connections = self.mechanics.capabilities(part.part_id)
+                    if not connections or not required.issubset(connections):
+                        continue
+                    size = self.mechanics.catalog_size(part.part_id)
+                    if not size_matches(size):
+                        continue
+                    yield {'part_id': part.part_id, 'description': part.description, 'category': part.category,
+                           'ldraw_id': part.ldraw_id, 'connections': connections, 'size_ldu': size,
+                           **({'quantity_remaining': remaining} if used is not None else {})}
+
+            return list(islice(matching(), offset, offset + limit))
 
     def _changed(self, model):
         model.revision += 1

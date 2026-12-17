@@ -229,6 +229,12 @@ class Mechanics:
         wheels = {c.kind for c in info.connectors if c.kind in city_wheels.WHEEL_CONTACTS}
         return studs + tuple(sorted(shafts | hinges | wheels))
 
+    @lru_cache(maxsize=1024)
+    def catalog_size(self, part_id):
+        """Actual local geometry extents, including protrusions such as studs."""
+        lower, upper = self.info(part_id).shape.bounds
+        return tuple(hi - lo for lo, hi in zip(lower, upper))
+
     @lru_cache(maxsize=32)
     def info(self, part_id):
         part = self.catalog_part(part_id)
