@@ -1,0 +1,73 @@
+"""Integration with an actual isolated PostgreSQL database (CI service)."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from uuid import uuid4
+
+from lego_engine.engine import Engine
+from lego_engine.mechanics import Mechanics
+from lego_engine.postgres import PostgresModels
+
+
+class ConfigurationTest(unittest.TestCase):
+    def test_explicit_config_required(self):
+        self.assertIsNone(PostgresModels.from_env({}))
+        with self.assertRaisesRegex(ValueError, 'Missing PostgreSQL settings'):
+            PostgresModels.from_env({'PGHOST': 'host'})
+
+
+@unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
+class PostgresTest(unittest.TestCase):
+    def test_model_restart_and_revision(self):
+        owner, other = uuid4().hex, uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)),
+                              storage=PostgresModels.from_env())
+
+            first = restart()
+            ref = first.create_model(['3020', '3024'], inventory={'3020': 1, '3024': 3}, owner=owner)
+            model = ref['model_id']
+            seed = first.seed_part(model, 0, '3020', 7, owner=owner)
+            anchor = seed['instance_id']
+            pairs = first.find_symmetric_placements(model, 1, '3024', anchor, color=4, owner=owner)
+            self.assertTrue(pairs['candidates'])
+            pair = first.add_placement_pair(model, 1, pairs['candidates'][0]['pair_id'], owner=owner)
+            self.assertEqual(pair['revision'], 2)
+            before = first.inspect_model(model, include_geometry=True, owner=owner)
+            mpd = first.export_model(model, 2, owner=owner)
+            pending = first.find_placements(model, 2, '3024', anchor_id=anchor, owner=owner)
+            self.assertTrue(pending['candidates'])
+            placement = pending['candidates'][0]['placement_id']
+
+            # New store/connection and empty process-local cache.
+            second = restart()
+            self.assertEqual(second.list_models(owner=owner),
+                             [{'model_id': model, 'revision': 2, 'piece_count': 3}])
+            self.assertEqual(second.list_models(owner=other), [])
+            self.assertEqual(second.list_models(owner=None), [])
+            with self.assertRaisesRegex(ValueError, 'Unknown model'):
+                second.inspect_model(model, owner=other)
+            self.assertEqual(second.inspect_model(model, include_geometry=True, owner=owner), before)
+            self.assertEqual(second.export_model(model, 2, owner=owner), mpd)
+            with self.assertRaisesRegex(ValueError, 'Unknown placement'):
+                second.add_part(model, 2, placement, owner=owner)
+
+            undo = second.undo(model, 2, owner=owner)
+            self.assertEqual(undo['revision'], 3)
+            with self.assertRaisesRegex(ValueError, 'Stale revision'):
+                first.add_part(model, 2, placement, owner=owner)
+            # Even a concurrent writer that loaded the old snapshot cannot overwrite the revision.
+            with self.assertRaisesRegex(ValueError, 'Stale revision'):
+                first.storage.save(model, owner, 2, {})
+            third = restart()
+            remaining = {row['part_id']: row['remaining']
+                         for row in third.inspect_model(model, owner=owner)['inventory']}
+            self.assertEqual(remaining, {'3020': 0, '3024': 2})
+            choices = third.find_placements(model, 3, '3024', anchor_id=anchor, owner=owner)
+            self.assertTrue(choices['candidates'])
+            added = third.add_part(model, 3, choices['candidates'][0]['placement_id'], owner=owner)
+            self.assertEqual(added['revision'], 4)
+            self.assertEqual(restart().export_model(model, 4, owner=owner),
+                             third.export_model(model, 4, owner=owner))

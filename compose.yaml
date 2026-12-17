@@ -23,6 +23,13 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set the Google client secret}
       GOOGLE_ALLOWED_EMAILS: ${GOOGLE_ALLOWED_EMAILS:?Set the Google allowlist}
       MCP_OAUTH_REDIRECT_URIS: ${MCP_OAUTH_REDIRECT_URIS:?Set the MCP client callback URLs}
+      # Optional during the model persistence rollout; no database container.
+      PGHOST: ${PGHOST:-}
+      PGPORT: ${PGPORT:-}
+      PGUSER: ${PGUSER:-}
+      PGPASSWORD: ${PGPASSWORD:-}
+      PGDATABASE: ${PGDATABASE:-}
+      PGSSLMODE: ${PGSSLMODE:-}
       LEGO_LDRAW_ARCHIVE: ${LEGO_LDRAW_ARCHIVE:-}
     expose:
       - '8000'

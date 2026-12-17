@@ -166,6 +166,9 @@ class HttpAuthTest(unittest.TestCase):
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'])['structuredContent']['model_id']
         alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
         self.assertFalse(alice_model.get('isError', False))
+        self.assertEqual(tool(alice_access, 'list_models')['structuredContent']['result'],
+                         [{'model_id': model_id, 'revision': 1, 'piece_count': 1}])
+        self.assertEqual(tool(bob_access, 'list_models')['structuredContent']['result'], [])
         for name, args in (
             ('list_parts', {}), ('inspect_model', {}), ('seed_part', {'expected_revision': 1, 'part_id': '3023'}),
             ('find_placements', {'expected_revision': 1, 'part_id': '3023'}),
