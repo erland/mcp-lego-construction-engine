@@ -224,6 +224,8 @@ steps:
       workflow_run: 49890481418
   DEV-031:
     title: Kvantitativt inventory för enskilda delar och monteringspar
-    status: in_progress
+    status: completed
     verification:
-      inventory_and_60312_ci: pending
+      inventory_and_60312_ci: passed
+      verified_commit: d57aa085bb25c14573a9c6f2a2bb540d37ca6166
+      workflow_run: 49975233628
