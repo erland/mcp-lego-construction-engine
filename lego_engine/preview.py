@@ -19,6 +19,10 @@ def preview(engine, model_id, revision, owner):
     model = engine.inspect_model(model_id, owner=owner)
     if revision != model['revision']:
         raise ValueError('Stale revision: current revision is ' + str(model['revision']))
+    return preview_snapshot(engine, model)
+
+
+def preview_snapshot(engine, model):
     if not model['pieces']:
         raise PreviewUnavailable('Modellen har inga delar ännu.')
 

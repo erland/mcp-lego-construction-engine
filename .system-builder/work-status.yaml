@@ -278,3 +278,8 @@ steps:
       web_mesh_and_viewer_ci: passed
       verified_commit: cf1f9b77755daf7816c8bd470938abb082387e8a
       workflow_run: 50077809186
+  DEV-039:
+    title: Automatiska miniatyrbilder i modellöversikten
+    status: in_progress
+    verification:
+      web_thumbnail_ci: pending

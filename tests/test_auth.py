@@ -23,6 +23,8 @@ from lego_engine.postgres import PostgresModels
 from lego_engine.oauth_store import PostgresOAuthStore, token_hash
 from lego_engine.web import SESSION_COOKIE
 from lego_engine.preview import HEADER, VERTEX
+from lego_engine.thumbnail import BACKGROUND, WIDTH, HEIGHT
+from test_thumbnail import read_png
 import numpy as np
 from app.mesh import part_mesh, placement_to_scene
 
@@ -294,10 +296,28 @@ class HttpAuthTest(unittest.TestCase):
             with running as http:
                 self.assertEqual(http.get(f'/models/{mine}').status_code, 303)
                 self.assertEqual(http.get(f'/models/{mine}/preview?revision=2').status_code, 401)
+                self.assertEqual(http.get(f'/models/{mine}/thumbnail?revision=2').status_code, 401)
                 state = query(http.get('/login'))['state']
                 self.assertEqual(http.get(CALLBACK, params={'code': alice, 'state': state}).status_code, 303)
                 token = http.cookies.get(SESSION_COOKIE)
                 path = f'/models/{mine}'
+                home = http.get('/')
+                self.assertIn(f'src="{path}/thumbnail?revision=2"', home.text)
+                self.assertIn("img-src 'self'", home.headers['content-security-policy'])
+                self.assertIn('loading="lazy"', home.text)
+                self.assertNotIn(other, home.text)
+                thumbnail = http.get(path + '/thumbnail?revision=2')
+                self.assertEqual(thumbnail.status_code, 200)
+                self.assertEqual(thumbnail.headers['content-type'], 'image/png')
+                self.assertIn('no-store', thumbnail.headers['cache-control'])
+                pixels = read_png(thumbnail.content)
+                self.assertEqual(pixels.shape, (HEIGHT, WIDTH, 3))
+                self.assertGreater(np.count_nonzero(np.any(pixels != BACKGROUND, axis=2)), 100)
+                self.assertTrue(np.any((pixels[:,:,0] > pixels[:,:,1]*1.5) & (pixels[:,:,0] > pixels[:,:,2]*1.5)))
+                self.assertTrue(np.any((pixels[:,:,0] > 80) & (pixels[:,:,1] > 80) & (pixels[:,:,2] < 60)))
+                self.assertEqual(http.get(path + '/thumbnail?revision=2').content, thumbnail.content)
+                self.assertEqual(http.get(f'/models/{other}/thumbnail?revision=0').status_code, 404)
+                self.assertEqual(http.get(path + '/thumbnail').status_code, 400)
                 detail = http.get(path)
                 self.assertIn('Bil', detail.text)
                 self.assertIn('Dellista', detail.text)
@@ -333,6 +353,9 @@ class HttpAuthTest(unittest.TestCase):
                 empty = engine.create_model(owner=owner)['model_id']
                 self.assertNotIn('id="model-canvas"', http.get(f'/models/{empty}').text)
                 self.assertEqual(http.get(f'/models/{empty}/preview?revision=0').status_code, 422)
+                self.assertIn('Tom modell', http.get('/').text)
+                self.assertNotIn(f'/models/{empty}/thumbnail', http.get('/').text)
+                self.assertEqual(http.get(f'/models/{empty}/thumbnail?revision=0').status_code, 422)
                 csrf = search(r'name="csrf" value="([^"]+)"', detail.text).group(1)
                 form = {'csrf': csrf, 'revision': '2'}
                 for suffix in ('', '/download', '/delete'):
@@ -353,6 +376,8 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertNotIn('<script>', http.get(path).text)
                 self.assertEqual(http.get(path + '/download?revision=2').status_code, 409)
                 self.assertEqual(http.get(path + '/preview?revision=2').status_code, 409)
+                self.assertEqual(http.get(path + '/thumbnail?revision=2').status_code, 409)
+                self.assertEqual(http.get(path + '/thumbnail?revision=3').content, thumbnail.content)
                 self.assertEqual(http.post(path + '/delete', data=form).status_code, 409)
                 response = http.post(path + '/duplicate', data={**form, 'revision': '3'})
                 self.assertEqual(response.status_code, 303)
@@ -367,6 +392,7 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertEqual(http.get(path + '/delete').status_code, 200)
                 self.assertEqual(http.post(path + '/delete', data={**form, 'revision': '3'}).status_code, 303)
                 self.assertEqual(http.get(path).status_code, 404)
+                self.assertEqual(http.get(path + '/thumbnail?revision=3').status_code, 404)
                 self.assertIn(clone, http.get('/').text)
                 self.assertEqual(engine.inspect_model(other, owner='other')['name'], 'Privat')
             if persistent:
@@ -376,6 +402,7 @@ class HttpAuthTest(unittest.TestCase):
                     self.assertEqual(http.get(path).status_code, 404)
                     self.assertIn('Bil &lt;script&gt; (kopia)', http.get(f'/models/{clone}').text)
                     self.assertEqual(engine.export_model(clone, 0, owner=owner)['sha256'], original['sha256'])
+                    self.assertEqual(http.get(f'/models/{clone}/thumbnail?revision=0').content, thumbnail.content)
 
     def exercise(self, http, config):
         def auth_headers(access=None):
