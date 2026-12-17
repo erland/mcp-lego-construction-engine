@@ -243,3 +243,8 @@ steps:
       postgres_model_restart_ci: passed
       verified_commit: 6cb2d553732b31422adf9d76f885c56b93c7abe2
       workflow_run: 49983837804
+  DEV-034:
+    title: Persistent OAuth-klientregistrering och sessioner i PostgreSQL
+    status: in_progress
+    verification:
+      postgres_oauth_restart_ci: pending
