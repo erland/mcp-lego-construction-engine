@@ -245,6 +245,8 @@ steps:
       workflow_run: 49983837804
   DEV-034:
     title: Persistent OAuth-klientregistrering och sessioner i PostgreSQL
-    status: in_progress
+    status: completed
     verification:
-      postgres_oauth_restart_ci: pending
+      postgres_oauth_restart_ci: passed
+      verified_commit: 1032b85c8f38f9ce77aec944a2e8cd890b58ff9f
+      workflow_run: 49985263298
