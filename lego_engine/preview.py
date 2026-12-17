@@ -1,0 +1,67 @@
+"""Revision-bound WebGL preview using the pinned FormBlocks LDraw mesh pipeline."""
+import struct
+
+import numpy as np
+from app.mesh import MeshError, part_mesh, placement_to_scene
+
+# Fixed binary format: magic, vertex count, min/max scene XYZ, interleaved vertices.
+HEADER = struct.Struct('<4sI6f')
+VERTEX = np.dtype([('position', '<f4', 3), ('normal', '<f4', 3), ('color', 'u1', 4)])
+MAX_TRIANGLES = 500_000
+
+
+class PreviewUnavailable(ValueError):
+    pass
+
+
+def preview(engine, model_id, revision, owner):
+    # inspect_model checks ownership and returns a detached revision snapshot.
+    model = engine.inspect_model(model_id, owner=owner)
+    if revision != model['revision']:
+        raise ValueError('Stale revision: current revision is ' + str(model['revision']))
+    if not model['pieces']:
+        raise PreviewUnavailable('Modellen har inga delar ännu.')
+
+    library = engine.mechanics.library
+    colours = library.colours()
+    meshes = {}
+    count = 0
+    for piece in model['pieces']:
+        part_id = piece['ldraw_id']
+        if part_id not in meshes:
+            try:
+                mesh = part_mesh(library, part_id)
+            except MeshError as exc:
+                raise PreviewUnavailable('Delarnas visningsgeometri kunde inte läsas.') from exc
+            if not mesh.triangle_count or mesh.warnings:
+                raise PreviewUnavailable('En del saknar fullständig visningsgeometri.')
+            meshes[part_id] = mesh
+        count += meshes[part_id].triangle_count
+        if count > MAX_TRIANGLES:
+            raise PreviewUnavailable('Modellen är för stor för 3D-förhandsvisningen.')
+
+    def rgba(code, current):
+        if code == 16:
+            code = current
+        color = colours.describe(code)
+        value = '#A0A5A9' if code == 16 else color.value
+        return (*bytes.fromhex(value[1:]), 255)  # opaque preview; no material simulation
+
+    vertices = np.empty(count * 3, dtype=VERTEX)
+    offset = 0
+    for piece in model['pieces']:
+        mesh = meshes[piece['ldraw_id']]
+        transform = placement_to_scene(piece['position_ldu'], piece['rotation_ldraw'])
+        n = len(mesh.positions)
+        target = vertices[offset:offset + n]
+        target['position'] = mesh.positions @ transform[:3, :3].T + transform[:3, 3]
+        target['normal'] = mesh.normals @ transform[:3, :3].T
+        for code in np.unique(mesh.colours):
+            target['color'][np.repeat(mesh.colours == code, 3)] = rgba(int(code), piece['color'])
+        offset += n
+
+    positions = vertices['position']
+    if not np.isfinite(positions).all() or not np.isfinite(vertices['normal']).all():
+        raise PreviewUnavailable('Modellen innehåller ogiltig visningsgeometri.')
+    lower, upper = positions.min(axis=0), positions.max(axis=0)
+    return HEADER.pack(b'LEGO', len(vertices), *lower, *upper) + vertices.tobytes()

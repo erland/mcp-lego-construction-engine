@@ -3,6 +3,7 @@ from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 from hashlib import sha256
 from html import escape
+from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from time import time
 from urllib.parse import parse_qs, quote, urlencode
@@ -15,6 +16,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from .auth import CALLBACK, GOOGLE_AUTHORIZE, LOGIN_SECONDS, NO_CACHE, SESSION_SECONDS
 from .oauth_store import token_hash
+from .preview import PreviewUnavailable, preview
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -25,6 +27,8 @@ HEADERS = {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
 }
+VIEWER_HEADERS = {**HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'] +
+                  "; script-src 'self'; connect-src 'self'"}
 CSS = """
 *{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#202b35;font:16px/1.5 system-ui,sans-serif}
 header{background:#152c3a;color:white;padding:16px max(20px,calc((100vw - 1060px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -43,6 +47,11 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
+[hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
+.viewer canvas:active{cursor:grabbing}.viewer canvas:focus-visible{outline:3px solid #eaaa39;outline-offset:-3px}
+.viewer-bar{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.viewer-bar p{margin:0;color:#51616d;font-size:.88rem}.viewer-controls{display:flex;gap:8px;align-items:center}
+.viewer-controls button{padding:6px 12px;border:1px solid #c9d1d6;background:#fff;color:#235c72}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.94rem}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #e1e4e6;white-space:nowrap}th{background:#f4f3ef}
 .card h2{font-size:1.07rem;margin:0 0 8px}code{font-size:.77rem;overflow-wrap:anywhere;color:#546475}
@@ -53,14 +62,15 @@ nav{display:flex;align-items:center;gap:20px;margin-top:24px}
 """
 
 
-def page(title, content, account='', status=200):
+def page(title, content, account='', status=200, *, viewer=False):
     return HTMLResponse(
         '<!doctype html><html lang="sv"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{escape(title)} – LEGO Construction Engine</title><style>{CSS}</style></head>'
         '<body><header><a class="brand" href="/">LEGO Construction Engine</a>'
-        f'{account}</header><main><h1>{escape(title)}</h1>{content}</main></body></html>',
-        status_code=status, headers=HEADERS)
+        f'{account}</header><main><h1>{escape(title)}</h1>{content}</main>'
+        + ('<script src="/static/viewer.js" defer></script>' if viewer else '') + '</body></html>',
+        status_code=status, headers=VIEWER_HEADERS if viewer else HEADERS)
 
 
 @dataclass(frozen=True)
@@ -271,22 +281,51 @@ class Portal:
         allowed = model['allowed_parts']
         if allowed is not None:
             inventory += '<p>Tillåtna delar: ' + (', '.join(escape(part) for part in allowed) or 'inga') + '</p>'
+        viewer = ''
+        if model['piece_count']:
+            viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
+                      f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
+                      f'data-mesh="{base}/preview?revision={model["revision"]}"></canvas>'
+                      '<div class="viewer-bar"><p id="viewer-status" role="status">Laddar 3D-förhandsvisning…</p>'
+                      '<div id="viewer-controls" class="viewer-controls" hidden>'
+                      '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'
+                      '<button type="button" id="viewer-in" aria-label="Zooma in">+</button>'
+                      '<button type="button" id="viewer-reset">Återställ vy</button></div></div>'
+                      '<noscript><p>Aktivera JavaScript för att se 3D-modellen.</p></noscript></section>')
         content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>'
                    f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
                    f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
-                   f'<div class="actions">{actions}</div>'
+                   f'{viewer}<div class="actions">{actions}</div>'
                    f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
                    f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
                    '<button type="submit">Spara namn</button></div></form></section>'
                    f'<section class="panel"><h2>Dellista</h2>{bom}</section>'
                    f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
-        return page(self.title(model), content, self.account(request, email))
+        return page(self.title(model), content, self.account(request, email), viewer=bool(viewer))
 
     @staticmethod
     def revision(value):
         if not value.isascii() or not value.isdecimal() or len(value) > 18:
             raise ValueError('Invalid revision')
         return int(value)
+
+    async def viewer_script(self, request: Request):
+        return Response((Path(__file__).parent / 'static' / 'viewer.js').read_bytes(),
+                        media_type='application/javascript', headers=HEADERS)
+
+    async def preview_mesh(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', status_code=401, headers=HEADERS)
+        try:
+            revision = self.revision(request.query_params.get('revision', ''))
+            data = await to_thread.run_sync(lambda: preview(
+                self.engine, request.path_params['model_id'], revision, identity[0]))
+        except PreviewUnavailable as error:
+            return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
+        except ValueError as error:
+            return self.model_error(error)
+        return Response(data, media_type='application/octet-stream', headers=HEADERS)
 
     async def download(self, request: Request):
         identity = await self.identity(request)

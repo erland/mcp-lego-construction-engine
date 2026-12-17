@@ -271,3 +271,8 @@ steps:
       web_model_management_ci: passed
       verified_commit: 49a6c2f0fa9635a7379de7a3c549cb4d6adbf8b0
       workflow_run: 50074835344
+  DEV-038:
+    title: Interaktiv LDraw-baserad 3D-förhandsvisning i webbportalen
+    status: in_progress
+    verification:
+      web_mesh_and_viewer_ci: pending

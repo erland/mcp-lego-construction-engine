@@ -22,6 +22,9 @@ from lego_engine.mechanics import Mechanics
 from lego_engine.postgres import PostgresModels
 from lego_engine.oauth_store import PostgresOAuthStore, token_hash
 from lego_engine.web import SESSION_COOKIE
+from lego_engine.preview import HEADER, VERTEX
+import numpy as np
+from app.mesh import part_mesh, placement_to_scene
 
 ORIGIN = 'https://lego.example.org'
 REDIRECT = 'https://chatgpt.com/connector/oauth/test'
@@ -284,12 +287,13 @@ class HttpAuthTest(unittest.TestCase):
             engine, running = start()
             mine = engine.create_model(inventory={'3020': 1, '3024': 3}, name='Bil', owner=owner)['model_id']
             other = engine.create_model(name='Privat', owner='other')['model_id']
-            anchor = engine.seed_part(mine, 0, '3020', owner=owner)['instance_id']
-            choices = engine.find_placements(mine, 1, '3024', anchor_id=anchor, owner=owner)
+            anchor = engine.seed_part(mine, 0, '3020', color=4, owner=owner)['instance_id']
+            choices = engine.find_placements(mine, 1, '3024', color=14, anchor_id=anchor, owner=owner)
             engine.add_part(mine, 1, choices['candidates'][0]['placement_id'], owner=owner)
             original = engine.export_model(mine, 2, owner=owner)
             with running as http:
                 self.assertEqual(http.get(f'/models/{mine}').status_code, 303)
+                self.assertEqual(http.get(f'/models/{mine}/preview?revision=2').status_code, 401)
                 state = query(http.get('/login'))['state']
                 self.assertEqual(http.get(CALLBACK, params={'code': alice, 'state': state}).status_code, 303)
                 token = http.cookies.get(SESSION_COOKIE)
@@ -299,6 +303,36 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertIn('Dellista', detail.text)
                 self.assertIn('Inventory', detail.text)
                 self.assertIn('3024', detail.text)
+                self.assertIn(f'data-mesh="{path}/preview?revision=2"', detail.text)
+                self.assertIn("script-src 'self'; connect-src 'self'", detail.headers['content-security-policy'])
+                script = http.get('/static/viewer.js')
+                self.assertEqual(script.status_code, 200)
+                self.assertIn('getContext("webgl"', script.text)
+                self.assertEqual(http.get(f'/models/{other}/preview?revision=0').status_code, 404)
+                self.assertEqual(http.get(path + '/preview').status_code, 400)
+                mesh = http.get(path + '/preview?revision=2')
+                self.assertEqual(mesh.status_code, 200, mesh.text[:200] if mesh.status_code != 200 else '')
+                self.assertIn('no-store', mesh.headers['cache-control'])
+                magic, count, *bounds = HEADER.unpack_from(mesh.content)
+                self.assertEqual(magic, b'LEGO')
+                vertices = np.frombuffer(mesh.content, dtype=VERTEX, offset=HEADER.size)
+                self.assertEqual(count, len(vertices))
+                np.testing.assert_allclose(bounds[:3], vertices['position'].min(axis=0))
+                np.testing.assert_allclose(bounds[3:], vertices['position'].max(axis=0))
+                offset = 0
+                for piece in engine.inspect_model(mine, owner=owner)['pieces']:
+                    source = part_mesh(engine.mechanics.library, piece['ldraw_id'])
+                    transform = placement_to_scene(piece['position_ldu'], piece['rotation_ldraw'])
+                    size = len(source.positions)
+                    data = vertices[offset:offset+size]
+                    np.testing.assert_allclose(data['position'], source.positions @ transform[:3,:3].T + transform[:3,3])
+                    rgba = [*bytes.fromhex(engine.mechanics.library.colours().describe(piece['color']).value[1:]), 255]
+                    self.assertTrue(np.all(data['color'] == rgba))
+                    offset += size
+                self.assertEqual(offset, count)
+                empty = engine.create_model(owner=owner)['model_id']
+                self.assertNotIn('id="model-canvas"', http.get(f'/models/{empty}').text)
+                self.assertEqual(http.get(f'/models/{empty}/preview?revision=0').status_code, 422)
                 csrf = search(r'name="csrf" value="([^"]+)"', detail.text).group(1)
                 form = {'csrf': csrf, 'revision': '2'}
                 for suffix in ('', '/download', '/delete'):
@@ -318,6 +352,7 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertIn('Bil &lt;script&gt;', http.get('/').text)
                 self.assertNotIn('<script>', http.get(path).text)
                 self.assertEqual(http.get(path + '/download?revision=2').status_code, 409)
+                self.assertEqual(http.get(path + '/preview?revision=2').status_code, 409)
                 self.assertEqual(http.post(path + '/delete', data=form).status_code, 409)
                 response = http.post(path + '/duplicate', data={**form, 'revision': '3'})
                 self.assertEqual(response.status_code, 303)
