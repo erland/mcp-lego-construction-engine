@@ -355,8 +355,8 @@ class HttpAuthTest(unittest.TestCase):
                 request['params'] = params
             return http.post('/mcp', json=request, headers=auth_headers(access))
 
-        def tool(token, name, **args):
-            response = mcp('tools/call', {'name': name, 'arguments': args}, token)
+        def tool(token, tool_name, **args):
+            response = mcp('tools/call', {'name': tool_name, 'arguments': args}, token)
             self.assertEqual(response.status_code, 200, response.text)
             return response.json()['result']
 
