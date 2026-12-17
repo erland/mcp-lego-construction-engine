@@ -280,6 +280,8 @@ steps:
       workflow_run: 50077809186
   DEV-039:
     title: Automatiska miniatyrbilder i modellöversikten
-    status: in_progress
+    status: completed
     verification:
-      web_thumbnail_ci: pending
+      web_thumbnail_ci: passed
+      verified_commit: 114586600e05ab931110dd4943000663f302f141
+      workflow_run: 50081130445
