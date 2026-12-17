@@ -17,6 +17,7 @@ from .ldraw_install import install
 from .mechanics import Mechanics
 from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
+from .oauth_store import PostgresOAuthStore
 
 
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
@@ -204,12 +205,13 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
     args = parser.parse_args()
-    oauth = None
-    if args.transport == 'http':
-        try:
-            oauth = GoogleOAuth(Config.from_env(), args.cache / 'oauth')
-        except ValueError as error:
-            parser.error(str(error))
+    try:
+        storage = PostgresModels.from_env()
+        oauth = (GoogleOAuth(Config.from_env(), args.cache / 'oauth',
+                             postgres=PostgresOAuthStore(storage) if storage is not None else None)
+                 if args.transport == 'http' else None)
+    except ValueError as error:
+        parser.error(str(error))
     ldraw = args.ldraw
     if args.install_ldraw:
         archive = environ.get('LEGO_LDRAW_ARCHIVE')
@@ -217,10 +219,6 @@ def main():
             ldraw = install(ldraw, Path(archive) if archive else None)
         except (OSError, ValueError) as error:
             parser.exit(1, f'LDraw installation failed: {error}\n')
-    try:
-        storage = PostgresModels.from_env()
-    except ValueError as error:
-        parser.error(str(error))
     engine = Engine(Mechanics(ldraw, args.cache), storage=storage)
     if oauth is None:
         server_for(engine).run(transport='stdio')

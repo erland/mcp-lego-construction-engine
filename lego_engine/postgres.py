@@ -38,7 +38,7 @@ class PostgresModels:
                 )
             """)
             versions = {row[0] for row in db.execute("SELECT version FROM lego_schema_migrations")}
-            if versions - {1}:
+            if versions - {1, 2}:
                 raise ValueError('Database schema is newer than this engine')
             if 1 not in versions:
                 db.execute("""
@@ -52,6 +52,29 @@ class PostgresModels:
                 """)
                 db.execute("CREATE INDEX lego_models_owner_updated ON lego_models (owner, updated_at DESC, model_id)")
                 db.execute("INSERT INTO lego_schema_migrations (version) VALUES (1)")
+
+            if 2 not in versions:
+                db.execute("""
+                    CREATE TABLE lego_oauth_clients (
+                        client_id text PRIMARY KEY,
+                        metadata text NOT NULL
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE lego_oauth_sessions (
+                        refresh_hash text PRIMARY KEY,
+                        access_hash text UNIQUE NOT NULL,
+                        client_id text NOT NULL REFERENCES lego_oauth_clients(client_id),
+                        subject text NOT NULL,
+                        email text NOT NULL,
+                        scopes text[] NOT NULL,
+                        resource text NOT NULL,
+                        access_expires bigint NOT NULL,
+                        refresh_expires bigint NOT NULL
+                    )
+                """)
+                db.execute("CREATE INDEX lego_oauth_expiry ON lego_oauth_sessions (refresh_expires)")
+                db.execute("INSERT INTO lego_schema_migrations (version) VALUES (2)")
 
     def create(self, model_id, owner, snapshot):
         with self.connect() as db:

@@ -157,35 +157,51 @@ class Session:
 
 
 class GoogleOAuth:
-    """Persist registered clients; keep short-lived credentials in the process."""
-    def __init__(self, config, storage: Path, identity=None):
+    """Google OAuth with optional durable client and session storage."""
+    def __init__(self, config, storage: Path, identity=None, *, postgres=None):
         self.config = config
         self.identity = identity if identity is not None else GoogleIdentity(config)
-        storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.postgres = postgres
         self.client_store = storage / 'clients.sqlite3'
-        self.client_store.touch(mode=0o600, exist_ok=True)
-        with closing(sqlite3.connect(self.client_store)) as db, db:
-            db.execute('CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, metadata TEXT NOT NULL)')
+        if postgres is None:
+            storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.client_store.touch(mode=0o600, exist_ok=True)
+            with closing(sqlite3.connect(self.client_store)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, metadata TEXT NOT NULL)')
+        elif self.client_store.is_file():
+            # Existing registrations can be retained when moving off the volume.
+            # Import only known data and never overwrite PostgreSQL registrations.
+            with closing(sqlite3.connect(self.client_store)) as db:
+                rows = db.execute('SELECT id, metadata FROM clients').fetchall()
+            postgres.import_clients(rows)
         self.logins = {}
         self.codes = {}
         self.by_access = {}
         self.by_refresh = {}
 
     async def get_client(self, client_id):
-        with closing(sqlite3.connect(self.client_store)) as db:
-            row = db.execute('SELECT metadata FROM clients WHERE id = ?', (client_id,)).fetchone()
-        return OAuthClientInformationFull.model_validate_json(row[0]) if row else None
+        if self.postgres is not None:
+            metadata = await to_thread.run_sync(self.postgres.get_client, client_id)
+        else:
+            with closing(sqlite3.connect(self.client_store)) as db:
+                row = db.execute('SELECT metadata FROM clients WHERE id = ?', (client_id,)).fetchone()
+            metadata = row[0] if row else None
+        return OAuthClientInformationFull.model_validate_json(metadata) if metadata else None
 
     async def register_client(self, client_info: OAuthClientInformationFull):
         if not client_info.redirect_uris or any(not self.config.allows_redirect(str(uri)) for uri in client_info.redirect_uris):
             raise RegistrationError('invalid_redirect_uri', 'Redirect URL is not configured')
-        with closing(sqlite3.connect(self.client_store)) as db, db:
-            inserted = db.execute(
-                'INSERT INTO clients SELECT ?, ? WHERE (SELECT COUNT(*) FROM clients) < 1024',
-                (client_info.client_id, client_info.model_dump_json()),
-            )
-            if inserted.rowcount != 1:
-                raise RegistrationError('invalid_client_metadata', 'Registration capacity reached')
+        metadata = client_info.model_dump_json()
+        if self.postgres is not None:
+            inserted = await to_thread.run_sync(self.postgres.register_client, client_info.client_id, metadata)
+        else:
+            with closing(sqlite3.connect(self.client_store)) as db, db:
+                inserted = db.execute(
+                    'INSERT INTO clients SELECT ?, ? WHERE (SELECT COUNT(*) FROM clients) < 1024',
+                    (client_info.client_id, metadata),
+                ).rowcount == 1
+        if not inserted:
+            raise RegistrationError('invalid_client_metadata', 'Registration capacity reached')
 
     def purge(self):
         now = time()
@@ -273,12 +289,12 @@ class GoogleOAuth:
                 or self.codes.pop(authorization_code.code, None) is None):
             raise TokenError('invalid_grant')
         self.purge()
-        if len(self.by_refresh) >= 1024:
-            raise TokenError('invalid_grant', 'Session capacity reached')
-        return self.issue(client.client_id, authorization_code.subject, authorization_code.email,
-                          authorization_code.scopes, int(time()) + SESSION_SECONDS)
+        if authorization_code.email not in self.config.emails:
+            raise TokenError('invalid_grant')
+        return await self.issue(client.client_id, authorization_code.subject, authorization_code.email,
+                                authorization_code.scopes, int(time()) + SESSION_SECONDS)
 
-    def issue(self, client_id, subject, email, scopes, deadline):
+    def new_session(self, client_id, subject, email, scopes, deadline):
         now = int(time())
         access = AccessToken(
             token=token_urlsafe(32), client_id=client_id, subject=subject, scopes=scopes,
@@ -286,19 +302,51 @@ class GoogleOAuth:
         )
         refresh = RefreshToken(token=token_urlsafe(32), client_id=client_id, subject=subject,
                                scopes=scopes, expires_at=deadline)
-        session = Session(access, refresh, email)
-        self.by_access[access.token] = session
-        self.by_refresh[refresh.token] = session
+        return Session(access, refresh, email)
+
+    @staticmethod
+    def response(session):
+        access, refresh = session.access, session.refresh
         return OAuthToken(access_token=access.token, refresh_token=refresh.token,
-                          expires_in=access.expires_at - now, scope=' '.join(scopes))
+                          expires_in=max(0, access.expires_at - int(time())), scope=' '.join(access.scopes))
+
+    async def issue(self, client_id, subject, email, scopes, deadline):
+        session = self.new_session(client_id, subject, email, scopes, deadline)
+        if self.postgres is not None:
+            if not await to_thread.run_sync(self.postgres.issue, session):
+                raise TokenError('invalid_grant', 'Session capacity reached')
+        else:
+            if len(self.by_refresh) >= 1024:
+                raise TokenError('invalid_grant', 'Session capacity reached')
+            self.by_access[session.access.token] = session
+            self.by_refresh[session.refresh.token] = session
+        return self.response(session)
 
     async def load_access_token(self, token):
+        if self.postgres is not None:
+            row = await to_thread.run_sync(self.postgres.load, token, self.config.resource)
+            if row and row.email in self.config.emails:
+                return AccessToken(token=token, client_id=row.client_id, subject=row.subject,
+                                   scopes=row.scopes, resource=row.resource, expires_at=row.access_expires)
+            return None
         session = self.by_access.get(token)
         if session and session.access.expires_at > time() and session.email in self.config.emails:
             return session.access
         return None
 
+    async def stored_refresh(self, client, token):
+        row = await to_thread.run_sync(lambda: self.postgres.load(token, self.config.resource, refresh=True))
+        if row and row.client_id == client.client_id and row.email in self.config.emails:
+            return row
+        return None
+
     async def load_refresh_token(self, client, refresh_token):
+        if self.postgres is not None:
+            row = await self.stored_refresh(client, refresh_token)
+            if row:
+                return RefreshToken(token=refresh_token, client_id=row.client_id, subject=row.subject,
+                                    scopes=row.scopes, expires_at=row.refresh_expires)
+            return None
         session = self.by_refresh.get(refresh_token)
         if (session and session.refresh.client_id == client.client_id
                 and session.refresh.expires_at > time() and session.email in self.config.emails):
@@ -306,18 +354,29 @@ class GoogleOAuth:
         return None
 
     async def exchange_refresh_token(self, client, refresh_token, scopes):
+        if self.postgres is not None:
+            row = await self.stored_refresh(client, refresh_token.token)
+            if row is None:
+                raise TokenError('invalid_grant')
+            session = self.new_session(row.client_id, row.subject, row.email, scopes, row.refresh_expires)
+            if not await to_thread.run_sync(self.postgres.rotate, refresh_token.token, session):
+                raise TokenError('invalid_grant')
+            return self.response(session)
         token = await self.load_refresh_token(client, refresh_token.token)
         if token is None:
             raise TokenError('invalid_grant')
         session = self.by_refresh[token.token]
         self.drop(session)
-        return self.issue(client.client_id, token.subject, session.email, scopes, token.expires_at)
+        return await self.issue(client.client_id, token.subject, session.email, scopes, token.expires_at)
 
     def drop(self, session):
         self.by_access.pop(session.access.token, None)
         self.by_refresh.pop(session.refresh.token, None)
 
     async def revoke_token(self, token):
+        if self.postgres is not None:
+            await to_thread.run_sync(self.postgres.revoke, token.token, token.client_id, self.config.resource)
+            return
         session = self.by_access.get(token.token) or self.by_refresh.get(token.token)
         if session:
             self.drop(session)

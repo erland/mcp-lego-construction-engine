@@ -17,6 +17,8 @@ from lego_engine.auth import CALLBACK, GOOGLE_ISSUERS, SCOPE, Config, GoogleIden
 from lego_engine.engine import Engine
 from lego_engine.mcp_server import http_app
 from lego_engine.mechanics import Mechanics
+from lego_engine.postgres import PostgresModels
+from lego_engine.oauth_store import PostgresOAuthStore, token_hash
 
 ORIGIN = 'https://lego.example.org'
 REDIRECT = 'https://chatgpt.com/connector/oauth/test'
@@ -59,7 +61,7 @@ class HttpAuthTest(unittest.TestCase):
             oauth = GoogleOAuth(config, storage, SignedIdentity(config))
             engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']).resolve(), Path(cache)))
             with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
-                client = self.exercise(http, config)
+                client, _, _, _ = self.exercise(http, config)
             restarted = GoogleOAuth(config, storage, SignedIdentity(config))
             with TestClient(http_app(engine, restarted), base_url=ORIGIN, follow_redirects=False) as http:
                 response = http.get('/authorize', params={
@@ -68,6 +70,90 @@ class HttpAuthTest(unittest.TestCase):
                 })
                 self.assertEqual(response.status_code, 302)
                 self.assertTrue(response.headers['location'].startswith(ORIGIN + '/oauth/google/start?'))
+
+    @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
+    def test_postgres_oauth_restart(self):
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE, BOB}), frozenset({'https://chatgpt.com/'}))
+        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as new_cache:
+            cache, new_cache = Path(cache), Path(new_cache)
+            ldraw = Path(os.environ['LDRAW_ROOT']).resolve()
+            sqlite_oauth = GoogleOAuth(config, cache / 'oauth', SignedIdentity(config))
+            with TestClient(http_app(Engine(Mechanics(ldraw, cache)), sqlite_oauth),
+                            base_url=ORIGIN, follow_redirects=False) as http:
+                old_client = http.post('/register', json={
+                    'redirect_uris': [REDIRECT], 'grant_types': ['authorization_code', 'refresh_token'],
+                    'token_endpoint_auth_method': 'client_secret_post', 'response_types': ['code'],
+                }).json()['client_id']
+
+            def start(path, cfg=config):
+                db = PostgresModels.from_env()
+                oauth = GoogleOAuth(cfg, path / 'oauth', SignedIdentity(cfg), postgres=PostgresOAuthStore(db))
+                return db, TestClient(http_app(Engine(Mechanics(ldraw, path), storage=db), oauth),
+                                      base_url=ORIGIN, follow_redirects=False)
+
+            db, running = start(cache)
+            with running as http:
+                imported = http.get('/authorize', params={
+                    'client_id': old_client, 'redirect_uri': REDIRECT, 'response_type': 'code',
+                    'code_challenge': CHALLENGE, 'resource': config.resource,
+                })
+                self.assertEqual(imported.status_code, 302)
+                _, credentials, session, model_id = self.exercise(http, config)
+
+            access, refresh = session['access_token'], session['refresh_token']
+            with db.connect() as conn:
+                row = conn.execute("""
+                    SELECT access_hash, refresh_hash, refresh_expires FROM lego_oauth_sessions
+                    WHERE access_hash = %s
+                """, (token_hash(access),)).fetchone()
+            self.assertEqual(row[:2], (token_hash(access), token_hash(refresh)))
+            deadline = row[2]
+
+            def tool(http, token, name, **args):
+                return http.post('/mcp', json={
+                    'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                    'params': {'name': name, 'arguments': args},
+                }, headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json, text/event-stream'})
+
+            def renew(http, token):
+                return http.post('/token', data={
+                    'grant_type': 'refresh_token', **credentials, 'refresh_token': token,
+                })
+
+            # Entirely new provider, model engine and filesystem cache.
+            db, running = start(new_cache)
+            with running as http:
+                response = tool(http, access, 'inspect_model', model_id=model_id)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()['result']['structuredContent']['revision'], 1)
+                with db.connect() as conn:
+                    conn.execute("UPDATE lego_oauth_sessions SET access_expires = %s WHERE access_hash = %s",
+                                 (int(time()) - 1, token_hash(access)))
+                self.assertEqual(tool(http, access, 'list_models').status_code, 401)
+                renewed = renew(http, refresh)
+                self.assertEqual(renewed.status_code, 200, renewed.text)
+                fresh = renewed.json()
+                self.assertEqual(renew(http, refresh).json()['error'], 'invalid_grant')
+                self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 200)
+
+            with db.connect() as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT refresh_expires FROM lego_oauth_sessions WHERE refresh_hash = %s",
+                    (token_hash(fresh['refresh_token']),)).fetchone()[0], deadline)
+
+            restricted = Config(ORIGIN, config.google_id, config.google_secret, frozenset({BOB}), config.redirects)
+            _, running = start(new_cache, restricted)
+            with running as http:
+                self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 401)
+                self.assertEqual(renew(http, fresh['refresh_token']).json()['error'], 'invalid_grant')
+
+            _, running = start(new_cache)
+            with running as http:
+                self.assertEqual(http.post('/revoke', data={**credentials, 'token': fresh['refresh_token']}).status_code, 200)
+            _, running = start(new_cache)
+            with running as http:
+                self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 401)
+                self.assertEqual(renew(http, fresh['refresh_token']).json()['error'], 'invalid_grant')
 
     def exercise(self, http, config):
         def auth_headers(access=None):
@@ -193,4 +279,6 @@ class HttpAuthTest(unittest.TestCase):
         revoked = http.post('/revoke', data={**credentials, 'token': fresh['refresh_token']})
         self.assertEqual(revoked.status_code, 200, revoked.text)
         self.assertEqual(mcp('tools/list', access=fresh['access_token']).status_code, 401)
-        return client
+        persistent = token(login(ALICE)['code']).json()
+        self.assertIn('refresh_token', persistent)
+        return client, credentials, persistent, model_id

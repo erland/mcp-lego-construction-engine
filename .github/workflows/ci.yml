@@ -62,7 +62,7 @@ jobs:
             WING_MPD="$RUNNER_TEMP/wing.mpd" ARCH_MPD="$RUNNER_TEMP/arch.mpd" ACCESSORY_MPD="$RUNNER_TEMP/accessory.mpd" \
             CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" VEHICLE_BODY_MPD="$RUNNER_TEMP/vehicle-body.mpd" PART_IDS_MPD="$RUNNER_TEMP/part-ids.mpd" HEAVY_WHEELS_MPD="$RUNNER_TEMP/heavy-wheels.mpd" \
             python -m unittest discover -s tests -v
-      - name: Verify persistent models on PostgreSQL
+      - name: Verify persistent models and OAuth on PostgreSQL
         env:
           LEGO_TEST_POSTGRES: '1'
           PGHOST: localhost
@@ -73,6 +73,8 @@ jobs:
         run: |
           PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
             python -m unittest discover -s tests -p test_postgres.py -v
+          PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
+            python -m unittest discover -s tests -p test_auth.py -v
       - name: Verify the MPD with LEGO Renderer
         shell: bash
         run: |
