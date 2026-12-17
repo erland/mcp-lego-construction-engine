@@ -6,9 +6,9 @@ import zlib
 
 import numpy as np
 
-from lego_engine.preview import PreviewUnavailable
+from lego_engine.preview import PreviewUnavailable, HEADER, VERTEX, mesh_bounds, combine_meshes
 from lego_engine.thumbnail import (BACKGROUND, WIDTH, HEIGHT, ThumbnailCache,
-                                   rasterize, png)
+                                   rasterize, png, thumbnail_pixels)
 
 
 def read_png(data):
@@ -44,6 +44,27 @@ class ThumbnailTest(unittest.TestCase):
         with patch('lego_engine.thumbnail.MAX_PIXEL_TESTS', 1):
             with self.assertRaises(PreviewUnavailable):
                 rasterize(triangles, colors)
+
+    def test_shared_camera_keeps_base_pixels_fixed(self):
+        def mesh(points, color):
+            vertices = np.zeros(3, dtype=VERTEX)
+            vertices['position'] = points
+            vertices['normal'] = [0,1,0]
+            vertices['color'] = [*color,255]
+            return HEADER.pack(b'LEGO', 3, *vertices['position'].min(axis=0),
+                               *vertices['position'].max(axis=0)) + vertices.tobytes()
+        base = mesh([[0,0,0], [20,0,0], [0,0,20]], (120,120,120))
+        left = mesh([[-40,0,0], [-20,0,0], [-40,0,20]], (255,0,0))
+        right = mesh([[40,0,0], [60,0,0], [40,0,20]], (255,0,0))
+        frame = mesh_bounds([base,left,right])
+        first = thumbnail_pixels(combine_meshes(base,left), 'top', frame_bounds=frame)
+        second = thumbnail_pixels(combine_meshes(base,right), 'top', frame_bounds=frame)
+        # Shared camera means the identical neutral triangle occupies exactly
+        # the same screen pixels despite candidates extending to opposite sides.
+        neutral = lambda a: np.all(a[:,:,0:1] == a, axis=2)
+        self.assertGreater(np.count_nonzero(neutral(first)), 20)
+        np.testing.assert_array_equal(neutral(first), neutral(second))
+        self.assertFalse(np.array_equal(first, second))
 
     def test_depth_edges_reveal_same_color_steps(self):
         triangles = np.array([[[0,0,0], [100,0,0], [0,100,0]],

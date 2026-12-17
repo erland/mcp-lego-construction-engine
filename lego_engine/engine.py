@@ -588,6 +588,28 @@ class Engine:
             model.index.remove(piece.id)
             return {'instance_id': piece.id, **self._changed(model_id, model)}
 
+    def placement_preview_snapshot(self, model_id, expected_revision, placement_ids, *, owner=None):
+        """Read a consistent base and alternative candidate snapshots; never mount them."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            if not 1 <= len(placement_ids) <= 4 or len(set(placement_ids)) != len(placement_ids):
+                raise ValueError('Provide one to four distinct placement IDs')
+            def row(piece):
+                return {'part_id': piece.part_id, 'ldraw_id': self.mechanics.catalog_part(piece.part_id).ldraw_id,
+                        'color': piece.color, 'position_ldu': piece.pose.translation,
+                        'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose)}
+            alternatives = []
+            for placement_id in placement_ids:
+                if placement_id in model.candidates:
+                    kind, pieces = 'single', (model.candidates[placement_id],)
+                elif placement_id in model.pair_candidates:
+                    kind, pieces = 'pair', model.pair_candidates[placement_id]
+                else:
+                    raise ValueError('Unknown placement at this revision; search again')
+                alternatives.append({'placement_id': placement_id, 'kind': kind,
+                                     'pieces': [row(piece) for piece in pieces]})
+            return {'revision': model.revision, 'pieces': [row(piece) for piece in model.pieces]}, alternatives
+
     def inspect_model(self, model_id, *, include_geometry=False, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)

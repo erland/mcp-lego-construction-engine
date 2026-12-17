@@ -292,3 +292,8 @@ steps:
       mcp_image_preview_ci: passed
       verified_commit: dac5a747d7fd3b6fd1589e3e8629d4ebe3d9377d
       workflow_run: 50111185564
+  DEV-041:
+    title: Visuell förhandsjämförelse av placeringskandidater över MCP
+    status: in_progress
+    verification:
+      mcp_placement_preview_ci: pending

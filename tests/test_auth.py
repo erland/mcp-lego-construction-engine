@@ -521,6 +521,21 @@ class HttpAuthTest(unittest.TestCase):
         stale = tool(alice_access, 'preview_model', model_id=model_id, expected_revision=0)
         self.assertTrue(stale['isError'])
         self.assertIn('Stale revision', stale['content'][0]['text'])
+        options = tool(alice_access, 'find_placements', model_id=model_id, expected_revision=1,
+                       part_id='3023', color=4)['structuredContent']['candidates']
+        candidate_id = options[0]['placement_id']
+        comparison = tool(alice_access, 'preview_placements', model_id=model_id,
+                          expected_revision=1, placement_ids=[candidate_id], views=['top'])
+        self.assertFalse(comparison.get('isError', False))
+        meta, image = comparison['content']
+        metadata = json.loads(meta['text'])
+        self.assertEqual(metadata['candidates'][0]['placement_id'], candidate_id)
+        self.assertEqual(metadata['candidates'][0]['number'], 1)
+        self.assertEqual(image['type'], 'image')
+        self.assertEqual(image['mimeType'], 'image/png')
+        self.assertEqual(read_png(b64decode(image['data'])).shape, (324, 480, 3))
+        self.assertEqual(mcp('tools/call', {'name': 'preview_placements', 'arguments': {
+            'model_id': model_id, 'expected_revision': 1, 'placement_ids': [candidate_id]}}).status_code, 401)
         self.assertEqual(tool(alice_access, 'list_models')['structuredContent']['result'],
                          [{'model_id': model_id, 'revision': 1, 'piece_count': 1, 'name': 'MCP-modell'}])
         self.assertEqual(tool(bob_access, 'list_models')['structuredContent']['result'], [])
@@ -530,6 +545,7 @@ class HttpAuthTest(unittest.TestCase):
             ('add_part', {'expected_revision': 1, 'placement_id': 'other'}),
             ('undo', {'expected_revision': 1}), ('export_model', {'expected_revision': 1}),
             ('preview_model', {'expected_revision': 1}),
+            ('preview_placements', {'expected_revision': 1, 'placement_ids': [candidate_id]}),
         ):
             with self.subTest(tool=name):
                 denied = tool(bob_access, name, model_id=model_id, **args)

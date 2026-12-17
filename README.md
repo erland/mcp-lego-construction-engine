@@ -70,6 +70,19 @@ Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och 
 
 Välj `isometric`, `opposite`, `top`, `bottom`, `positive_x`, `negative_x`, `positive_z` eller `negative_z`. Axelvyerna betraktas från respektive LDraw-axel; `top` betraktas från negativ Y. Verktyget är läsande, ägarisolerat och revisionsbundet och återanvänder webbportalens begränsade cache med separata nycklar för vy och upplösning. Raka vyer markerar djupskillnader så att exempelvis studsarna kan urskiljas. Visningen är opak, enkel och kan dölja delar bakom andra; den är inte bevis på fysisk byggbarhet. Använd även `inspect_model` vid behov. MCP-klienten behöver stödja bildblock för att LLM ska kunna analysera bilden.
 
+### Jämför placeringskandidater före montering
+
+`preview_placements(model_id, expected_revision, placement_ids, views=["isometric", "top"])`
+visar 1–4 redan godkända kandidater (även pair-ID från symmetrisökningen), med högst två kameravyer.
+Varje vy returneras som ett MCP PNG-bildblock med numrerade rutor à 480 × 300 pixlar och samma
+kamera, skala och utsnitt för alla alternativ. Metadata mappar rutans nummer och position till
+placement-ID, typ, LDraw-positioner, orientering och verklig färg. Nya delar är rosa och befintliga
+nedtonade i grått; sätt `highlight_new_parts=false` eller `dim_existing_parts=false` för originalfärg.
+Kandidaterna jämförs separat mot samma oförändrade modell, inte som en gemensam montering.
+Välj sedan en kandidat med `add_part` eller `add_placement_pair`. Verktyget ändrar inte revision,
+inventory eller kandidater. Okända, inaktuella eller duplicerade ID:n avvisas. Vid alltför komplex
+geometri rapporteras ett fel; en förhandsvisning är inte en fysisk byggbarhetskontroll.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
