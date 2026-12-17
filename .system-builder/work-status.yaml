@@ -266,6 +266,8 @@ steps:
       workflow_run: 50044066606
   DEV-037:
     title: Modellhantering med namn, kopiering, radering, MPD och dellista
-    status: in_progress
+    status: completed
     verification:
-      web_model_management_ci: pending
+      web_model_management_ci: passed
+      verified_commit: 49a6c2f0fa9635a7379de7a3c549cb4d6adbf8b0
+      workflow_run: 50074835344
