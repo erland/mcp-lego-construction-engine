@@ -262,6 +262,86 @@ class HttpAuthTest(unittest.TestCase):
                 http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
                 self.assertNotIn(mine, http.get('/').text)
 
+    def test_web_model_management(self):
+        self.exercise_management(False)
+
+    @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
+    def test_web_model_management_postgres(self):
+        self.exercise_management(True)
+
+    def exercise_management(self, persistent):
+        alice = f'management-{uuid4().hex}@example.org'
+        owner = 'subject-' + alice
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({alice}), frozenset({'https://chatgpt.com/'}))
+        with tempfile.TemporaryDirectory() as cache:
+            ldraw = Path(os.environ['LDRAW_ROOT']).resolve()
+            def start():
+                db = PostgresModels.from_env() if persistent else None
+                oauth = GoogleOAuth(config, Path(cache) / 'oauth', SignedIdentity(config),
+                                    postgres=PostgresOAuthStore(db) if db else None)
+                engine = Engine(Mechanics(ldraw, Path(cache)), storage=db)
+                return engine, TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False)
+            engine, running = start()
+            mine = engine.create_model(inventory={'3020': 1, '3024': 3}, name='Bil', owner=owner)['model_id']
+            other = engine.create_model(name='Privat', owner='other')['model_id']
+            anchor = engine.seed_part(mine, 0, '3020', owner=owner)['instance_id']
+            choices = engine.find_placements(mine, 1, '3024', anchor_id=anchor, owner=owner)
+            engine.add_part(mine, 1, choices['candidates'][0]['placement_id'], owner=owner)
+            original = engine.export_model(mine, 2, owner=owner)
+            with running as http:
+                self.assertEqual(http.get(f'/models/{mine}').status_code, 303)
+                state = query(http.get('/login'))['state']
+                self.assertEqual(http.get(CALLBACK, params={'code': alice, 'state': state}).status_code, 303)
+                token = http.cookies.get(SESSION_COOKIE)
+                path = f'/models/{mine}'
+                detail = http.get(path)
+                self.assertIn('Bil', detail.text)
+                self.assertIn('Dellista', detail.text)
+                self.assertIn('Inventory', detail.text)
+                self.assertIn('3024', detail.text)
+                csrf = search(r'name="csrf" value="([^"]+)"', detail.text).group(1)
+                form = {'csrf': csrf, 'revision': '2'}
+                for suffix in ('', '/download', '/delete'):
+                    self.assertEqual(http.get(f'/models/{other}' + suffix).status_code, 404)
+                for action in ('rename', 'duplicate', 'delete'):
+                    self.assertEqual(http.post(f'/models/{other}/{action}', data={**form, 'revision': '0', 'name': 'x'}).status_code, 404)
+                self.assertEqual(http.post(path + '/rename', data={'revision': '2', 'name': 'x'}).status_code, 403)
+                self.assertEqual(http.post(path + '/delete', data=form, headers={'Origin': 'https://other.example'}).status_code, 403)
+                self.assertEqual(http.get(path + '/delete').status_code, 200)
+                self.assertEqual(engine.export_model(mine, 2, owner=owner), original)
+                download = http.get(path + '/download?revision=2')
+                self.assertEqual(download.text, original['mpd'])
+                self.assertIn("filename*=UTF-8''Bil.mpd", download.headers['content-disposition'])
+                self.assertEqual(http.post(path + '/rename', data={**form, 'name': 'X' * 101}).status_code, 400)
+                name = 'Bil <script>'
+                self.assertEqual(http.post(path + '/rename', data={**form, 'name': name}).status_code, 303)
+                self.assertIn('Bil &lt;script&gt;', http.get('/').text)
+                self.assertNotIn('<script>', http.get(path).text)
+                self.assertEqual(http.get(path + '/download?revision=2').status_code, 409)
+                self.assertEqual(http.post(path + '/delete', data=form).status_code, 409)
+                response = http.post(path + '/duplicate', data={**form, 'revision': '3'})
+                self.assertEqual(response.status_code, 303)
+                clone = response.headers['location'].split('/')[-1]
+                self.assertNotEqual(clone, mine)
+                copy = engine.inspect_model(clone, owner=owner)
+                self.assertEqual(copy['name'], name + ' (kopia)')
+                self.assertEqual(copy['inventory'], engine.inspect_model(mine, owner=owner)['inventory'])
+                self.assertNotEqual(copy['pieces'][0]['instance_id'], anchor)
+                self.assertIn(copy['pieces'][0]['instance_id'], copy['pieces'][1]['contacts'])
+                self.assertEqual(engine.export_model(clone, 0, owner=owner)['sha256'], original['sha256'])
+                self.assertEqual(http.get(path + '/delete').status_code, 200)
+                self.assertEqual(http.post(path + '/delete', data={**form, 'revision': '3'}).status_code, 303)
+                self.assertEqual(http.get(path).status_code, 404)
+                self.assertIn(clone, http.get('/').text)
+                self.assertEqual(engine.inspect_model(other, owner='other')['name'], 'Privat')
+            if persistent:
+                engine, running = start()
+                with running as http:
+                    http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
+                    self.assertEqual(http.get(path).status_code, 404)
+                    self.assertIn('Bil &lt;script&gt; (kopia)', http.get(f'/models/{clone}').text)
+                    self.assertEqual(engine.export_model(clone, 0, owner=owner)['sha256'], original['sha256'])
+
     def exercise(self, http, config):
         def auth_headers(access=None):
             headers = {'Accept': 'application/json, text/event-stream'}
@@ -275,8 +355,8 @@ class HttpAuthTest(unittest.TestCase):
                 request['params'] = params
             return http.post('/mcp', json=request, headers=auth_headers(access))
 
-        def tool(token, name, **args):
-            response = mcp('tools/call', {'name': name, 'arguments': args}, token)
+        def tool(token, tool_name, **args):
+            response = mcp('tools/call', {'name': tool_name, 'arguments': args}, token)
             self.assertEqual(response.status_code, 200, response.text)
             return response.json()['result']
 
@@ -356,11 +436,11 @@ class HttpAuthTest(unittest.TestCase):
         bob_access = token(login(BOB)['code']).json()['access_token']
         available = mcp('tools/list', access=alice_access).json()['result']['tools']
         self.assertEqual(available[0]['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
-        model_id = tool(alice_access, 'create_model', allowed_parts=['3023'])['structuredContent']['model_id']
+        model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
         alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
         self.assertFalse(alice_model.get('isError', False))
         self.assertEqual(tool(alice_access, 'list_models')['structuredContent']['result'],
-                         [{'model_id': model_id, 'revision': 1, 'piece_count': 1}])
+                         [{'model_id': model_id, 'revision': 1, 'piece_count': 1, 'name': 'MCP-modell'}])
         self.assertEqual(tool(bob_access, 'list_models')['structuredContent']['result'], [])
         for name, args in (
             ('list_parts', {}), ('inspect_model', {}), ('seed_part', {'expected_revision': 1, 'part_id': '3023'}),

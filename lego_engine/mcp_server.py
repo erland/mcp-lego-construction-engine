@@ -56,6 +56,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         server.custom_route('/', methods=['GET'])(portal.home)
         server.custom_route('/login', methods=['GET'])(portal.login)
         server.custom_route('/logout', methods=['POST'])(portal.logout)
+        server.custom_route('/models/{model_id}', methods=['GET'])(portal.detail)
+        server.custom_route('/models/{model_id}/download', methods=['GET'])(portal.download)
+        server.custom_route('/models/{model_id}/delete', methods=['GET'])(portal.confirm_delete)
+        server.custom_route('/models/{model_id}/{action}', methods=['POST'])(portal.change_model)
 
     def owner():
         if oauth is None:
@@ -67,18 +71,20 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def create_model(allowed_parts: list[str] | None = None,
-                     inventory: dict[str, InventoryQuantity] | None = None) -> dict[str, object]:
+                     inventory: dict[str, InventoryQuantity] | None = None,
+                     name: str | None = None) -> dict[str, object]:
         """Create a model with an optional allowlist and finite inventory.
 
         inventory maps exact supported part IDs to available quantities across
         all colors. When supplied, absent IDs have zero stock. allowed_parts
         can further restrict these IDs. Omit inventory for unlimited counts.
+        Set name to identify the model in the web portal.
         """
-        return engine.create_model(allowed_parts, inventory=inventory, owner=owner())
+        return engine.create_model(allowed_parts, inventory=inventory, name=name, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_models(limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
-        """List your models, including IDs, current revisions and mounted piece counts."""
+        """List your models, including IDs, names (when set), current revisions and mounted piece counts."""
         return engine.list_models(limit, offset, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)

@@ -110,12 +110,22 @@ class PostgresModels:
             if result.rowcount != 1:
                 raise ValueError('Stale revision: model changed; inspect it again')
 
+    def delete(self, model_id, owner, revision):
+        with self.connect() as db:
+            result = db.execute("""
+                DELETE FROM lego_models WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s
+                    AND revision = %s
+            """, (model_id, owner, revision))
+            if result.rowcount != 1:
+                raise ValueError('Stale revision: model changed; inspect it again')
+
     def list_models(self, owner, limit, offset):
         with self.connect() as db:
             rows = db.execute("""
-                SELECT model_id, revision, jsonb_array_length(snapshot->'pieces')
+                SELECT model_id, revision, jsonb_array_length(snapshot->'pieces'), snapshot->>'name'
                 FROM lego_models WHERE owner IS NOT DISTINCT FROM %s
                 ORDER BY updated_at DESC, model_id LIMIT %s OFFSET %s
             """, (owner, limit, offset)).fetchall()
-        return [dict(model_id=model_id, revision=revision, piece_count=count)
-                for model_id, revision, count in rows]
+        return [dict(model_id=model_id, revision=revision, piece_count=count,
+                     **({'name': name} if name is not None else {}))
+                for model_id, revision, count, name in rows]
