@@ -202,11 +202,15 @@ def main():
                         help='Install the pinned LDraw library under --ldraw if needed')
     parser.add_argument('--cache', type=Path, default=Path('.cache/construction-engine'))
     parser.add_argument('--transport', choices=('stdio', 'http'), default='stdio')
+    parser.add_argument('--require-postgres', action='store_true',
+                        help='Refuse to start without configured PostgreSQL')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
     args = parser.parse_args()
     try:
         storage = PostgresModels.from_env()
+        if args.require_postgres and storage is None:
+            raise ValueError('PostgreSQL configuration is required')
         oauth = (GoogleOAuth(Config.from_env(), args.cache / 'oauth',
                              postgres=PostgresOAuthStore(storage) if storage is not None else None)
                  if args.transport == 'http' else None)
