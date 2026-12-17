@@ -257,3 +257,8 @@ steps:
       compose_migration_and_redeploy_ci: passed
       verified_commit: 1a5df63bc2f99639d7a7f765e35ffd5d953b9374
       workflow_run: 49986642951
+  DEV-036:
+    title: Webbinloggning och privat modellöversikt
+    status: in_progress
+    verification:
+      web_portal_auth_and_models_ci: pending
