@@ -58,6 +58,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         server.custom_route('/logout', methods=['POST'])(portal.logout)
         server.custom_route('/models/{model_id}', methods=['GET'])(portal.detail)
         server.custom_route('/models/{model_id}/download', methods=['GET'])(portal.download)
+        server.custom_route('/models/{model_id}/preview', methods=['GET'])(portal.preview_mesh)
+        server.custom_route('/static/viewer.js', methods=['GET'])(portal.viewer_script)
         server.custom_route('/models/{model_id}/delete', methods=['GET'])(portal.confirm_delete)
         server.custom_route('/models/{model_id}/{action}', methods=['POST'])(portal.change_model)
 
