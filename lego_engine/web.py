@@ -130,13 +130,13 @@ class WebSessions:
 
 
 class Portal:
-    def __init__(self, engine, oauth):
+    def __init__(self, engine, oauth, thumbnails=None):
         self.engine = engine
         self.oauth = oauth
         self.config = oauth.config
         self.sessions = WebSessions(engine.storage, self.config.origin)
         self.logins = {}
-        self.thumbnails = ThumbnailCache()
+        self.thumbnails = thumbnails if thumbnails is not None else ThumbnailCache()
 
     async def login(self, request: Request):
         now = time()

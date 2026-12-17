@@ -45,6 +45,16 @@ class ThumbnailTest(unittest.TestCase):
             with self.assertRaises(PreviewUnavailable):
                 rasterize(triangles, colors)
 
+    def test_depth_edges_reveal_same_color_steps(self):
+        triangles = np.array([[[0,0,0], [100,0,0], [0,100,0]],
+                              [[10,10,5], [50,10,5], [10,50,5]]], dtype=np.float32)
+        colors = np.array([[200,0,0], [200,0,0]], dtype=np.uint8)
+        plain = rasterize(triangles, colors)
+        marked = rasterize(triangles, colors, depth_edge_threshold=1)
+        np.testing.assert_array_equal(plain[10,20], [200,0,0])
+        np.testing.assert_array_equal(marked[10,20], [130,0,0])
+        np.testing.assert_array_equal(marked[20,20], [200,0,0])
+
     def test_cache_hit_and_revision_authorization(self):
         engine = Mock()
         engine.inspect_model.return_value = {'revision': 1}
@@ -66,3 +76,17 @@ class ThumbnailTest(unittest.TestCase):
             cache.get(engine, 'model', 2, 'alice')
             self.assertEqual(mesh.call_count, 2)
             self.assertEqual(len(cache.items), 1)
+
+    def test_detailed_size_fallback_and_view_cache(self):
+        engine = Mock()
+        engine.inspect_model.return_value = {'revision': 1}
+        cache = ThumbnailCache()
+        with patch('lego_engine.thumbnail.preview_snapshot', return_value=b'mesh'), \
+             patch('lego_engine.thumbnail.thumbnail_from_mesh',
+                   side_effect=[PreviewUnavailable('complex'), b'small', b'top']) as render:
+            self.assertEqual(cache.get(engine, 'model', 1, 'alice', detailed=True), b'small')
+            self.assertEqual(cache.get(engine, 'model', 1, 'alice', detailed=True), b'small')
+            self.assertEqual(cache.get(engine, 'model', 1, 'alice', 'top', detailed=True), b'top')
+            self.assertEqual(render.call_count, 3)
+            self.assertEqual(render.call_args_list[0].args, (b'mesh', 'isometric', 640, 400))
+            self.assertEqual(render.call_args_list[1].args, (b'mesh', 'isometric'))

@@ -1,5 +1,6 @@
 """Exercise the actual OAuth and HTTP MCP routes with a local Google signing key."""
-from base64 import urlsafe_b64encode
+from base64 import urlsafe_b64encode, b64decode
+import json
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -498,9 +499,28 @@ class HttpAuthTest(unittest.TestCase):
         bob_access = token(login(BOB)['code']).json()['access_token']
         available = mcp('tools/list', access=alice_access).json()['result']['tools']
         self.assertEqual(available[0]['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+        preview_tool = next(t for t in available if t['name'] == 'preview_model')
+        self.assertTrue(preview_tool['annotations']['readOnlyHint'])
+        self.assertEqual(preview_tool['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+        self.assertEqual(mcp('tools/call', {'name': 'preview_model', 'arguments': {
+            'model_id': 'unknown', 'expected_revision': 0}}).status_code, 401)
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
         alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
         self.assertFalse(alice_model.get('isError', False))
+        preview = tool(alice_access, 'preview_model', model_id=model_id, expected_revision=1)
+        self.assertFalse(preview.get('isError', False))
+        info, image = preview['content']
+        metadata = json.loads(info['text'])
+        self.assertEqual(metadata['revision'], 1)
+        self.assertEqual(metadata['model_id'], model_id)
+        self.assertEqual(image['type'], 'image')
+        self.assertEqual(image['mimeType'], 'image/png')
+        pixels = read_png(b64decode(image['data']))
+        self.assertEqual(pixels.shape, (400, 640, 3))
+        self.assertGreater(np.count_nonzero(np.any(pixels != BACKGROUND, axis=2)), 100)
+        stale = tool(alice_access, 'preview_model', model_id=model_id, expected_revision=0)
+        self.assertTrue(stale['isError'])
+        self.assertIn('Stale revision', stale['content'][0]['text'])
         self.assertEqual(tool(alice_access, 'list_models')['structuredContent']['result'],
                          [{'model_id': model_id, 'revision': 1, 'piece_count': 1, 'name': 'MCP-modell'}])
         self.assertEqual(tool(bob_access, 'list_models')['structuredContent']['result'], [])
@@ -509,6 +529,7 @@ class HttpAuthTest(unittest.TestCase):
             ('find_placements', {'expected_revision': 1, 'part_id': '3023'}),
             ('add_part', {'expected_revision': 1, 'placement_id': 'other'}),
             ('undo', {'expected_revision': 1}), ('export_model', {'expected_revision': 1}),
+            ('preview_model', {'expected_revision': 1}),
         ):
             with self.subTest(tool=name):
                 denied = tool(bob_access, name, model_id=model_id, **args)

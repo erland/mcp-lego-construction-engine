@@ -1,5 +1,7 @@
 """MCP tools for local stdio or authenticated Streamable HTTP."""
 import argparse
+import json
+import struct
 from os import environ
 from pathlib import Path
 from typing import Annotated, Literal
@@ -7,6 +9,8 @@ from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.utilities.types import Image
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -19,12 +23,14 @@ from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
+from .thumbnail import PreviewView, ThumbnailCache
 
 
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 
 def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
+    thumbnails = ThumbnailCache()
     settings = {}
     tool_meta = None
     if oauth is not None:
@@ -45,13 +51,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
-        'Use the most recent revision for every placement, undo and export. '
+        'Use the most recent revision for every placement, undo, preview and export. '
+        'Use preview_model after meaningful construction steps to visually check the assembly; choose a different view if parts are hidden. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
-        portal = Portal(engine, oauth)
+        portal = Portal(engine, oauth, thumbnails)
         server.custom_route(CALLBACK, methods=['GET'])(portal.callback)
         server.custom_route('/', methods=['GET'])(portal.home)
         server.custom_route('/login', methods=['GET'])(portal.login)
@@ -192,6 +199,27 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     def inspect_model(model_id: str, include_geometry: bool = False) -> dict[str, object]:
         """Inspect the assembly and finite inventory. Optionally include local/model bounds and top studs."""
         return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner())
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_model(model_id: str, expected_revision: int,
+                      view: PreviewView = 'isometric') -> list[TextContent | ImageContent]:
+        """Return a real PNG image of the specified model revision for visual inspection.
+
+        The image is a lightweight preview of actual LDraw geometry, not a physical
+        validation or high-quality render. Choose isometric, opposite, top, bottom,
+        or an axis view (positive_x, negative_x, positive_z, negative_z) according
+        to LDraw coordinates. The image is normally 640x400, or smaller for complex
+        geometry. Hidden parts may require another view or inspect_model. Does not
+        mutate the model or use a paid rendering service.
+        """
+        data = thumbnails.get(engine, model_id, expected_revision, owner(), view, detailed=True)
+        width, height = struct.unpack_from('>2I', data, 16)
+        info = {'model_id': model_id, 'revision': expected_revision, 'view': view,
+                'width': width, 'height': height, 'visual_preview_only': True}
+        return [TextContent(type='text', text=json.dumps(info)),
+                Image(data=data, format='png').to_image_content()]
 
     @server.tool(structured_output=True, meta=tool_meta)
     def export_model(model_id: str, expected_revision: int) -> dict[str, object]:
