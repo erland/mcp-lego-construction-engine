@@ -309,6 +309,8 @@ steps:
 
   DEV-043:
     title: Modellrelativ referensram och riktningar
-    status: in_progress
+    status: completed
     verification:
-      model_frame_ci: pending
+      model_frame_ci: passed
+      verified_commit: 11397266897f128e548988226908481ef211e755
+      workflow_run: 50180799210
