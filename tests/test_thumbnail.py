@@ -30,6 +30,25 @@ def read_png(data):
 
 
 class ThumbnailTest(unittest.TestCase):
+    def test_part_preview_missing_connector_metadata(self):
+        from lego_engine.part_preview import part_comparison
+        engine = Mock()
+        mechanics = engine.mechanics
+        mechanics.capabilities.return_value = []
+        mechanics.info.return_value.connectors = []
+        with patch('lego_engine.part_preview.preview_snapshot',
+                   return_value=HEADER.pack(b'LEGO', 0, 0,0,0, 20,20,20)), \
+             patch('lego_engine.part_preview.thumbnail_pixels',
+                   return_value=np.zeros((300,360,3), dtype=np.uint8)) as render:
+            for found, status in [(False, 'unavailable'), (True, 'not_identified')]:
+                mechanics.info.return_value.found = found
+                meta, images = part_comparison(engine, 'part', 16, [0], ['top'], show_connectors=True)
+                self.assertEqual(meta['connector_metadata'], status)
+                self.assertEqual(meta['connector_count'], 0)
+                self.assertEqual(meta['connector_markers_shown'], 0)
+                self.assertEqual(render.call_args.kwargs['markers_scene'], [])
+                self.assertEqual(read_png(images['top']).shape, (324,480,3))
+
     def test_depth_and_png(self):
         front = [[10, 10, 5], [50, 10, 5], [10, 50, 5]]
         back = [[10, 10, -5], [50, 10, -5], [10, 50, -5]]

@@ -99,17 +99,23 @@ def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, heig
     return png(thumbnail_pixels(data, view, width, height))
 
 
-def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *, frame_bounds=None):
+def camera_axes(view):
+    yaw, pitch = VIEWS[view]
+    back = np.array([cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw)])
+    right = np.array([cos(yaw), 0, -sin(yaw)])
+    up = np.cross(back, right)
+    return np.stack([right, -up, back])
+
+
+def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *,
+                     frame_bounds=None, markers_scene=None):
     _, count, *bounds = HEADER.unpack_from(data)
     vertices = np.frombuffer(data, dtype=VERTEX, offset=HEADER.size, count=count)
     frame = bounds if frame_bounds is None else frame_bounds
     center = (np.array(frame[:3]) + frame[3:]) / 2
     # The default matches the interactive viewer; axis views use LDraw coordinates.
-    yaw, pitch = VIEWS[view]
-    back = np.array([cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw)])
-    right = np.array([cos(yaw), 0, -sin(yaw)])
-    up = np.cross(back, right)
-    camera = np.stack([right, -up, back])
+    camera = camera_axes(view)
+    back = camera[2]
     projected = ((vertices['position'] - center) @ camera.T).astype(np.float32)
     # Use the same projected world bounds for all alternatives, not each
     # alternative's own extent. Ordinary previews retain tight framing.
@@ -117,8 +123,9 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
         (np.array(list(product(*zip(frame[:3], frame[3:])))) - center) @ camera.T)[:, :2]
     extent = np.ptp(framing, axis=0)
     scale = min((width-24)/max(1, extent[0]), (height-24)/max(1, extent[1]))
-    projected[:, :2] = ((projected[:, :2] - (framing.max(axis=0)+framing.min(axis=0))/2)
-                         * scale + np.array([width/2, height/2]))
+    screen_center = (framing.max(axis=0)+framing.min(axis=0))/2
+    screen_offset = np.array([width/2, height/2])
+    projected[:, :2] = (projected[:, :2] - screen_center) * scale + screen_offset
     normals = vertices['normal'][::3].copy()
     normals[normals @ back < 0] *= -1
     light = np.array([.5, 1, .65]); light /= np.linalg.norm(light)
@@ -127,19 +134,34 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
     colors = np.clip(vertices['color'][::3, :3]*shade[:, None], 0, 255).astype(np.uint8)
     # Orthographic views may otherwise hide same-colour studs in a flat colour.
     edge_threshold = max(.65, 3/scale) if view not in ('isometric', 'opposite') else None
-    return rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold)
+    image = rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold)
+    if markers_scene is not None and len(markers_scene):
+        xy = (((np.asarray(markers_scene) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
+        # X-ray view of connector centres: intentionally not depth tested.
+        for x, y in np.rint(xy).astype(int):
+            x0, x1 = max(0, x-4), min(width, x+5)
+            y0, y1 = max(0, y-4), min(height, y+5)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            yy, xx = np.ogrid[y0:y1, x0:x1]
+            distance = (xx-x)**2 + (yy-y)**2
+            tile = image[y0:y1, x0:x1]
+            tile[distance <= 16] = (20, 45, 54)
+            tile[distance <= 7] = (20, 245, 230)
+    return image
 
 
 # Fixed comparison tile size: at most two 960x648 contact sheets per request.
 COMPARISON_WIDTH, COMPARISON_HEIGHT, LABEL_HEIGHT = 480, 300, 24
 HIGHLIGHT_RGB = (255, 80, 175)
 DIM_RGB = (173, 180, 185)
-DIGITS = ('010 110 010 010 111', '111 001 111 100 111',
+DIGITS = ('111 101 101 101 111', '010 110 010 010 111', '111 001 111 100 111',
           '111 001 111 001 111', '101 101 111 001 001')
 
 
-def comparison_sheet(tiles):
+def comparison_sheet(tiles, labels=None):
     """Number tiles in request order, left to right then top to bottom."""
+    labels = range(1, len(tiles)+1) if labels is None else labels
     cols = min(2, len(tiles))
     rows = (len(tiles) + cols - 1) // cols
     sheet = np.full((rows*(COMPARISON_HEIGHT+LABEL_HEIGHT), cols*COMPARISON_WIDTH, 3),
@@ -147,7 +169,7 @@ def comparison_sheet(tiles):
     for i, tile in enumerate(tiles):
         y, x = (i//cols)*(COMPARISON_HEIGHT+LABEL_HEIGHT), (i%cols)*COMPARISON_WIDTH
         sheet[y+LABEL_HEIGHT:y+LABEL_HEIGHT+COMPARISON_HEIGHT, x:x+COMPARISON_WIDTH] = tile
-        glyph = np.array([[c == '1' for c in row] for row in DIGITS[i].split()])
+        glyph = np.array([[c == '1' for c in row] for row in DIGITS[labels[i]].split()])
         glyph = np.repeat(np.repeat(glyph, 3, axis=0), 3, axis=1)
         sheet[y+4:y+19, x+12:x+21][glyph] = (28, 39, 49)
     return png(sheet)

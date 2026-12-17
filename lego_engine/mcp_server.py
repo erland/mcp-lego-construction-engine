@@ -24,6 +24,7 @@ from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
 from .thumbnail import PreviewView, ThumbnailCache
+from .part_preview import part_comparison
 
 
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
@@ -52,7 +53,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo, preview and export. '
-        'Use preview_placements to compare plausible candidates before mounting, then preview_model after meaningful construction steps to visually check the assembly. '
+        'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
@@ -253,6 +254,35 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                             'width': struct.unpack_from('>I', data, 16)[0],
                             'height': struct.unpack_from('>I', data, 20)[0]}
                            for i, (view, data) in enumerate(images.items())]}
+        return [TextContent(type='text', text=json.dumps(info)),
+                *[Image(data=data, format='png').to_image_content() for data in images.values()]]
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_part(part_id: str, color: int = 16,
+                     quarter_turns: Annotated[list[Annotated[int, Field(strict=True, ge=0, le=3)]],
+                                              Field(min_length=1, max_length=4)] | None = None,
+                     views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
+                     show_connectors: bool = False) -> list[TextContent | ImageContent]:
+        """Inspect one catalog part at its origin, without changing any model.
+
+        Compare up to four Y-axis rotations (default 0, 1, 2, 3), labelled by
+        actual quarter_turns used by find_placements. Each sheet shows one view
+        with shared scale, real LDraw colours and a rotated local +X/+Y/+Z triad
+        (red/green/blue). Optional cyan markers show known connector centres as
+        an x-ray overlay, not visible-only geometry. No model or inventory needed.
+        Missing connector metadata is reported, not inferred; this does not prove
+        physical fit. Use preview_placements to inspect a specific candidate.
+        """
+        owner()  # require MCP authentication; catalog geometry is not model-private
+        with thumbnails.lock:
+            info, images = part_comparison(engine, part_id, color,
+                                           quarter_turns or [0,1,2,3], views or ['isometric'],
+                                           show_connectors=show_connectors)
+        info['images'] = [{'view':view, 'image_number':i+1, 'width':struct.unpack_from('>I',data,16)[0],
+                           'height':struct.unpack_from('>I',data,20)[0]}
+                          for i,(view,data) in enumerate(images.items())]
         return [TextContent(type='text', text=json.dumps(info)),
                 *[Image(data=data, format='png').to_image_content() for data in images.values()]]
 

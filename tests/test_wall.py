@@ -45,6 +45,7 @@ class WallTest(unittest.TestCase):
 
         all_parts = (await call('create_model'))['model_id']
         self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
+        await self.exercise_part_preview(call, session, all_parts)
         await self.exercise_catalog(call, all_parts)
         await self.exercise_geometric_catalog(call)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
@@ -195,6 +196,50 @@ class WallTest(unittest.TestCase):
         await self.exercise_claw_clips(call)
         await self.exercise_doors_windows(call)
         await self.exercise_side_studs(call)
+
+    async def exercise_part_preview(self, call, session, model_id):
+        from lego_engine.mechanics import ROTATIONS
+        snapshot = await call('inspect_model', model_id=model_id)
+        for part, turns, count in [('3829c01', [0,2], 2), ('30413', [1,3], 4)]:
+            result = await session.call_tool('preview_part', {
+                'part_id':part, 'color':4, 'quarter_turns':turns,
+                'views':['isometric','top'], 'show_connectors':True})
+            self.assertFalse(result.isError, result.content)
+            meta = json.loads(result.content[0].text)
+            self.assertEqual(meta['ldraw_id'], part)
+            self.assertEqual(meta['connector_metadata'], 'identified')
+            self.assertEqual(meta['connector_count'], count)
+            self.assertEqual(meta['connector_markers_shown'], count)
+            self.assertEqual(len(meta['connectors_local_ldu']), count)
+            self.assertEqual([o['quarter_turns'] for o in meta['orientations']], turns)
+            self.assertEqual([o['rotation_ldraw'] for o in meta['orientations']],
+                             [list(ROTATIONS[t]) for t in turns])
+            self.assertEqual([o['column'] for o in meta['orientations']], [1,2])
+            self.assertEqual([i['view'] for i in meta['images']], ['isometric','top'])
+            for image in result.content[1:]:
+                self.assertEqual((image.type, image.mimeType), ('image','image/png'))
+                pixels = read_png(b64decode(image.data, validate=True))
+                self.assertEqual(pixels.shape, (324,960,3))
+                for x in (0,480):
+                    geometry = pixels[24:, x:x+360]
+                    self.assertTrue(np.any(np.all(geometry == (20,245,230), axis=2)))
+                    panel = pixels[24:, x+360:x+480]
+                    for rgb in [(185,42,48),(22,126,67),(36,82,190)]:
+                        self.assertTrue(np.any(np.all(panel == rgb, axis=2)))
+                self.assertFalse(np.array_equal(pixels[24:,:360], pixels[24:,480:840]))
+        printed = await session.call_tool('preview_part', {'part_id':'3010pb332', 'color':4})
+        self.assertFalse(printed.isError, printed.content)
+        meta = json.loads(printed.content[0].text)
+        self.assertEqual(meta['ldraw_id'], '3010p76')
+        self.assertEqual(meta['connector_markers_shown'], 0)
+        self.assertEqual([o['quarter_turns'] for o in meta['orientations']], [0,1,2,3])
+        self.assertEqual(read_png(b64decode(printed.content[1].data)).shape, (648,960,3))
+        await call('preview_part', expect_error='distinct quarter_turns', part_id='3829c01', quarter_turns=[0,0])
+        await call('preview_part', expect_error='validation error', part_id='3829c01', quarter_turns=[4])
+        await call('preview_part', expect_error='distinct views', part_id='3829c01', views=['top','top'])
+        await call('preview_part', expect_error='Unknown or unsupported catalog part', part_id='nonexistent')
+        await call('preview_part', expect_error='invalid LDraw part color', part_id='3829c01', color=24)
+        self.assertEqual(await call('inspect_model', model_id=model_id), snapshot)
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']
