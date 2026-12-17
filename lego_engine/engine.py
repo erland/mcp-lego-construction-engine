@@ -11,6 +11,7 @@ from app.connect import Pose, SpatialHash
 
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
+from .model_frame import ModelFrame
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
@@ -80,6 +81,7 @@ class Model:
     inventory: dict[str, int] | None = None
     revision: int = 0
     name: str | None = None
+    reference_frame: ModelFrame | None = None
     pieces: list[Piece] = field(default_factory=list)
     index: SpatialHash = field(default_factory=SpatialHash)
     candidates: dict[str, Piece] = field(default_factory=dict)
@@ -116,6 +118,7 @@ class Engine:
             'allowed': None if model.allowed is None else sorted(model.allowed),
             'inventory': model.inventory,
             'name': model.name,
+            'reference_frame': model.reference_frame.data() if model.reference_frame else None,
             'pieces': [
                 {'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
                  'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
@@ -126,7 +129,8 @@ class Engine:
     def _restore(self, owner, revision, snapshot):
         allowed = snapshot['allowed']
         model = Model(None if allowed is None else frozenset(allowed), owner=owner,
-                      inventory=snapshot['inventory'], revision=revision, name=snapshot.get('name'))
+                      inventory=snapshot['inventory'], revision=revision, name=snapshot.get('name'),
+                      reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None)
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -177,6 +181,14 @@ class Engine:
             model = self._model(model_id, expected_revision, owner=owner)
             model.name = self._name(name)
             return self._changed(model_id, model)
+
+    def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            if model.reference_frame == frame:
+                return {'revision': model.revision, 'reference_frame': frame.data()}
+            model.reference_frame = frame
+            return {**self._changed(model_id, model), 'reference_frame': frame.data()}
 
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -351,10 +363,12 @@ class Engine:
             return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
-                        side_studs_only=False, placement_filter=None, anchor_intent=None, owner=None):
+                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
+            if frame_filter is not None and model.reference_frame is None:
+                raise ValueError('Set the model reference frame before using frame filters')
             if not model.pieces:
                 raise ValueError('Seed the model before searching')
             if not 1 <= limit <= 64:
@@ -388,6 +402,11 @@ class Engine:
                 if placement_filter is not None and not placement_filter.matches(pose):
                     filtered_out += 1
                     continue
+                if frame_filter is not None:
+                    semantic = model.reference_frame.pose_data(pose)
+                    if not frame_filter.matches(semantic['position_frame_ldu'], semantic['quarter_turns_frame']):
+                        filtered_out += 1
+                        continue
                 relative = None
                 if anchor_intent is not None:
                     relative = anchor_intent.evaluate(pose, anchor_inverse, anchor.shape.bounds, moving.shape.bounds)
@@ -427,6 +446,8 @@ class Engine:
                 })
                 if relative is not None:
                     candidates[-1]['anchor_alignment'] = relative
+                if model.reference_frame is not None:
+                    candidates[-1].update(model.reference_frame.pose_data(pose))
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                 'filtered_out': filtered_out,
@@ -504,6 +525,7 @@ class Engine:
                 candidates.append({'pair_id': pair_id, 'placements': [
                     {'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
                      'quarter_turns': self._quarter_turns(p.pose),
+                     **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {}),
                      'checks': self._checks(p.connection_types)}
                     for p in seats
                 ]})
@@ -597,7 +619,8 @@ class Engine:
             def row(piece):
                 return {'part_id': piece.part_id, 'ldraw_id': self.mechanics.catalog_part(piece.part_id).ldraw_id,
                         'color': piece.color, 'position_ldu': piece.pose.translation,
-                        'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose)}
+                        'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose),
+                        **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
             alternatives = []
             for placement_id in placement_ids:
                 if placement_id in model.candidates:
@@ -608,7 +631,8 @@ class Engine:
                     raise ValueError('Unknown placement at this revision; search again')
                 alternatives.append({'placement_id': placement_id, 'kind': kind,
                                      'pieces': [row(piece) for piece in pieces]})
-            return {'revision': model.revision, 'pieces': [row(piece) for piece in model.pieces]}, alternatives
+            return {'revision': model.revision, 'pieces': [row(piece) for piece in model.pieces],
+                    'reference_frame': model.reference_frame.data() if model.reference_frame else None}, alternatives
 
     def inspect_model(self, model_id, *, include_geometry=False, owner=None):
         with self.lock:
@@ -618,9 +642,11 @@ class Engine:
                  'ldraw_id': self.mechanics.catalog_part(p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
-                 **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {})}
+                 **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
+                 **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}
                 for p in model.pieces
             ]}
+            result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
             if model.inventory is not None:
                 result['inventory'] = self._inventory(model)
             if model.name is not None:

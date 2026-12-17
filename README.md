@@ -95,6 +95,26 @@ för högst 128 markerade punkter; saknade uppgifter redovisas utan gissningar. 
 från LDraw behålls. Verktyget läser katalogen utan modell-ID eller inventory och ändrar inget.
 Detta visar delens geometri och identifierade gränssnitt, inte om en specifik montering är giltig.
 
+### Modellens referensram
+
+`set_model_frame(model_id, expected_revision, forward="-z", up="-y", right="+x", origin_ldu=[0,0,0])`
+definierar en uttrycklig, valfri referensram med ortogonala signerade LDraw-axlar
+(right × up = forward). Origo är en absolut LDraw-position. Koordinaterna i
+`position_frame_ldu` är **[höger, upp, framåt]** i LDU, och det längsgående
+symmetriplanet är höger=0. En stud är 20 LDU, en platta 8 och en kloss 24 LDU.
+Befintliga modeller saknar ram tills den sätts; den sparas i samma modell-snapshot
+och följer med vid duplicering. En ändrad ram ger ny revision och ogiltigförklarar
+kandidater men flyttar inga delar. Samma ram är en no-op.
+
+`find_placements` kan filtrera på `position_frame_ldu`,
+`bounds_frame_ldu` och `quarter_turns_frame` (0–3 relativt ramens LDraw-nollorientering,
+lokalt +X=höger, +Y=nedåt, +Z=bakåt). De kombineras med tidigare filter före
+kontrollbudgeten. `inspect_model` och kandidatresultat visar båda koordinatsystemen.
+`preview_model` och `preview_placements` visar R/U/F (röd/grön/blå)
+och accepterar dessutom front/back/right/left/above/below som kamerariktningar.
+Råa LDraw-vyer fungerar oförändrat; semantiska kameravyer byter riktning, inte
+automatisk kamerarullning. Ramen ändrar inte den mekaniska validatorn.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.

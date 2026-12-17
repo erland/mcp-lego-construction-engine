@@ -25,8 +25,11 @@ from .oauth_store import PostgresOAuthStore
 from .web import Portal
 from .thumbnail import PreviewView, ThumbnailCache
 from .part_preview import part_comparison
+from .model_frame import Axis, FrameFilter, ModelFrame
 
 
+ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
+                    'front','back','right','left','above','below']
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 
@@ -53,6 +56,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo, preview and export. '
+        'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
@@ -92,6 +96,19 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         Set name to identify the model in the web portal.
         """
         return engine.create_model(allowed_parts, inventory=inventory, name=name, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def set_model_frame(model_id: str, expected_revision: int, forward: Axis, up: Axis,
+                        right: Axis, origin_ldu: PositionLDU = (0,0,0)) -> dict[str, object]:
+        """Define forward/up/right as signed LDraw axes, with right cross up = forward.
+
+        Origin is an absolute LDraw position. The semantic coordinates are [right, up, forward]
+        in LDU; the longitudinal vertical symmetry plane is right=0.
+        Changing the frame never moves parts but increments revision and clears candidate IDs.
+        An identical frame is a no-op. No frame is assumed unless explicitly set.
+        """
+        return engine.set_model_frame(model_id, expected_revision, ModelFrame(forward, up, right, origin_ldu),
+                                      owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_models(limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
@@ -139,7 +156,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                         quarter_turns: list[int] | None = None,
                         rotation_ldraw: RotationLDraw | None = None,
                         anchor_top_region: TopRegion | None = None,
-                        anchor_quarter_turns: list[int] | None = None) -> dict[str, object]:
+                        anchor_quarter_turns: list[int] | None = None,
+                        position_frame_ldu: PositionLDU | None = None,
+                        bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                        quarter_turns_frame: list[int] | None = None) -> dict[str, object]:
         """Find checked placements in model coordinates.
 
         anchor_id requires contact with that existing instance. Filter the new
@@ -151,6 +171,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         center in the upright anchor's local X/Z frame. Edge results prefer
         centered alignment along the edge. anchor_quarter_turns limits the
         orientation relative to the anchor. inspect_model can show local bounds.
+        With set_model_frame, position_frame_ldu and bounds_frame_ldu constrain the
+        origin in [right, up, forward] LDU; quarter_turns_frame uses rotations
+        relative to the frame-aligned LDraw orientation. They combine with all other filters.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -160,9 +183,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         if anchor_top_region is not None or anchor_quarter_turns is not None:
             turns = tuple(anchor_quarter_turns) if anchor_quarter_turns is not None else None
             anchor_intent = AnchorIntent(anchor_top_region, turns)
+        frame_filter = None
+        if any(value is not None for value in (position_frame_ldu, bounds_frame_ldu, quarter_turns_frame)):
+            frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
-                                      anchor_intent=anchor_intent, owner=owner())
+                                      anchor_intent=anchor_intent, frame_filter=frame_filter, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,
@@ -201,24 +227,42 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         """Inspect the assembly and finite inventory. Optionally include local/model bounds and top studs."""
         return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner())
 
+    DIRECTION_LEGEND = {'R':'right (red)', 'U':'up (green)', 'F':'forward (blue)'}
+
+    def resolve_view(view, frame):
+        if view in ('front','back','left','right','above','below'):
+            if frame is None:
+                raise ValueError('Set the model reference frame before using semantic views')
+            return ModelFrame(**frame).view(view)
+        return view
+
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
     def preview_model(model_id: str, expected_revision: int,
-                      view: PreviewView = 'isometric') -> list[TextContent | ImageContent]:
+                      view: ModelView = 'isometric') -> list[TextContent | ImageContent]:
         """Return a real PNG image of the specified model revision for visual inspection.
 
         The image is a lightweight preview of actual LDraw geometry, not a physical
         validation or high-quality render. Choose isometric, opposite, top, bottom,
         or an axis view (positive_x, negative_x, positive_z, negative_z) according
-        to LDraw coordinates. The image is normally 640x400, or smaller for complex
+        to LDraw coordinates, or front/back/right/left/above/below with a reference
+        frame. A defined frame adds a projected R/U/F direction legend. The image is normally 640x400, or smaller for complex
         geometry. Hidden parts may require another view or inspect_model. Does not
         mutate the model or use a paid rendering service.
         """
-        data = thumbnails.get(engine, model_id, expected_revision, owner(), view, detailed=True)
+        subject = owner()
+        snapshot = engine.inspect_model(model_id, owner=subject)
+        if snapshot['revision'] != expected_revision:
+            raise ValueError(f'Stale revision: current revision is {snapshot["revision"]}')
+        frame_data = snapshot.get('reference_frame')
+        resolved = resolve_view(view, frame_data)
+        data = thumbnails.get(engine, model_id, expected_revision, subject, resolved, detailed=True, model_directions=True)
         width, height = struct.unpack_from('>2I', data, 16)
         info = {'model_id': model_id, 'revision': expected_revision, 'view': view,
-                'width': width, 'height': height, 'visual_preview_only': True}
+                'width': width, 'height': height, 'visual_preview_only': True,
+                'reference_frame':frame_data, 'ldraw_view':resolved,
+                **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
         return [TextContent(type='text', text=json.dumps(info)),
                 Image(data=data, format='png').to_image_content()]
 
@@ -227,7 +271,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                                              idempotentHint=True, openWorldHint=False))
     def preview_placements(model_id: str, expected_revision: int,
                            placement_ids: Annotated[list[str], Field(min_length=1, max_length=4)],
-                           views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
+                           views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
                            highlight_new_parts: bool = True,
                            dim_existing_parts: bool = True) -> list[TextContent | ImageContent]:
         """Compare up to four previously validated placement IDs or pair IDs before mounting.
@@ -241,16 +285,20 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         """
         base, alternatives = engine.placement_preview_snapshot(
             model_id, expected_revision, placement_ids, owner=owner())
-        images, frame = thumbnails.compare(engine, base, alternatives, views or ['isometric'],
+        requested = views or ['isometric']
+        frame_data = base.get('reference_frame')
+        resolved = [resolve_view(view, frame_data) for view in requested]
+        images, frame = thumbnails.compare(engine, base, alternatives, resolved,
                                            highlight_new_parts=highlight_new_parts,
                                            dim_existing_parts=dim_existing_parts)
         columns = min(2, len(alternatives))
         info = {'model_id': model_id, 'revision': expected_revision,
                 'highlight_new_parts': highlight_new_parts, 'dim_existing_parts': dim_existing_parts,
                 'visual_preview_only': True, 'shared_frame_scene_bounds': list(frame),
+                'reference_frame':frame_data, **({'direction_legend':DIRECTION_LEGEND} if frame_data else {}),
                 'candidates': [{'number': i+1, 'row': i//columns+1, 'column': i%columns+1,
                                 **candidate} for i, candidate in enumerate(alternatives)],
-                'images': [{'view': view, 'image_number': i+1,
+                'images': [{'view': requested[i], 'ldraw_view':view, 'image_number': i+1,
                             'width': struct.unpack_from('>I', data, 16)[0],
                             'height': struct.unpack_from('>I', data, 20)[0]}
                            for i, (view, data) in enumerate(images.items())]}

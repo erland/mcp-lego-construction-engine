@@ -306,3 +306,9 @@ steps:
       mcp_part_preview_ci: passed
       verified_commit: f2bc86d08f281250a0244d47df42dc1e386e5e63
       workflow_run: 50178930159
+
+  DEV-043:
+    title: Modellrelativ referensram och riktningar
+    status: in_progress
+    verification:
+      model_frame_ci: pending
