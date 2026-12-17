@@ -301,6 +301,8 @@ steps:
       workflow_run: 50124645457
   DEV-042:
     title: Visuell förhandsgranskning av delar och deras orienteringar
-    status: in_progress
+    status: completed
     verification:
-      mcp_part_preview_ci: pending
+      mcp_part_preview_ci: passed
+      verified_commit: f2bc86d08f281250a0244d47df42dc1e386e5e63
+      workflow_run: 50178930159
