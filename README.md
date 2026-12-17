@@ -116,11 +116,11 @@ Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints sa
 
 ## Privat webbportal
 
-Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Modellerna har ännu inga egna namn eller miniatyrbilder.
+Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer, dellista och inventory. Modellerna har ännu inga miniatyrbilder.
 
 Webbinloggningen har en separat, säker HttpOnly-cookie; den kan inte användas som MCP-bearer-token. Med PostgreSQL lagras webbsessionen som en hash, med högst sju dagars giltighet, och överlever omdeployment. Allowlistan kontrolleras även för befintliga webbsessioner. Utloggning återkallar webbsessionen men ändrar inte MCP-inloggningen. Pågående Google-inloggningar behöver startas om om processen avbryts. Utan PostgreSQL är webbsessioner tillfälliga.
 
-Namnbyte, borttagning, nedladdning och 3D-förhandsvisning ingår inte i denna första portalversion.
+På detaljsidan kan du spara namn, duplicera modellen, ladda ned aktuell MPD och radera modellen permanent efter en separat bekräftelse. Duplicering skapar nya modell- och instans-ID:n och en oberoende kopia av inventory och delplaceringar, med revision 0. Namnbyte skapar en ny revision och ogiltigförklarar äldre placeringsförslag. Ändringar använder aktuell revision och CSRF-skydd; radering och duplicering är ägarisolade och tillgängliga via webben, inte via nya MCP-verktyg. En tom modell saknar MPD tills den har en monterad del. 3D-förhandsvisning ingår ännu inte. Namn lagras i befintliga modellsnapshots utan ny databasmigration.
 
 ## Persistent lagring (PostgreSQL)
 

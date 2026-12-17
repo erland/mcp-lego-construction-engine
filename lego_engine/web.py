@@ -5,13 +5,13 @@ from hashlib import sha256
 from html import escape
 from secrets import compare_digest, token_urlsafe
 from time import time
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, quote, urlencode
 
 import httpx
 import jwt
 from anyio import to_thread
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from .auth import CALLBACK, GOOGLE_AUTHORIZE, LOGIN_SECONDS, NO_CACHE, SESSION_SECONDS
 from .oauth_store import token_hash
@@ -38,6 +38,13 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .login,.empty{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:28px;max-width:520px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
 .card{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;min-width:0}
+.card-link{display:block;color:inherit;text-decoration:none}.card-link:hover h2{text-decoration:underline}
+.panel{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;margin:16px 0}
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
+label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.94rem}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #e1e4e6;white-space:nowrap}th{background:#f4f3ef}
 .card h2{font-size:1.07rem;margin:0 0 8px}code{font-size:.77rem;overflow-wrap:anywhere;color:#546475}
 dl{margin:18px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 dt{font-size:.84rem;color:#546475}dd{margin:0;font-size:1.35rem;font-weight:700}
@@ -194,9 +201,10 @@ class Portal:
         cards = []
         for row in rows[:PAGE_SIZE]:
             model_id = escape(row['model_id'])
-            cards.append(f'<article class="card"><h2>Modell {model_id[:8]}</h2><code>{model_id}</code>'
+            name = escape(row.get("name") or f"Modell {model_id[:8]}")
+            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}"><h2>{name}</h2><code>{model_id}</code>'
                          f'<dl><div><dt>Delar</dt><dd>{row["piece_count"]}</dd></div>'
-                         f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></article>')
+                         f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
             '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
             else '<div class="empty">Du har inga modeller ännu. Skapa en modell via MCP så visas den här.</div>')
@@ -207,23 +215,158 @@ class Portal:
             links.append(f'<a href="/?page={number + 1}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
-        account = (f'<div class="account"><span>{escape(email)}</span><form method="post" action="/logout">'
-                   f'<input type="hidden" name="csrf" value="{self.csrf(request.cookies[SESSION_COOKIE])}">'
-                   '<button type="submit">Logga ut</button></form></div>')
-        return page('Mina modeller', content, account)
+        return page('Mina modeller', content, self.account(request, email))
 
-    async def logout(self, request: Request):
+    def account(self, request, email):
+        return (f'<div class="account"><span>{escape(email)}</span><form method="post" action="/logout">'
+                f'<input type="hidden" name="csrf" value="{self.csrf(request.cookies[SESSION_COOKIE])}">'
+                '<button type="submit">Logga ut</button></form></div>')
+
+    def fields(self, request, revision):
+        return (f'<input type="hidden" name="csrf" value="{self.csrf(request.cookies[SESSION_COOKIE])}">'
+                f'<input type="hidden" name="revision" value="{revision}">')
+
+    @staticmethod
+    def title(model):
+        return model['name'] or f'Modell {model["model_id"][:8]}'
+
+    @staticmethod
+    def model_error(error):
+        text = str(error)
+        if 'Unknown model' in text:
+            return page('Modellen finns inte', '<p><a href="/">Mina modeller</a></p>', status=404)
+        if 'Stale revision' in text:
+            return page('Modellen har ändrats', '<p>Ladda om modellen innan du försöker igen. <a href="/">Mina modeller</a></p>', status=409)
+        return page('Åtgärden kunde inte genomföras', f'<p>{escape(text)}</p><p><a href="/">Mina modeller</a></p>', status=400)
+
+    @staticmethod
+    def table(headers, rows, keys):
+        head = ''.join(f'<th scope="col">{escape(h)}</th>' for h in headers)
+        body = ''.join('<tr>' + ''.join(f'<td>{escape(str(row[key]))}</td>' for key in keys) + '</tr>' for row in rows)
+        return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+    async def detail(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        subject, email = identity
+        model_id = request.path_params['model_id']
+        try:
+            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=subject))
+        except ValueError as error:
+            return self.model_error(error)
+        base = '/models/' + escape(model_id)
+        fields = self.fields(request, model['revision'])
+        name = escape(model['name'] or '', quote=True)
+        actions = (f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
+                   f'<a class="danger-link" href="{base}/delete">Radera modell</a>')
+        if model['piece_count']:
+            actions = f'<a class="button" href="{base}/download?revision={model["revision"]}">Ladda ned MPD</a>' + actions
+        bom = (self.table(('Delnummer', 'LDraw-färgkod', 'Antal'), model['bom'],
+                          ('part_id', 'color', 'quantity')) if model['bom'] else '<p>Inga monterade delar.</p>')
+        stock = model['inventory']
+        inventory = ('<p>Obegränsat antal.</p>' if stock is None else
+                     self.table(('Delnummer', 'Totalt', 'Monterat', 'Återstår'), stock,
+                                ('part_id', 'total', 'used', 'remaining')) if stock else '<p>Tomt inventory.</p>')
+        allowed = model['allowed_parts']
+        if allowed is not None:
+            inventory += '<p>Tillåtna delar: ' + (', '.join(escape(part) for part in allowed) or 'inga') + '</p>'
+        content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>'
+                   f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
+                   f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
+                   f'<div class="actions">{actions}</div>'
+                   f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
+                   f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
+                   '<button type="submit">Spara namn</button></div></form></section>'
+                   f'<section class="panel"><h2>Dellista</h2>{bom}</section>'
+                   f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
+        return page(self.title(model), content, self.account(request, email))
+
+    @staticmethod
+    def revision(value):
+        if not value.isascii() or not value.isdecimal() or len(value) > 18:
+            raise ValueError('Invalid revision')
+        return int(value)
+
+    async def download(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
+            value = request.query_params.get('revision')
+            revision = self.revision(value) if value is not None else model['revision']
+            result = await to_thread.run_sync(lambda: self.engine.export_model(model_id, revision, owner=identity[0]))
+        except ValueError as error:
+            return self.model_error(error)
+        filename = self.title(model).replace('/', '_').replace(chr(92), '_') + '.mpd'
+        disposition = f"attachment; filename=\"{model_id}.mpd\"; filename*=UTF-8''{quote(filename, safe='')}"
+        return Response(result['mpd'], media_type='application/octet-stream',
+                        headers={**HEADERS, 'Content-Disposition': disposition})
+
+    async def confirm_delete(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
+        except ValueError as error:
+            return self.model_error(error)
+        content = (f'<section class="panel"><p>Radera <strong>{escape(self.title(model))}</strong> '
+                   'permanent? Det går inte att ångra.</p>'
+                   f'<form class="actions" method="post" action="/models/{escape(model_id)}/delete">'
+                   f'{self.fields(request, model["revision"])}'
+                   f'<button type="submit" class="danger">Radera permanent</button>'
+                   f'<a href="/models/{escape(model_id)}">Avbryt</a></form></section>')
+        return page('Radera modell', content, self.account(request, identity[1]))
+
+    async def read_form(self, request):
         token = request.cookies.get(SESSION_COOKIE)
         data = bytearray()
         async for chunk in request.stream():
+            if len(data) + len(chunk) > 4096:
+                return None
             data.extend(chunk)
-            if len(data) > 4096:
-                return PlainTextResponse('Invalid request', 413, headers=HEADERS)
         try:
-            csrf = parse_qs(data.decode('utf-8')).get('csrf', [])
+            form = parse_qs(data.decode('utf-8'), keep_blank_values=True)
         except ValueError:
-            csrf = []
-        if not token or csrf != [self.csrf(token)] or request.headers.get('origin') not in (None, self.config.origin):
+            return None
+        csrf = form.get('csrf', [])
+        if (not token or len(csrf) != 1 or not compare_digest(csrf[0].encode(), self.csrf(token).encode())
+                or request.headers.get('origin') not in (None, self.config.origin)):
+            return None
+        return form
+
+    async def change_model(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', 401, headers=HEADERS)
+        form = await self.read_form(request)
+        if form is None:
+            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+        model_id, action = request.path_params['model_id'], request.path_params['action']
+        try:
+            revision = self.revision(form.get('revision', [''])[0])
+            if action == 'rename':
+                await to_thread.run_sync(lambda: self.engine.rename_model(model_id, revision,
+                                                                           form.get('name', [''])[0], owner=identity[0]))
+            elif action == 'duplicate':
+                result = await to_thread.run_sync(lambda: self.engine.duplicate_model(model_id, revision, owner=identity[0]))
+                model_id = result['model_id']
+            elif action == 'delete':
+                await to_thread.run_sync(lambda: self.engine.delete_model(model_id, revision, owner=identity[0]))
+                return RedirectResponse('/', status_code=303, headers=HEADERS)
+            else:
+                return PlainTextResponse('Not found', 404, headers=HEADERS)
+        except ValueError as error:
+            return self.model_error(error)
+        return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
+
+    async def logout(self, request: Request):
+        token = request.cookies.get(SESSION_COOKIE)
+        if await self.read_form(request) is None:
             return PlainTextResponse('Invalid request', 403, headers=HEADERS)
         await to_thread.run_sync(self.sessions.delete, token_hash(token))
         response = RedirectResponse('/', status_code=303, headers=HEADERS)

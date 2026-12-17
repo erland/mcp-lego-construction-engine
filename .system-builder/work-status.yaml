@@ -264,3 +264,8 @@ steps:
       web_portal_auth_and_models_ci: passed
       verified_commit: c695aaf8f3546cef6cf4068bdd93739b7d79a583
       workflow_run: 50044066606
+  DEV-037:
+    title: Modellhantering med namn, kopiering, radering, MPD och dellista
+    status: in_progress
+    verification:
+      web_model_management_ci: pending

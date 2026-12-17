@@ -79,6 +79,7 @@ class Model:
     owner: str | None = None
     inventory: dict[str, int] | None = None
     revision: int = 0
+    name: str | None = None
     pieces: list[Piece] = field(default_factory=list)
     index: SpatialHash = field(default_factory=SpatialHash)
     candidates: dict[str, Piece] = field(default_factory=dict)
@@ -92,7 +93,7 @@ class Engine:
         self.models: dict[str, Model] = {}
         self.lock = RLock()
 
-    def create_model(self, allowed_parts=None, *, inventory=None, owner=None):
+    def create_model(self, allowed_parts=None, *, inventory=None, name=None, owner=None):
         with self.lock:
             parts = None if allowed_parts is None else frozenset(allowed_parts)
             stock = None if inventory is None else dict(inventory)
@@ -103,7 +104,7 @@ class Engine:
             if unsupported:
                 raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
             model_id = uuid4().hex
-            model = Model(parts, owner=owner, inventory=stock)
+            model = Model(parts, owner=owner, inventory=stock, name=self._name(name))
             if self.storage is not None:
                 self.storage.create(model_id, owner, self._snapshot(model))
             self.models[model_id] = model
@@ -114,6 +115,7 @@ class Engine:
         return {
             'allowed': None if model.allowed is None else sorted(model.allowed),
             'inventory': model.inventory,
+            'name': model.name,
             'pieces': [
                 {'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
                  'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
@@ -124,7 +126,7 @@ class Engine:
     def _restore(self, owner, revision, snapshot):
         allowed = snapshot['allowed']
         model = Model(None if allowed is None else frozenset(allowed), owner=owner,
-                      inventory=snapshot['inventory'], revision=revision)
+                      inventory=snapshot['inventory'], revision=revision, name=snapshot.get('name'))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -156,9 +158,72 @@ class Engine:
             if self.storage is not None:
                 return self.storage.list_models(owner, limit, offset)
             return list(islice(
-                ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces)}
+                ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces),
+                  **({'name': model.name} if model.name is not None else {})}
                  for key, model in reversed(self.models.items()) if model.owner == owner),
                 offset, offset + limit))
+
+    @staticmethod
+    def _name(name):
+        if name is None:
+            return None
+        name = name.strip()
+        if len(name) > 100 or any(ord(char) < 32 or ord(char) == 127 for char in name):
+            raise ValueError('Model name must contain at most 100 printable characters')
+        return name or None
+
+    def rename_model(self, model_id, expected_revision, name, *, owner=None):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            model.name = self._name(name)
+            return self._changed(model_id, model)
+
+    def duplicate_model(self, model_id, expected_revision, *, owner=None):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            snapshot = self._snapshot(model)
+            snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
+            snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
+            ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
+            for row in snapshot['pieces']:
+                row['id'] = ids[row['id']]
+                row['contacts'] = [ids[contact] for contact in row['contacts']]
+            new_id = uuid4().hex
+            copy = self._restore(owner, 0, snapshot)
+            if self.storage is not None:
+                self.storage.create(new_id, owner, snapshot)
+            self.models[new_id] = copy
+            return {'model_id': new_id, 'revision': 0}
+
+    def delete_model(self, model_id, expected_revision, *, owner=None):
+        with self.lock:
+            self._model(model_id, expected_revision, owner=owner)
+            if self.storage is not None:
+                self.storage.delete(model_id, owner, expected_revision)
+            del self.models[model_id]
+
+    def _bom(self, model):
+        totals = Counter((self.mechanics.catalog_part(piece.part_id).ldraw_id, piece.color)
+                         for piece in model.pieces)
+        return [{'part_id': part, 'color': color, 'quantity': count}
+                for (part, color), count in sorted(totals.items())]
+
+    @staticmethod
+    def _inventory(model):
+        if model.inventory is None:
+            return None
+        used = Counter(piece.part_id for piece in model.pieces)
+        return [{'part_id': part_id, 'total': count, 'used': used[part_id],
+                 'remaining': count - used[part_id]}
+                for part_id, count in sorted(model.inventory.items())]
+
+    def model_details(self, model_id, *, owner=None):
+        with self.lock:
+            model = self._model(model_id, owner=owner)
+            return {'model_id': model_id, 'name': model.name, 'revision': model.revision,
+                    'piece_count': len(model.pieces), 'bom': self._bom(model),
+                    'inventory': self._inventory(model),
+                    'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
 
     def _part(self, model, part_id, color):
         if model.allowed is not None and part_id not in model.allowed:
@@ -535,12 +600,9 @@ class Engine:
                 for p in model.pieces
             ]}
             if model.inventory is not None:
-                used = Counter(piece.part_id for piece in model.pieces)
-                result['inventory'] = [
-                    {'part_id': part_id, 'total': count, 'used': used[part_id],
-                     'remaining': count - used[part_id]}
-                    for part_id, count in sorted(model.inventory.items())
-                ]
+                result['inventory'] = self._inventory(model)
+            if model.name is not None:
+                result['name'] = model.name
             return result
 
     def export_model(self, model_id, expected_revision, *, owner=None):
@@ -557,12 +619,9 @@ class Engine:
                 lines.append(f'1 {piece.color} {transform} {ldraw_id}.dat')
             lines.append('0 NOFILE')
             mpd = '\n'.join(lines) + '\n'
-            totals = Counter((self.mechanics.catalog_part(piece.part_id).ldraw_id, piece.color)
-                             for piece in model.pieces)
             return {
                 'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
                 'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
-                'bom': [{'part_id': part, 'color': color, 'quantity': count}
-                        for (part, color), count in sorted(totals.items())],
+                'bom': self._bom(model),
                 'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
             }
