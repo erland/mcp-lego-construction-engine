@@ -287,6 +287,8 @@ steps:
       workflow_run: 50081130445
   DEV-040:
     title: Bildbaserad modellinspektion över MCP
-    status: in_progress
+    status: completed
     verification:
-      mcp_image_preview_ci: pending
+      mcp_image_preview_ci: passed
+      verified_commit: dac5a747d7fd3b6fd1589e3e8629d4ebe3d9377d
+      workflow_run: 50111185564
