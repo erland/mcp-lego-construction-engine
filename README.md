@@ -83,6 +83,18 @@ Välj sedan en kandidat med `add_part` eller `add_placement_pair`. Verktyget än
 inventory eller kandidater. Okända, inaktuella eller duplicerade ID:n avvisas. Vid alltför komplex
 geometri rapporteras ett fel; en förhandsvisning är inte en fysisk byggbarhetskontroll.
 
+### Inspektera en del och dess orienteringar
+
+`preview_part(part_id, color=16, quarter_turns=[0,1,2,3], views=["isometric"], show_connectors=false)`
+visar en katalogdels verkliga LDraw-geometri i upp till fyra Y-rotationer och två kameravyer.
+Rutorna märks med **quarter_turns 0–3**, samma värden som i `find_placements`, och använder gemensam
+skala. Varje ruta har en lokal axeltriad (+X röd, +Y grön, +Z blå) som roterar med delen.
+Med `show_connectors=true` markeras identifierade kopplingscentrum med cyan x-ray-punkter,
+även om geometrin döljer dem. Metadata innehåller kopplingstyp, lokal position/axel och längd
+för högst 128 markerade punkter; saknade uppgifter redovisas utan gissningar. Färg och tryck
+från LDraw behålls. Verktyget läser katalogen utan modell-ID eller inventory och ändrar inget.
+Detta visar delens geometri och identifierade gränssnitt, inte om en specifik montering är giltig.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.

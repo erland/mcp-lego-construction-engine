@@ -504,6 +504,20 @@ class HttpAuthTest(unittest.TestCase):
         self.assertEqual(preview_tool['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
         self.assertEqual(mcp('tools/call', {'name': 'preview_model', 'arguments': {
             'model_id': 'unknown', 'expected_revision': 0}}).status_code, 401)
+        part_tool = next(t for t in available if t['name'] == 'preview_part')
+        self.assertTrue(part_tool['annotations']['readOnlyHint'])
+        self.assertEqual(part_tool['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+        args = {'part_id':'3829c01', 'quarter_turns':[0], 'views':['top'], 'show_connectors':True}
+        self.assertEqual(mcp('tools/call', {'name':'preview_part', 'arguments':args}).status_code, 401)
+        catalog_preview = tool(alice_access, 'preview_part', **args)
+        self.assertFalse(catalog_preview.get('isError', False))
+        meta, image = catalog_preview['content']
+        self.assertEqual(json.loads(meta['text'])['connector_count'], 2)
+        self.assertEqual(image['mimeType'], 'image/png')
+        self.assertEqual(read_png(b64decode(image['data'])).shape, (324,480,3))
+        self.assertEqual(tool(bob_access, 'preview_part', **args)['content'], catalog_preview['content'])
+        for access in (alice_access, bob_access):
+            self.assertEqual(tool(access, 'list_models')['structuredContent']['result'], [])
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
         alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
         self.assertFalse(alice_model.get('isError', False))

@@ -299,3 +299,8 @@ steps:
       mcp_placement_preview_ci: passed
       verified_commit: 2d4607cc70b2cb15421c864bd8e0f1e017ca3ac0
       workflow_run: 50124645457
+  DEV-042:
+    title: Visuell förhandsgranskning av delar och deras orienteringar
+    status: in_progress
+    verification:
+      mcp_part_preview_ci: pending
