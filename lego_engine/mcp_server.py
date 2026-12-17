@@ -52,7 +52,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo, preview and export. '
-        'Use preview_model after meaningful construction steps to visually check the assembly; choose a different view if parts are hidden. '
+        'Use preview_placements to compare plausible candidates before mounting, then preview_model after meaningful construction steps to visually check the assembly. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
@@ -220,6 +220,41 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                 'width': width, 'height': height, 'visual_preview_only': True}
         return [TextContent(type='text', text=json.dumps(info)),
                 Image(data=data, format='png').to_image_content()]
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_placements(model_id: str, expected_revision: int,
+                           placement_ids: Annotated[list[str], Field(min_length=1, max_length=4)],
+                           views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
+                           highlight_new_parts: bool = True,
+                           dim_existing_parts: bool = True) -> list[TextContent | ImageContent]:
+        """Compare up to four previously validated placement IDs or pair IDs before mounting.
+
+        Each ID is a separate alternative applied to the same current model revision.
+        Return one numbered PNG contact sheet per requested view (default isometric,
+        at most two). Tiles share camera, scale and crop; their numbers match metadata.
+        New geometry is highlighted pink and existing geometry muted gray by default;
+        disable either option to see original colours. Use add_part or add_placement_pair
+        with the selected ID after inspection. No model or revision is changed.
+        """
+        base, alternatives = engine.placement_preview_snapshot(
+            model_id, expected_revision, placement_ids, owner=owner())
+        images, frame = thumbnails.compare(engine, base, alternatives, views or ['isometric'],
+                                           highlight_new_parts=highlight_new_parts,
+                                           dim_existing_parts=dim_existing_parts)
+        columns = min(2, len(alternatives))
+        info = {'model_id': model_id, 'revision': expected_revision,
+                'highlight_new_parts': highlight_new_parts, 'dim_existing_parts': dim_existing_parts,
+                'visual_preview_only': True, 'shared_frame_scene_bounds': list(frame),
+                'candidates': [{'number': i+1, 'row': i//columns+1, 'column': i%columns+1,
+                                **candidate} for i, candidate in enumerate(alternatives)],
+                'images': [{'view': view, 'image_number': i+1,
+                            'width': struct.unpack_from('>I', data, 16)[0],
+                            'height': struct.unpack_from('>I', data, 20)[0]}
+                           for i, (view, data) in enumerate(images.items())]}
+        return [TextContent(type='text', text=json.dumps(info)),
+                *[Image(data=data, format='png').to_image_content() for data in images.values()]]
 
     @server.tool(structured_output=True, meta=tool_meta)
     def export_model(model_id: str, expected_revision: int) -> dict[str, object]:

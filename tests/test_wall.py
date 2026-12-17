@@ -65,7 +65,42 @@ class WallTest(unittest.TestCase):
         aligned = [c for c in before['candidates'] if c['quarter_turns'] == 0]
         left = min((c for c in aligned if c['position_ldu'][0] < 0),
                    key=lambda c: (abs(c['position_ldu'][0]), abs(c['position_ldu'][2]), c['position_ldu'][2]))
+        # Compare actual alternatives through MCP without changing revision or inventory.
+        other = next(c for c in aligned if c['position_ldu'][0] > 0)
+        ids = [left['placement_id'], other['placement_id']]
+        snapshot_before = await call('inspect_model', **ref)
+        args = {**ref, 'expected_revision': 1, 'placement_ids': ids}
+        compare = await session.call_tool('preview_placements', {**args, 'views': ['isometric', 'top']})
+        self.assertFalse(compare.isError, compare.content)
+        meta = json.loads(compare.content[0].text)
+        self.assertEqual([x['placement_id'] for x in meta['candidates']], ids)
+        self.assertEqual([x['number'] for x in meta['candidates']], [1, 2])
+        self.assertEqual([x['column'] for x in meta['candidates']], [1, 2])
+        self.assertEqual([x['view'] for x in meta['images']], ['isometric', 'top'])
+        for image in compare.content[1:]:
+            self.assertEqual((image.type, image.mimeType), ('image', 'image/png'))
+            pixels = read_png(b64decode(image.data, validate=True))
+            self.assertEqual(pixels.shape, (324, 960, 3))
+            for x in (0, 480):
+                tile = pixels[24:, x:x+480]
+                self.assertGreater(np.count_nonzero((tile[:,:,0] > tile[:,:,1]*1.8) &
+                                                     (tile[:,:,2] > tile[:,:,1]*1.4)), 100)
+                self.assertTrue(np.any(pixels[:24, x:x+480] < 100))  # visible number
+            self.assertFalse(np.array_equal(pixels[:, :480], pixels[:, 480:]))
+        self.assertEqual(await call('inspect_model', **ref), snapshot_before)
+        await call('preview_placements', expect_error='Unknown placement', **{**args, 'placement_ids':['unknown']})
+        await call('preview_placements', expect_error='distinct placement', **{**args, 'placement_ids':[ids[0]]*2})
+        await call('preview_placements', expect_error='distinct views', **args, views=['top', 'top'])
+        await call('preview_placements', expect_error='validation error', **{**args, 'placement_ids':ids*3})
+        await call('preview_placements', expect_error='Stale revision', **{**args, 'expected_revision':0})
+        actual = await session.call_tool('preview_placements', {**args, 'highlight_new_parts':False,
+                                                               'dim_existing_parts':False})
+        self.assertFalse(actual.isError)
+        self.assertNotEqual(actual.content[1].data, compare.content[1].data)
+
         first = await call('add_part', expected_revision=1, placement_id=left['placement_id'], **ref)
+        await call('preview_placements', expect_error='Unknown placement', **{**args, 'expected_revision':2})
+
         await call('add_part', expect_error='Stale revision', expected_revision=1, placement_id=left['placement_id'], **ref)
         await call('add_part', expect_error='Unknown placement', expected_revision=2, placement_id=left['placement_id'], **ref)
         self.assertEqual(len((await call('inspect_model', **ref))['pieces']), 2)
@@ -139,10 +174,10 @@ class WallTest(unittest.TestCase):
         await self.exercise_clips(call)
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
-        await self.exercise_targeted_60312(call)
+        await self.exercise_targeted_60312(call, session)
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
-        await self.exercise_symmetric_clearance(call)
+        await self.exercise_symmetric_clearance(call, session)
         await self.exercise_inventory_counts(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
@@ -379,7 +414,7 @@ class WallTest(unittest.TestCase):
         self.assertTrue({90.0, 135.0, 180.0} <= angle_set)
         self.assertNotIn(157.5, angle_set)
 
-    async def exercise_targeted_60312(self, call):
+    async def exercise_targeted_60312(self, call, session):
         # 60312, steps 2 and 4–8. The middle of 65202 is the origin.
         parts = ['65202', '3710', '3020', '3004', '3002', '22889',
                  '30413', '3010pb332', '3666', '72454']
@@ -450,6 +485,22 @@ class WallTest(unittest.TestCase):
             anchor = rows[sign * 50]
             side = await mount('22889', anchor, [sign * 40, -16, 0], 0, 1)
             sides.append(side)
+            if sign == -1:
+                # The asymmetric 60312 panel has two valid rotations, but
+                # only one matches the intended bodywork. Compare before mounting.
+                panels = await call('find_placements', expected_revision=revision, part_id='30413',
+                                    color=15, anchor_id=side, position_ldu=[-30,-24,0],
+                                    quarter_turns=[1,3], limit=4, **ref)
+                self.assertEqual({p['quarter_turns'] for p in panels['candidates']}, {1,3})
+                ids = [p['placement_id'] for p in panels['candidates']]
+                comparison = await session.call_tool('preview_placements', {**ref,
+                    'expected_revision':revision, 'placement_ids':ids, 'views':['isometric','top']})
+                self.assertFalse(comparison.isError, comparison.content)
+                info = json.loads(comparison.content[0].text)
+                self.assertEqual([x['placement_id'] for x in info['candidates']], ids)
+                pixels = read_png(b64decode(comparison.content[1].data))
+                self.assertFalse(np.array_equal(pixels[24:, :480], pixels[24:, 480:]))
+                self.assertEqual((await call('inspect_model', **ref))['revision'], revision)
             await mount('30413', side, [sign * 30, -24, 0], turn, 15)
             await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
         for z in (-50, 50):
@@ -708,7 +759,7 @@ class WallTest(unittest.TestCase):
                    expect_error='Insufficient inventory', **alias)
         await call('seed_part', expected_revision=0, part_id='3023', **alias)
 
-    async def exercise_symmetric_clearance(self, call):
+    async def exercise_symmetric_clearance(self, call, session):
         # Two individually valid 2x3 bricks can intersect across the mirror
         # plane. The result must exclude this pair without changing the model.
         ref = {'model_id': (await call('create_model', allowed_parts=['3020', '3002']))['model_id']}
@@ -723,6 +774,14 @@ class WallTest(unittest.TestCase):
         self.assertGreater(pairs['rejected'].get('collision', 0), 0)
         self.assertTrue(pairs['candidates'])
         self.assertTrue(all(pair['placements'][0]['position_ldu'][0] <= -30 for pair in pairs['candidates']))
+        pair_id = pairs['candidates'][0]['pair_id']
+        result = await session.call_tool('preview_placements', {**ref, 'expected_revision':1, 'placement_ids':[pair_id]})
+        self.assertFalse(result.isError, result.content)
+        data = json.loads(result.content[0].text)['candidates'][0]
+        self.assertEqual(data['kind'], 'pair')
+        self.assertEqual(len(data['pieces']), 2)
+        self.assertEqual(result.content[1].type, 'image')
+
         self.assertEqual(await call('inspect_model', **ref), before)
 
     async def exercise_rim_hubs(self, call):

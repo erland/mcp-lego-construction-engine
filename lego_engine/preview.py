@@ -22,7 +22,7 @@ def preview(engine, model_id, revision, owner):
     return preview_snapshot(engine, model)
 
 
-def preview_snapshot(engine, model):
+def preview_snapshot(engine, model, *, solid_rgb=None):
     if not model['pieces']:
         raise PreviewUnavailable('Modellen har inga delar ännu.')
 
@@ -60,8 +60,11 @@ def preview_snapshot(engine, model):
         target = vertices[offset:offset + n]
         target['position'] = mesh.positions @ transform[:3, :3].T + transform[:3, 3]
         target['normal'] = mesh.normals @ transform[:3, :3].T
-        for code in np.unique(mesh.colours):
-            target['color'][np.repeat(mesh.colours == code, 3)] = rgba(int(code), piece['color'])
+        if solid_rgb is not None:
+            target['color'] = (*solid_rgb, 255)
+        else:
+            for code in np.unique(mesh.colours):
+                target['color'][np.repeat(mesh.colours == code, 3)] = rgba(int(code), piece['color'])
         offset += n
 
     positions = vertices['position']
@@ -69,3 +72,14 @@ def preview_snapshot(engine, model):
         raise PreviewUnavailable('Modellen innehåller ogiltig visningsgeometri.')
     lower, upper = positions.min(axis=0), positions.max(axis=0)
     return HEADER.pack(b'LEGO', len(vertices), *lower, *upper) + vertices.tobytes()
+
+def mesh_bounds(meshes):
+    bounds = np.array([HEADER.unpack_from(mesh)[2:] for mesh in meshes])
+    return (*bounds[:, :3].min(axis=0), *bounds[:, 3:].max(axis=0))
+
+
+def combine_meshes(base, addition):
+    count = HEADER.unpack_from(base)[1] + HEADER.unpack_from(addition)[1]
+    if count > MAX_TRIANGLES * 3:
+        raise PreviewUnavailable('Modellen är för stor för 3D-förhandsvisningen.')
+    return HEADER.pack(b'LEGO', count, *mesh_bounds([base, addition])) + base[HEADER.size:] + addition[HEADER.size:]

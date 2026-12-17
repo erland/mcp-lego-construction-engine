@@ -1,5 +1,6 @@
 """Small, bounded, opaque PNG previews from the same mesh as the WebGL viewer."""
 from collections import OrderedDict
+from itertools import product
 from threading import Lock
 from math import sin, cos, pi
 from typing import Literal
@@ -8,7 +9,7 @@ import zlib
 
 import numpy as np
 
-from .preview import HEADER, VERTEX, PreviewUnavailable, preview_snapshot
+from .preview import (HEADER, VERTEX, PreviewUnavailable, preview_snapshot, mesh_bounds, combine_meshes)
 
 WIDTH, HEIGHT = 320, 200
 DETAIL_WIDTH, DETAIL_HEIGHT = 640, 400
@@ -95,18 +96,28 @@ def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_thres
 
 
 def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT):
+    return png(thumbnail_pixels(data, view, width, height))
+
+
+def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *, frame_bounds=None):
     _, count, *bounds = HEADER.unpack_from(data)
     vertices = np.frombuffer(data, dtype=VERTEX, offset=HEADER.size, count=count)
-    center = (np.array(bounds[:3]) + bounds[3:]) / 2
+    frame = bounds if frame_bounds is None else frame_bounds
+    center = (np.array(frame[:3]) + frame[3:]) / 2
     # The default matches the interactive viewer; axis views use LDraw coordinates.
     yaw, pitch = VIEWS[view]
     back = np.array([cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw)])
     right = np.array([cos(yaw), 0, -sin(yaw)])
     up = np.cross(back, right)
-    projected = ((vertices['position'] - center) @ np.stack([right, -up, back]).T).astype(np.float32)
-    extent = np.ptp(projected[:, :2], axis=0)
+    camera = np.stack([right, -up, back])
+    projected = ((vertices['position'] - center) @ camera.T).astype(np.float32)
+    # Use the same projected world bounds for all alternatives, not each
+    # alternative's own extent. Ordinary previews retain tight framing.
+    framing = projected[:, :2] if frame_bounds is None else (
+        (np.array(list(product(*zip(frame[:3], frame[3:])))) - center) @ camera.T)[:, :2]
+    extent = np.ptp(framing, axis=0)
     scale = min((width-24)/max(1, extent[0]), (height-24)/max(1, extent[1]))
-    projected[:, :2] = ((projected[:, :2] - (projected[:, :2].max(axis=0)+projected[:, :2].min(axis=0))/2)
+    projected[:, :2] = ((projected[:, :2] - (framing.max(axis=0)+framing.min(axis=0))/2)
                          * scale + np.array([width/2, height/2]))
     normals = vertices['normal'][::3].copy()
     normals[normals @ back < 0] *= -1
@@ -116,8 +127,47 @@ def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, heig
     colors = np.clip(vertices['color'][::3, :3]*shade[:, None], 0, 255).astype(np.uint8)
     # Orthographic views may otherwise hide same-colour studs in a flat colour.
     edge_threshold = max(.65, 3/scale) if view not in ('isometric', 'opposite') else None
-    return png(rasterize(projected.reshape(-1, 3, 3), colors, width, height,
-                         depth_edge_threshold=edge_threshold))
+    return rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold)
+
+
+# Fixed comparison tile size: at most two 960x648 contact sheets per request.
+COMPARISON_WIDTH, COMPARISON_HEIGHT, LABEL_HEIGHT = 480, 300, 24
+HIGHLIGHT_RGB = (255, 80, 175)
+DIM_RGB = (173, 180, 185)
+DIGITS = ('010 110 010 010 111', '111 001 111 100 111',
+          '111 001 111 001 111', '101 101 111 001 001')
+
+
+def comparison_sheet(tiles):
+    """Number tiles in request order, left to right then top to bottom."""
+    cols = min(2, len(tiles))
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = np.full((rows*(COMPARISON_HEIGHT+LABEL_HEIGHT), cols*COMPARISON_WIDTH, 3),
+                    248, dtype=np.uint8)
+    for i, tile in enumerate(tiles):
+        y, x = (i//cols)*(COMPARISON_HEIGHT+LABEL_HEIGHT), (i%cols)*COMPARISON_WIDTH
+        sheet[y+LABEL_HEIGHT:y+LABEL_HEIGHT+COMPARISON_HEIGHT, x:x+COMPARISON_WIDTH] = tile
+        glyph = np.array([[c == '1' for c in row] for row in DIGITS[i].split()])
+        glyph = np.repeat(np.repeat(glyph, 3, axis=0), 3, axis=1)
+        sheet[y+4:y+19, x+12:x+21][glyph] = (28, 39, 49)
+    return png(sheet)
+
+
+def placement_comparison(engine, base, alternatives, views, *, highlight_new_parts=True, dim_existing_parts=True):
+    """Render each alternative with identical framing per view, independently of other candidates."""
+    if not 1 <= len(views) <= 2 or len(set(views)) != len(views):
+        raise ValueError('Provide one or two distinct views')
+    base_mesh = preview_snapshot(engine, base, solid_rgb=DIM_RGB if dim_existing_parts else None)
+    additions = [preview_snapshot(engine, alt, solid_rgb=HIGHLIGHT_RGB if highlight_new_parts else None)
+                 for alt in alternatives]
+    frame = mesh_bounds([base_mesh, *additions])
+    tiles = {view: [] for view in views}
+    for addition in additions:
+        mesh = combine_meshes(base_mesh, addition)
+        for view in views:
+            tiles[view].append(thumbnail_pixels(mesh, view, COMPARISON_WIDTH, COMPARISON_HEIGHT,
+                                                frame_bounds=frame))
+    return {view: comparison_sheet(tiles[view]) for view in views}, frame
 
 
 class ThumbnailCache:
@@ -148,3 +198,11 @@ class ThumbnailCache:
                     self.items.popitem(last=False)
             self.items.move_to_end(key)
             return self.items[key]
+
+    def compare(self, engine, base, alternatives, views, *, highlight_new_parts=True, dim_existing_parts=True):
+        # Candidate images are intentionally not cached: candidates are transient
+        # and a frame depends on the entire requested comparison set.
+        with self.lock:
+            return placement_comparison(engine, base, alternatives, views,
+                                        highlight_new_parts=highlight_new_parts,
+                                        dim_existing_parts=dim_existing_parts)
