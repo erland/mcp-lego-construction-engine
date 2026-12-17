@@ -41,6 +41,7 @@ class WallTest(unittest.TestCase):
         all_parts = (await call('create_model'))['model_id']
         self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
         await self.exercise_catalog(call, all_parts)
+        await self.exercise_geometric_catalog(call)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
         self.assertEqual((await call('list_parts', model_id=empty))['result'], [])
         model = await call('create_model', allowed_parts=['3034', '3004', '3023'])
@@ -1459,6 +1460,51 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 5)
         if out := os.environ.get('SIDE_STUDS_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_geometric_catalog(self, call):
+        # A finite collection contains a 1x2 plate, small plate, brick,
+        # side-stud brick, tile and wheel. No knowledge of IDs is required
+        # when searching. The bounds are measured, not inferred from names.
+        ref = {'model_id': (await call('create_model', inventory={
+            '3023': 2, '3024': 1, '3020': 3, '3004': 4,
+            '30414': 2, '3070b': 2, '11208': 2,
+        }))['model_id']}
+
+        async def search(**kwargs):
+            return (await call('list_parts', **ref, **kwargs))['result']
+
+        args = {'category': 'Plate', 'min_size_ldu': [20, 12, 20],
+                'max_size_ldu': [20, 12, 40],
+                'required_connections': ['top_stud', 'underside_stud_socket']}
+        rows = await search(**args)
+        self.assertEqual([r['part_id'] for r in rows], ['3023', '3024'])
+        self.assertEqual(rows[0]['size_ldu'], [40, 12, 20])
+        self.assertEqual(await search(**args, limit=1, offset=1), rows[1:])
+        self.assertEqual(await search(**args, allow_horizontal_rotation=False), rows[1:])
+        self.assertEqual(await search(**args, minimum_quantity=2), rows[:1])
+        self.assertEqual([r['part_id'] for r in await search(required_connections=['side_stud'])], ['30414'])
+        self.assertEqual([r['part_id'] for r in await search(required_connections=['wheel_pin_bore'])], ['11208'])
+        self.assertEqual(await search(required_connections=['side_stud', 'wheel_pin_bore']), [])
+        self.assertEqual([r['part_id'] for r in await search(category='Tile', max_size_ldu=[20, 8, 20])], ['3070b'])
+        state = await call('inspect_model', **ref)
+        self.assertEqual(state['revision'], 0)
+        seed = await call('seed_part', expected_revision=0, part_id=rows[0]['part_id'], **ref)
+        self.assertEqual(await search(**args, minimum_quantity=2), [])
+        await call('undo', expected_revision=seed['revision'], **ref)
+        self.assertEqual(await search(**args, minimum_quantity=2), rows[:1])
+
+        # An unlimited model still supports geometry and quantity filtering
+        # without requiring a finite stock declaration or an exact part ID.
+        unlimited = (await call('create_model'))['model_id']
+        result = (await call('list_parts', model_id=unlimited, category='Plate',
+                             query='1 x 2', min_size_ldu=[40, 12, 20], max_size_ldu=[40, 12, 20],
+                             required_connections=['top_stud'], minimum_quantity=100, limit=1))['result']
+        self.assertEqual(len(result), 1)
+        self.assertNotIn('quantity_remaining', result[0])
+        await call('list_parts', min_size_ldu=[-1, 0, 0], expect_error='Size must', **ref)
+        await call('list_parts', min_size_ldu=[40, 12, 20], max_size_ldu=[20, 12, 20],
+                   expect_error='Minimum size', **ref)
+        await call('list_parts', minimum_quantity=0, expect_error='minimum_quantity', **ref)
 
     async def exercise_catalog(self, call, model_id):
         # These choices were absent from the eight-part pilot.

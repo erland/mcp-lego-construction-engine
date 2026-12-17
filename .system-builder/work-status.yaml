@@ -229,3 +229,8 @@ steps:
       inventory_and_60312_ci: passed
       verified_commit: d57aa085bb25c14573a9c6f2a2bb540d37ca6166
       workflow_run: 49975233628
+  DEV-032:
+    title: Katalogsökning med dimensioner, kopplingsgränssnitt och lagerantal
+    status: in_progress
+    verification:
+      catalog_search_ci: pending

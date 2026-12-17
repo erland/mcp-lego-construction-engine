@@ -71,9 +71,29 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_parts(model_id: str, query: str = '', category: str | None = None,
-                   limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
-        """Search supported parts by ID, description or LDraw category. Exact BrickLink/Rebrickable metadata IDs resolve only when unique; ldraw_id is the export reference. Page with limit and offset. A finite inventory adds quantity_remaining."""
-        return engine.list_parts(model_id, query, category, limit, offset, owner=owner())
+                   limit: int = 32, offset: int = 0,
+                   required_connections: list[str] | None = None,
+                   min_size_ldu: PositionLDU | None = None, max_size_ldu: PositionLDU | None = None,
+                   allow_horizontal_rotation: bool = True,
+                   minimum_quantity: Annotated[int, Field(strict=True, ge=1)] | None = None) -> list[dict[str, object]]:
+        """Search supported parts by ID, description, LDraw category and physical size.
+
+        All filters combine before pagination. required_connections requires all
+        named capabilities (e.g. top_stud, underside_stud_socket, side_stud or
+        wheel_pin_bore). min/max_size_ldu constrain the full geometry extents
+        [X, Y, Z], including studs (20 LDU per stud pitch); X/Z may swap unless
+        allow_horizontal_rotation is false. Returned size_ldu is always local
+        LDraw orientation. minimum_quantity excludes insufficient remaining
+        inventory (omitted means include exhausted parts; unlimited stock passes).
+        Use category/query to narrow broad geometry searches. Results are not
+        validated placements; use find_placements for that. Exact BrickLink/
+        Rebrickable IDs resolve only when unique; ldraw_id is the export reference.
+        """
+        return engine.list_parts(model_id, query, category, limit, offset,
+                                 required_connections=required_connections,
+                                 min_size_ldu=min_size_ldu, max_size_ldu=max_size_ldu,
+                                 allow_horizontal_rotation=allow_horizontal_rotation,
+                                 minimum_quantity=minimum_quantity, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16) -> dict[str, object]:
