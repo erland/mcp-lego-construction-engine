@@ -110,6 +110,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
         await self.exercise_symmetric_clearance(call)
+        await self.exercise_inventory_counts(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
         await self.exercise_heavy_wheels(call)
@@ -502,7 +503,9 @@ class WallTest(unittest.TestCase):
 
     async def exercise_city_wheels(self, call):
         parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020', '98835']
-        ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
+        inventory = {part: 1 for part in parts}
+        inventory.update({'11208': 4, '11209': 4, '50745': 4})
+        ref = {'model_id': (await call('create_model', allowed_parts=parts, inventory=inventory))['model_id']}
         for number, category, connection in (
             ('65202', 'Car', 'wheel_pin'),
             ('4600', 'Plate', 'wheel_pin'),
@@ -596,6 +599,13 @@ class WallTest(unittest.TestCase):
             self.assertEqual(len(after['pieces']), len(before['pieces']) + 2)
             await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'],
                        expect_error='Unknown placement pair', **ref)
+        exhausted = await call('find_symmetric_placements', expected_revision=revision, part_id='50745',
+                               anchor_id=chassis, **ref)
+        self.assertEqual(exhausted['diagnostic'], 'insufficient_inventory')
+        self.assertEqual(exhausted['inventory'], {'part_id': '50745', 'required': 2, 'remaining': 0})
+        inventory_rows = (await call('inspect_model', **ref))['inventory']
+        self.assertEqual(next(row for row in inventory_rows if row['part_id'] == '50745'),
+                         {'part_id': '50745', 'total': 4, 'used': 4, 'remaining': 0})
         assembled = await call('export_model', expected_revision=revision, **ref)
         self.assertEqual({r['part_id']: r['quantity'] for r in assembled['bom']},
                          {'11208': 4, '11209': 4, '50745': 4, '65202': 1})
@@ -617,6 +627,53 @@ class WallTest(unittest.TestCase):
         revision = plate['revision']
         low_arch = await options('28326', plate['instance_id'], 1)
         await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
+
+    async def exercise_inventory_counts(self, call):
+        for invalid in (-1, 1.5, True, '2'):
+            await call('create_model', inventory={'3004': invalid}, expect_error='inventory')
+        await call('create_model', inventory={'nonexistent': 1}, expect_error='Unsupported parts')
+        empty = {'model_id': (await call('create_model', inventory={}))['model_id']}
+        self.assertEqual((await call('list_parts', **empty))['result'], [])
+        await call('seed_part', expected_revision=0, part_id='3020',
+                   expect_error='Insufficient inventory', **empty)
+
+        ref = {'model_id': (await call('create_model', allowed_parts=['3020', '3004'],
+                                       inventory={'3020': 1, '3004': 1, '3024': 2}))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        anchor = seed['instance_id']
+        listed = (await call('list_parts', **ref))['result']
+        self.assertEqual({row['part_id']: row['quantity_remaining'] for row in listed}, {'3004': 1, '3020': 0})
+        before = await call('inspect_model', **ref)
+        pair = await call('find_symmetric_placements', expected_revision=1, part_id='3004',
+                          anchor_id=anchor, **ref)
+        self.assertEqual(pair['candidates'], [])
+        self.assertTrue(pair['complete'])
+        self.assertEqual(pair['diagnostic'], 'insufficient_inventory')
+        self.assertEqual(pair['inventory'], {'part_id': '3004', 'required': 2, 'remaining': 1})
+        await call('find_placements', expected_revision=1, part_id='3024', anchor_id=anchor,
+                   expect_error='not allowed', **ref)
+
+        args = {'part_id': '3004', 'anchor_id': anchor, **ref}
+        single = await call('find_placements', expected_revision=1, color=4, **args)
+        self.assertTrue(single['candidates'])
+        self.assertEqual(await call('inspect_model', **ref), before)
+        placed = await call('add_part', expected_revision=1,
+                            placement_id=single['candidates'][0]['placement_id'], **ref)
+        sold_out = await call('find_placements', expected_revision=placed['revision'], color=1, **args)
+        self.assertEqual(sold_out['diagnostic'], 'insufficient_inventory')
+        self.assertEqual(sold_out['inventory']['remaining'], 0)
+        undo = await call('undo', expected_revision=placed['revision'], **ref)
+        self.assertTrue((await call('find_placements', expected_revision=undo['revision'],
+                                    color=1, **args))['candidates'])
+        row = next(row for row in (await call('inspect_model', **ref))['inventory'] if row['part_id'] == '3004')
+        self.assertEqual(row, {'part_id': '3004', 'total': 1, 'used': 0, 'remaining': 1})
+
+        alias = {'model_id': (await call('create_model', inventory={'3023': 1, '3024': 0}))['model_id']}
+        await call('seed_part', expected_revision=0, part_id='3023b',
+                   expect_error='Insufficient inventory', **alias)
+        await call('seed_part', expected_revision=0, part_id='3024',
+                   expect_error='Insufficient inventory', **alias)
+        await call('seed_part', expected_revision=0, part_id='3023', **alias)
 
     async def exercise_symmetric_clearance(self, call):
         # Two individually valid 2x3 bricks can intersect across the mirror

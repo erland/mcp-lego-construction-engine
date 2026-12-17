@@ -2,12 +2,13 @@
 import argparse
 from os import environ
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolicy
@@ -15,6 +16,9 @@ from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
 from .ldraw_install import install
 from .mechanics import Mechanics
 from .placement_intent import AnchorIntent, TopRegion
+
+
+InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 
 def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
@@ -55,14 +59,20 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return token.subject
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def create_model(allowed_parts: list[str] | None = None) -> dict[str, object]:
-        """Create a model. Omit the list to use every supported part. IDs may be LDraw or explicit bricklink:ID / rebrickable:ID."""
-        return engine.create_model(allowed_parts, owner=owner())
+    def create_model(allowed_parts: list[str] | None = None,
+                     inventory: dict[str, InventoryQuantity] | None = None) -> dict[str, object]:
+        """Create a model with an optional allowlist and finite inventory.
+
+        inventory maps exact supported part IDs to available quantities across
+        all colors. When supplied, absent IDs have zero stock. allowed_parts
+        can further restrict these IDs. Omit inventory for unlimited counts.
+        """
+        return engine.create_model(allowed_parts, inventory=inventory, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_parts(model_id: str, query: str = '', category: str | None = None,
                    limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
-        """Search supported parts by ID, description or LDraw category. Exact BrickLink/Rebrickable metadata IDs resolve only when unique; ldraw_id is the export reference. Page with limit and offset."""
+        """Search supported parts by ID, description or LDraw category. Exact BrickLink/Rebrickable metadata IDs resolve only when unique; ldraw_id is the export reference. Page with limit and offset. A finite inventory adds quantity_remaining."""
         return engine.list_parts(model_id, query, category, limit, offset, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
@@ -139,7 +149,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def inspect_model(model_id: str, include_geometry: bool = False) -> dict[str, object]:
-        """Inspect the assembly and optionally each part's local and model bounds and local top studs."""
+        """Inspect the assembly and finite inventory. Optionally include local/model bounds and top studs."""
         return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)

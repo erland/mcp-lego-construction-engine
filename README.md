@@ -32,6 +32,12 @@ En frivillig inventeringskontroll för sex referensset (60312, 60383, 60453, 602
 
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
 
+### Begränsa antal delar
+
+`create_model(inventory={"3020": 1, "3004": 2})` anger ett ändligt inventory med antal per exakt, stött del-ID. Antalen är icke-negativa heltal och delas mellan alla färger för samma ID. Del-ID:n som saknas har noll i lagret. En samtidig `allowed_parts` begränsar ytterligare vilka lagerförda delar som får användas. Om `inventory` utelämnas gäller tidigare beteende med obegränsat antal inom delurvalet.
+
+`list_parts` visar `quantity_remaining` för varje lagerfört del-ID inom urvalet. `inspect_model` visar totalt, monterat och återstående antal per lagerpost. Sökning förbrukar inget. Enskild montering kräver ett exemplar och symmetrisk parmontering kräver två. Om antalet inte räcker returnerar sökningen `diagnostic: "insufficient_inventory"` med efterfrågat och återstående antal före geometrisk sökning. Monteringen kontrollerar lagret vid aktuell modellrevision. `undo` frigör den del som tas bort.
+
 ### Placera relativt en befintlig del
 
 `inspect_model(include_geometry=true)` visar varje dels lokala och globala LDraw-gränser samt positionerna för identifierade toppstuds i delens lokala koordinater. Fältet `anchor_top_regions_available` visar om instansen kan användas som referens för en toppregion.
