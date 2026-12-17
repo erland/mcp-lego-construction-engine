@@ -77,6 +77,7 @@ class Piece:
 class Model:
     allowed: frozenset[str] | None
     owner: str | None = None
+    inventory: dict[str, int] | None = None
     revision: int = 0
     pieces: list[Piece] = field(default_factory=list)
     index: SpatialHash = field(default_factory=SpatialHash)
@@ -90,15 +91,18 @@ class Engine:
         self.models: dict[str, Model] = {}
         self.lock = RLock()
 
-    def create_model(self, allowed_parts=None, *, owner=None):
+    def create_model(self, allowed_parts=None, *, inventory=None, owner=None):
         with self.lock:
             parts = None if allowed_parts is None else frozenset(allowed_parts)
-            if parts is not None:
-                unsupported = sorted(part for part in parts if not self.mechanics.capabilities(part))
-                if unsupported:
-                    raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
+            stock = None if inventory is None else dict(inventory)
+            if stock is not None and any(type(count) is not int or count < 0 for count in stock.values()):
+                raise ValueError('Inventory quantities must be non-negative integers')
+            declared = set(parts or ()) | set(stock or ())
+            unsupported = sorted(part for part in declared if not self.mechanics.capabilities(part))
+            if unsupported:
+                raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
             model_id = uuid4().hex
-            self.models[model_id] = Model(parts, owner)
+            self.models[model_id] = Model(parts, owner=owner, inventory=stock)
             return {'model_id': model_id, 'revision': 0}
 
     def _model(self, model_id, expected_revision=None, *, owner=None):
@@ -117,6 +121,32 @@ class Engine:
         if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
             raise ValueError('Unknown or invalid LDraw part color')
 
+    @staticmethod
+    def _inventory_shortage(model, part_id, required):
+        if model.inventory is None:
+            return None
+        used = sum(piece.part_id == part_id for piece in model.pieces)
+        remaining = model.inventory.get(part_id, 0) - used
+        if remaining < required:
+            return {'part_id': part_id, 'required': required, 'remaining': remaining}
+        return None
+
+    @classmethod
+    def _require_inventory(cls, model, part_id, required):
+        shortage = cls._inventory_shortage(model, part_id, required)
+        if shortage is not None:
+            raise ValueError(f'Insufficient inventory for {part_id}: '
+                             f'requires {required}, {shortage["remaining"]} remaining')
+
+    @classmethod
+    def _inventory_search_result(cls, model, part_id, required):
+        shortage = cls._inventory_shortage(model, part_id, required)
+        if shortage is None:
+            return None
+        return {'revision': model.revision, 'candidates': [], 'rejected': {}, 'filtered_out': 0,
+                'complete': True, 'truncated_by': None,
+                'diagnostic': 'insufficient_inventory', 'inventory': shortage}
+
     def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
@@ -124,7 +154,13 @@ class Engine:
                 raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
             query = ' '.join(query.casefold().split())
             category = category.strip().casefold() if category else None
-            if model.allowed is not None:
+            used = Counter(piece.part_id for piece in model.pieces) if model.inventory is not None else None
+            if model.inventory is not None:
+                ids = model.inventory.keys()
+                if model.allowed is not None:
+                    ids = ids & model.allowed
+                catalog = (self.mechanics.catalog_part(part) for part in sorted(ids))
+            elif model.allowed is not None:
                 catalog = (self.mechanics.catalog_part(part) for part in sorted(model.allowed))
             elif query and (match := self.mechanics.catalog_part(query)) is not None:
                 catalog = (match,)
@@ -132,7 +168,9 @@ class Engine:
                 catalog = self.mechanics.catalog
             matching = (
                 {'part_id': part.part_id, 'description': part.description, 'category': part.category,
-                 'ldraw_id': part.ldraw_id, 'connections': connections}
+                 'ldraw_id': part.ldraw_id, 'connections': connections,
+                 **({'quantity_remaining': model.inventory[part.part_id] - used[part.part_id]}
+                    if used is not None else {})}
                 for part in catalog
                 if part is not None
                 and (category is None or part.category.casefold() == category)
@@ -160,6 +198,7 @@ class Engine:
             self._part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
+            self._require_inventory(model, part_id, 1)
             return self._append(model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
@@ -189,6 +228,8 @@ class Engine:
                 anchor_inverse = anchor.pose.inverse()
                 if anchor_intent.top_region is not None:
                     top_anchor = anchor_id
+            if (shortage := self._inventory_search_result(model, part_id, 1)) is not None:
+                return shortage
             found = []
             rejected = Counter()
             budget_reached = False
@@ -261,6 +302,8 @@ class Engine:
             anchor = model.index.get(anchor_id)
             if anchor is None:
                 raise ValueError('Unknown anchor')
+            if (shortage := self._inventory_search_result(model, part_id, 2)) is not None:
+                return shortage
             part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(part_id).name)
             if not part_axes:
                 return {'revision': model.revision, 'candidates': [], 'rejected': {},
@@ -345,6 +388,7 @@ class Engine:
             seats = model.pair_candidates.get(pair_id)
             if seats is None:
                 raise ValueError('Unknown placement pair at this revision')
+            self._require_inventory(model, seats[0].part_id, len(seats))
             placed = [self.mechanics.placed(p.id, len(model.pieces) + i, p.part_id, p.pose)
                       for i, p in enumerate(seats)]
             try:
@@ -380,6 +424,7 @@ class Engine:
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
             self._part(model, candidate.part_id, candidate.color)
+            self._require_inventory(model, candidate.part_id, 1)
             contacts, collision, connection_types, hinge_angles = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
@@ -397,7 +442,7 @@ class Engine:
     def inspect_model(self, model_id, *, include_geometry=False, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
-            return {'revision': model.revision, 'pieces': [
+            result = {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self.mechanics.catalog_part(p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
@@ -405,6 +450,14 @@ class Engine:
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {})}
                 for p in model.pieces
             ]}
+            if model.inventory is not None:
+                used = Counter(piece.part_id for piece in model.pieces)
+                result['inventory'] = [
+                    {'part_id': part_id, 'total': count, 'used': used[part_id],
+                     'remaining': count - used[part_id]}
+                    for part_id, count in sorted(model.inventory.items())
+                ]
+            return result
 
     def export_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:

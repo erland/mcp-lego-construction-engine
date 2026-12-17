@@ -222,3 +222,8 @@ steps:
       symmetric_pairs_and_60312_ci: passed
       verified_commit: d38580a6963053ed2e790f98facf5a19e6bc4f7d
       workflow_run: 49890481418
+  DEV-031:
+    title: Kvantitativt inventory för enskilda delar och monteringspar
+    status: in_progress
+    verification:
+      inventory_and_60312_ci: pending
