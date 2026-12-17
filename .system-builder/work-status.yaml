@@ -250,3 +250,10 @@ steps:
       postgres_oauth_restart_ci: passed
       verified_commit: 1032b85c8f38f9ce77aec944a2e8cd890b58ff9f
       workflow_run: 49985263298
+  DEV-035:
+    title: Coolify med extern PostgreSQL och migrationsgrind
+    status: completed
+    verification:
+      compose_migration_and_redeploy_ci: passed
+      verified_commit: 1a5df63bc2f99639d7a7f765e35ffd5d953b9374
+      workflow_run: 49986642951

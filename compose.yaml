@@ -1,13 +1,33 @@
+# Coolify: PostgreSQL is an existing external service, not a Compose container.
+x-db-env: &db-env
+  PGHOST: ${PGHOST:?Set the external PostgreSQL host}
+  PGPORT: ${PGPORT:-5432}
+  PGUSER: ${PGUSER:?Set the dedicated PostgreSQL role}
+  PGPASSWORD: ${PGPASSWORD:?Set the PostgreSQL password as a Coolify secret}
+  PGDATABASE: ${PGDATABASE:?Set the dedicated PostgreSQL database}
+  PGSSLMODE: ${PGSSLMODE:-prefer}
+
 services:
+  migrate:
+    image: ${ENGINE_IMAGE:?Set the versioned GHCR image}
+    restart: "no"
+    command: ["python", "-m", "lego_engine.migrate"]
+    environment:
+      <<: *db-env
+
   engine:
     image: ${ENGINE_IMAGE:?Set the versioned GHCR image}
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     command:
       - python
       - -m
       - lego_engine.mcp_server
       - --transport
       - http
+      - --require-postgres
       - --host
       - 0.0.0.0
       - --port
@@ -18,18 +38,12 @@ services:
       - --cache
       - /data
     environment:
+      <<: *db-env
       MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:?Set the public HTTPS origin}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set the Google client ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set the Google client secret}
       GOOGLE_ALLOWED_EMAILS: ${GOOGLE_ALLOWED_EMAILS:?Set the Google allowlist}
       MCP_OAUTH_REDIRECT_URIS: ${MCP_OAUTH_REDIRECT_URIS:?Set the MCP client callback URLs}
-      # Optional during the model persistence rollout; no database container.
-      PGHOST: ${PGHOST:-}
-      PGPORT: ${PGPORT:-}
-      PGUSER: ${PGUSER:-}
-      PGPASSWORD: ${PGPASSWORD:-}
-      PGDATABASE: ${PGDATABASE:-}
-      PGSSLMODE: ${PGSSLMODE:-}
       LEGO_LDRAW_ARCHIVE: ${LEGO_LDRAW_ARCHIVE:-}
     expose:
       - '8000'

@@ -1,5 +1,7 @@
 """Integration with an actual isolated PostgreSQL database (CI service)."""
 import os
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +17,16 @@ class ConfigurationTest(unittest.TestCase):
         self.assertIsNone(PostgresModels.from_env({}))
         with self.assertRaisesRegex(ValueError, 'Missing PostgreSQL settings'):
             PostgresModels.from_env({'PGHOST': 'host'})
+
+    def test_production_commands_require_database(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('PG')}
+        for args in (['-m', 'lego_engine.migrate'],
+                     ['-m', 'lego_engine.mcp_server', '--ldraw', 'unused', '--require-postgres']):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, *args], env=env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('PostgreSQL configuration is required', result.stderr)
+
 
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
