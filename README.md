@@ -64,6 +64,12 @@ Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel
 
 Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och LDraw-primitivernas explicita klicktänder. Motorn föreslår och kontrollerar stödda vinkellägen var för sig. `hinge_angles_deg` redovisar öppningsvinkeln mellan halvorna, där 180° betyder att de ligger platt åt varsitt håll. För varianter där tänderna bara finns som inlinad geometri kan motorn sakna verifierade klicklägen. Fysisk passform och rörelsen mellan lägena är oprövade.
 
+### Visuell modellinspektion via MCP
+
+`preview_model(model_id, expected_revision, view="isometric")` returnerar ett riktigt MCP-bildblock (`image/png`) och ett textblock med modell-ID, revision, kameravinkel och bildstorlek. Använd verktyget efter betydelsefulla byggsteg för att kontrollera modellen visuellt, utan LEGO Renderer eller Modal. Bilden är normalt 640 × 400 pixlar; vid beräkningsgränsen provas 320 × 200. Om även det överskrider gränsen rapporteras ett fel.
+
+Välj `isometric`, `opposite`, `top`, `bottom`, `positive_x`, `negative_x`, `positive_z` eller `negative_z`. Axelvyerna betraktas från respektive LDraw-axel; `top` betraktas från negativ Y. Verktyget är läsande, ägarisolerat och revisionsbundet och återanvänder webbportalens begränsade cache med separata nycklar för vy och upplösning. Raka vyer markerar djupskillnader så att exempelvis studsarna kan urskiljas. Visningen är opak, enkel och kan dölja delar bakom andra; den är inte bevis på fysisk byggbarhet. Använd även `inspect_model` vid behov. MCP-klienten behöver stödja bildblock för att LLM ska kunna analysera bilden.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.

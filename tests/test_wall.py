@@ -1,5 +1,10 @@
 """Build and export a low wall using the actual local MCP transport."""
 import asyncio
+from base64 import b64decode
+import json
+
+import numpy as np
+from test_thumbnail import read_png
 import hashlib
 import math
 import os
@@ -44,6 +49,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_geometric_catalog(call)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
         self.assertEqual((await call('list_parts', model_id=empty))['result'], [])
+        await call('preview_model', expect_error='Modellen har inga delar', model_id=empty, expected_revision=0)
         model = await call('create_model', allowed_parts=['3034', '3004', '3023'])
         ref = {'model_id': model['model_id']}
         self.assertEqual([p['part_id'] for p in (await call('list_parts', query='brick', **ref))['result']], ['3004'])
@@ -83,6 +89,32 @@ class WallTest(unittest.TestCase):
         self.assertEqual(len((await call('inspect_model', **ref))['pieces']), 3)
         cap = await cap_options(5)
         await call('add_part', expected_revision=5, placement_id=cap['placement_id'], **ref)
+
+        # Actual image content over stdio MCP, not base64 text or a URL.
+        images = {}
+        for view in ('isometric', 'opposite', 'top', 'bottom', 'positive_x', 'negative_x', 'positive_z', 'negative_z'):
+            result = await session.call_tool('preview_model', {**ref, 'expected_revision': 6, 'view': view})
+            self.assertFalse(result.isError, result.content)
+            info, block = result.content
+            metadata = json.loads(info.text)
+            self.assertEqual(metadata['view'], view)
+            self.assertEqual(metadata['revision'], 6)
+            self.assertTrue(metadata['visual_preview_only'])
+            self.assertEqual(block.type, 'image')
+            self.assertEqual(block.mimeType, 'image/png')
+            data = b64decode(block.data, validate=True)
+            pixels = read_png(data)
+            self.assertEqual(pixels.shape, (metadata['height'], metadata['width'], 3))
+            self.assertGreater(len(np.unique(pixels.reshape(-1, 3), axis=0)), 1)
+            self.assertGreater(np.count_nonzero(np.any(pixels != pixels[0, 0], axis=2)), 100)
+            images[view] = data
+        self.assertNotEqual(images['top'], images['bottom'])
+        self.assertNotEqual(images['isometric'], images['positive_x'])
+        self.assertEqual((await session.call_tool('preview_model', {**ref, 'expected_revision': 6})).content[1].data,
+                         (await session.call_tool('preview_model', {**ref, 'expected_revision': 6, 'view': 'isometric'})).content[1].data)
+        await call('preview_model', expect_error='Stale revision', expected_revision=5, **ref)
+        await call('preview_model', expect_error='validation error', expected_revision=6, view='arbitrary', **ref)
+        self.assertEqual((await call('inspect_model', **ref))['revision'], 6)
 
         export = await call('export_model', expected_revision=6, **ref)
         self.assertEqual(export['physical_build'], 'not_tested')
