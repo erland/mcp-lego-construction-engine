@@ -18,6 +18,7 @@ from .mechanics import Mechanics
 from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
+from .web import Portal
 
 
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
@@ -50,7 +51,11 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
-        server.custom_route(CALLBACK, methods=['GET'])(oauth.callback)
+        portal = Portal(engine, oauth)
+        server.custom_route(CALLBACK, methods=['GET'])(portal.callback)
+        server.custom_route('/', methods=['GET'])(portal.home)
+        server.custom_route('/login', methods=['GET'])(portal.login)
+        server.custom_route('/logout', methods=['POST'])(portal.logout)
 
     def owner():
         if oauth is None:

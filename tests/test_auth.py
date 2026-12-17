@@ -8,6 +8,8 @@ from time import time
 from types import SimpleNamespace
 import unittest
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+from re import search
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 import jwt
@@ -19,6 +21,7 @@ from lego_engine.mcp_server import http_app
 from lego_engine.mechanics import Mechanics
 from lego_engine.postgres import PostgresModels
 from lego_engine.oauth_store import PostgresOAuthStore, token_hash
+from lego_engine.web import SESSION_COOKIE
 
 ORIGIN = 'https://lego.example.org'
 REDIRECT = 'https://chatgpt.com/connector/oauth/test'
@@ -154,6 +157,110 @@ class HttpAuthTest(unittest.TestCase):
             with running as http:
                 self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 401)
                 self.assertEqual(renew(http, fresh['refresh_token']).json()['error'], 'invalid_grant')
+
+    def test_web_portal(self):
+        self.exercise_portal(False)
+
+    @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
+    def test_web_portal_postgres_restart(self):
+        self.exercise_portal(True)
+
+    def exercise_portal(self, persistent):
+        alice = f'portal-{uuid4().hex}@example.org'
+        bob = f'portal-{uuid4().hex}@example.org'
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({alice, bob}),
+                        frozenset({'https://chatgpt.com/'}))
+        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as new_cache:
+            ldraw = Path(os.environ['LDRAW_ROOT']).resolve()
+            def start(path, cfg=config):
+                db = PostgresModels.from_env() if persistent else None
+                oauth = GoogleOAuth(cfg, Path(path) / 'oauth', SignedIdentity(cfg),
+                                    postgres=PostgresOAuthStore(db) if db else None)
+                engine = Engine(Mechanics(ldraw, Path(path)), storage=db)
+                http = TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False)
+                return db, engine, http
+
+            db, engine, running = start(cache)
+            # Same owner identifier as MCP OAuth uses, same model repository.
+            other = engine.create_model(owner='subject-' + bob)['model_id']
+            mine = engine.create_model(inventory={'3023': 1}, owner='subject-' + alice)['model_id']
+            engine.seed_part(mine, 0, '3023', owner='subject-' + alice)
+            with running as http:
+                anonymous = http.get('/')
+                self.assertIn('Logga in med Google', anonymous.text)
+                self.assertNotIn(mine, anonymous.text)
+                self.assertIn('no-store', anonymous.headers['cache-control'])
+                self.assertIn("frame-ancestors 'none'", anonymous.headers['content-security-policy'])
+
+                def begin_login():
+                    response = http.get('/login')
+                    args = query(response)
+                    self.assertEqual(args['redirect_uri'], config.callback)
+                    self.assertEqual(args['code_challenge_method'], 'S256')
+                    self.assertTrue(args['state'].startswith('web-'))
+                    return args['state']
+
+                state = begin_login()
+                self.assertEqual(http.get(CALLBACK, params={'code': alice, 'state': state + 'x'}).status_code, 400)
+                self.assertEqual(http.get(CALLBACK, params={'code': 'denied@example.org', 'state': state}).status_code, 403)
+                state = begin_login()
+                callback = http.get(CALLBACK, params={'code': alice, 'state': state})
+                self.assertEqual(callback.status_code, 303)
+                self.assertEqual(callback.headers['location'], '/')
+                cookie = next(value for value in callback.headers.get_list('set-cookie') if value.startswith(SESSION_COOKIE + '='))
+                for flag in ('secure', 'httponly', 'samesite=lax', 'path=/'):
+                    self.assertIn(flag, cookie.lower())
+                token = http.cookies.get(SESSION_COOKIE)
+                self.assertEqual(http.get(CALLBACK, params={'code': alice, 'state': state}).status_code, 400)
+
+                overview = http.get('/')
+                self.assertIn('Mina modeller', overview.text)
+                self.assertIn(mine, overview.text)
+                self.assertNotIn(other, overview.text)
+                self.assertIn('Revision</dt><dd>1', overview.text)
+                self.assertIn('Delar</dt><dd>1', overview.text)
+                self.assertEqual(http.get('/?page=oops').status_code, 400)
+                self.assertEqual(http.post('/logout', data={'csrf': 'wrong'}).status_code, 403)
+                self.assertIn(mine, http.get('/').text)
+                self.assertEqual(http.post('/mcp', json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'},
+                                           headers={'Accept': 'application/json, text/event-stream'}).status_code, 401)
+                if not persistent:
+                    for _ in range(32):
+                        engine.create_model(owner='subject-' + alice)
+                    self.assertIn('Nästa', http.get('/').text)
+                    self.assertIn(mine, http.get('/?page=2').text)
+                    csrf = search(r'name="csrf" value="([^"]+)"', overview.text).group(1)
+                    self.assertEqual(http.post('/logout', data={'csrf': csrf}).status_code, 303)
+                    self.assertIn('Logga in med Google', http.get('/').text)
+                    return
+
+            with db.connect() as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT token_hash FROM lego_web_sessions WHERE subject = %s",
+                    ('subject-' + alice,)).fetchone()[0], token_hash(token))
+            _, _, restarted = start(new_cache)
+            with restarted as http:
+                http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
+                overview = http.get('/')
+                self.assertIn(mine, overview.text)
+                self.assertNotIn(other, overview.text)
+                csrf = search(r'name="csrf" value="([^"]+)"', overview.text).group(1)
+                self.assertEqual(http.post('/logout', data={'csrf': csrf},
+                                          headers={'Origin': 'https://other.example'}).status_code, 403)
+
+            restricted = Config(ORIGIN, config.google_id, config.google_secret, frozenset({bob}), config.redirects)
+            _, _, restarted = start(new_cache, restricted)
+            with restarted as http:
+                http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
+                self.assertNotIn(mine, http.get('/').text)
+
+            _, _, restarted = start(new_cache)
+            with restarted as http:
+                http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
+                self.assertEqual(http.post('/logout', data={'csrf': csrf}).status_code, 303)
+                # Replaying the old browser cookie cannot restore the session.
+                http.cookies.set(SESSION_COOKIE, token, domain='lego.example.org', path='/')
+                self.assertNotIn(mine, http.get('/').text)
 
     def exercise(self, http, config):
         def auth_headers(access=None):

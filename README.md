@@ -114,6 +114,14 @@ Lägg till `https://lego.example.org/mcp` i MCP-klienten och använd dynamisk kl
 Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints samt en lokal nyckel som simulerar Googles ID-token. I en driftsatt miljö ska två tillåtna Google-konton kunna bygga och exportera egna modeller. En användare utanför allowlistan ska nekas inloggning och ett annat tillåtet konto ska nekas åtkomst till den första användarens modell.
 
 
+## Privat webbportal
+
+Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Modellerna har ännu inga egna namn eller miniatyrbilder.
+
+Webbinloggningen har en separat, säker HttpOnly-cookie; den kan inte användas som MCP-bearer-token. Med PostgreSQL lagras webbsessionen som en hash, med högst sju dagars giltighet, och överlever omdeployment. Allowlistan kontrolleras även för befintliga webbsessioner. Utloggning återkallar webbsessionen men ändrar inte MCP-inloggningen. Pågående Google-inloggningar behöver startas om om processen avbryts. Utan PostgreSQL är webbsessioner tillfälliga.
+
+Namnbyte, borttagning, nedladdning och 3D-förhandsvisning ingår inte i denna första portalversion.
+
 ## Persistent lagring (PostgreSQL)
 
 Använd samma PostgreSQL-instans som Blender Workspace, men en **egen databas och roll**. Skapa databasen och rollen med ordinarie DBA-rutin; motorn skapar enbart sina egna tabeller i den redan skapade databasen. Sätt följande variabler i driftmiljön:
@@ -152,7 +160,7 @@ CREATE DATABASE lego_construction_engine OWNER lego_construction_engine_app;
 1. Använd en Docker Compose-applikation från repot med `/compose.yaml`. För en befintlig installation, behåll samma resurs och volym.
 2. Sätt **`ENGINE_IMAGE`** till den nya versionsmärkta GHCR-imagen; samma image används för båda tjänsterna. Fyll i PG-inställningarna i tabellen ovan, behåll Google- och MCP-inställningarna. Lägg lösenord och klienthemlighet som maskerade miljövariabler i Coolify. `PGPORT` har standardvärdet 5432, `PGSSLMODE` standardvärdet prefer. Använd tjänstens korrekta TLS-konfiguration, t.ex. verify-full med betrodd CA där det stöds.
 3. Koppla HTTPS-domänen **endast** till tjänsten **`engine`** på intern port **8000**. `migrate` har ingen domän, och ska avslutas med kod 0. Compose innehåller ingen PostgreSQL-container.
-4. Driftsätt. Kontrollera att `migrate` loggar `Verified migrations: 1, 2` och att `engine` startar. Om migrationen misslyckas, korrigera databasinställningar eller nätåtkomst innan ny deployment.
+4. Driftsätt. Kontrollera att `migrate` loggar `Verified migrations: 1, 2, 3` och att `engine` startar. Om migrationen misslyckas, korrigera databasinställningar eller nätåtkomst innan ny deployment.
 5. Vid övergång från processlokal OAuth krävs normalt ny inloggning en gång. Skapa en testmodell, kontrollera `list_models`, gör en omdeployment och kontrollera att modellen går att exportera med samma giltiga session.
 
 Compose behåller den namngivna volymen `engine-data`. Vid första starten hämtar tjänsten det officiella LDraw-arkivet, verifierar SHA-256 för version 2026-11 och packar upp det i volymen. Efter det används de sparade filerna. Modeller och OAuth-sessioner ligger i PostgreSQL, inte i volymen. Säkerhetskopiera databasen före uppdatering och bevara samma databas, roll, tjänsteorigin och volym. Befintliga klientregistreringar importeras om den gamla SQLite-filen finns kvar; tidigare modeller som bara finns i minnet kan inte återställas av databasen. Kontrollera databasschemats kompatibilitet innan återgång till en äldre image; äldre versioner kan avvisa nyare migrationer.

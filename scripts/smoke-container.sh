@@ -80,7 +80,7 @@ ready() {
   python3 -c 'import json, sys; assert json.loads(sys.argv[1])["resource"] == sys.argv[2] + "/mcp"' \
     "${metadata:?MCP discovery endpoint did not become ready}" "$MCP_PUBLIC_ORIGIN"
   test "$("${request[@]}" --output /dev/null --write-out '%{http_code}' "http://$address/mcp")" = 401
-  "${compose[@]}" logs migrate | grep -q 'Verified migrations: 1, 2'
+  "${compose[@]}" logs migrate | grep -q 'Verified migrations: 1, 2, 3'
 }
 
 "${compose[@]}" up --detach --pull never
