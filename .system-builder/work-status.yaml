@@ -236,3 +236,8 @@ steps:
       catalog_search_ci: passed
       verified_commit: 941f9aa6171b02eccc94e1f440173142cc5365b2
       workflow_run: 49977541777
+  DEV-033:
+    title: PostgreSQL och persistent modellagring
+    status: in_progress
+    verification:
+      postgres_model_restart_ci: pending

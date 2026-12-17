@@ -16,6 +16,7 @@ from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
 from .ldraw_install import install
 from .mechanics import Mechanics
 from .placement_intent import AnchorIntent, TopRegion
+from .postgres import PostgresModels
 
 
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
@@ -68,6 +69,11 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         can further restrict these IDs. Omit inventory for unlimited counts.
         """
         return engine.create_model(allowed_parts, inventory=inventory, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def list_models(limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
+        """List your models, including IDs, current revisions and mounted piece counts."""
+        return engine.list_models(limit, offset, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_parts(model_id: str, query: str = '', category: str | None = None,
@@ -211,7 +217,11 @@ def main():
             ldraw = install(ldraw, Path(archive) if archive else None)
         except (OSError, ValueError) as error:
             parser.exit(1, f'LDraw installation failed: {error}\n')
-    engine = Engine(Mechanics(ldraw, args.cache))
+    try:
+        storage = PostgresModels.from_env()
+    except ValueError as error:
+        parser.error(str(error))
+    engine = Engine(Mechanics(ldraw, args.cache), storage=storage)
     if oauth is None:
         server_for(engine).run(transport='stdio')
     else:

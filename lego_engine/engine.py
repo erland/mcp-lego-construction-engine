@@ -86,8 +86,9 @@ class Model:
 
 
 class Engine:
-    def __init__(self, mechanics: Mechanics):
+    def __init__(self, mechanics: Mechanics, storage=None):
         self.mechanics = mechanics
+        self.storage = storage
         self.models: dict[str, Model] = {}
         self.lock = RLock()
 
@@ -102,16 +103,62 @@ class Engine:
             if unsupported:
                 raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
             model_id = uuid4().hex
-            self.models[model_id] = Model(parts, owner=owner, inventory=stock)
+            model = Model(parts, owner=owner, inventory=stock)
+            if self.storage is not None:
+                self.storage.create(model_id, owner, self._snapshot(model))
+            self.models[model_id] = model
             return {'model_id': model_id, 'revision': 0}
+
+    @staticmethod
+    def _snapshot(model):
+        return {
+            'allowed': None if model.allowed is None else sorted(model.allowed),
+            'inventory': model.inventory,
+            'pieces': [
+                {'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
+                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
+                for p in model.pieces
+            ],
+        }
+
+    def _restore(self, owner, revision, snapshot):
+        allowed = snapshot['allowed']
+        model = Model(None if allowed is None else frozenset(allowed), owner=owner,
+                      inventory=snapshot['inventory'], revision=revision)
+        for row in snapshot['pieces']:
+            pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
+            piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
+                          tuple(row['connection_types']), tuple(row['hinge_angles']))
+            model.index.put(self.mechanics.placed(piece.id, len(model.pieces), piece.part_id, pose))
+            model.pieces.append(piece)
+        return model
 
     def _model(self, model_id, expected_revision=None, *, owner=None):
         model = self.models.get(model_id)
+        if self.storage is not None:
+            row = self.storage.load(model_id, owner)
+            if row is None:
+                raise ValueError('Unknown model')
+            revision, snapshot = row
+            if model is None or model.owner != owner or model.revision != revision:
+                model = self._restore(owner, revision, snapshot)
+                self.models[model_id] = model
         if model is None or model.owner != owner:
             raise ValueError('Unknown model')
         if expected_revision is not None and model.revision != expected_revision:
             raise ValueError(f'Stale revision: current revision is {model.revision}')
         return model
+
+    def list_models(self, limit=32, offset=0, *, owner=None):
+        with self.lock:
+            if not 1 <= limit <= 64 or offset < 0:
+                raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
+            if self.storage is not None:
+                return self.storage.list_models(owner, limit, offset)
+            return list(islice(
+                ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces)}
+                 for key, model in reversed(self.models.items()) if model.owner == owner),
+                offset, offset + limit))
 
     def _part(self, model, part_id, color):
         if model.allowed is not None and part_id not in model.allowed:
@@ -208,18 +255,26 @@ class Engine:
 
             return list(islice(matching(), offset, offset + limit))
 
-    def _changed(self, model):
+    def _changed(self, model_id, model):
+        if self.storage is not None:
+            try:
+                self.storage.save(model_id, model.owner, model.revision, self._snapshot(model))
+            except Exception:
+                # The durable row is authoritative, even if a connection failed
+                # during commit. Discard local edits/candidates and reload next time.
+                self.models.pop(model_id, None)
+                raise
         model.revision += 1
         model.candidates.clear()
         model.pair_candidates.clear()
         return {'revision': model.revision}
 
-    def _append(self, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
+    def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
         piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
         placed = self.mechanics.placed(piece.id, len(model.pieces), part_id, pose)
         model.index.put(placed)
         model.pieces.append(piece)
-        return {'instance_id': piece.id, **self._changed(model)}
+        return {'instance_id': piece.id, **self._changed(model_id, model)}
 
     def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None):
         with self.lock:
@@ -228,7 +283,7 @@ class Engine:
             if model.pieces:
                 raise ValueError('Model already has a seed')
             self._require_inventory(model, part_id, 1)
-            return self._append(model, part_id, color, Pose())
+            return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, owner=None):
@@ -427,7 +482,7 @@ class Engine:
                     model.index.remove(piece.key)
                 raise
             model.pieces.extend(seats)
-            return {'instance_ids': [p.id for p in seats], **self._changed(model)}
+            return {'instance_ids': [p.id for p in seats], **self._changed(model_id, model)}
 
     @staticmethod
     def _quarter_turns(pose):
@@ -457,7 +512,7 @@ class Engine:
             contacts, collision, connection_types, hinge_angles = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
-            return self._append(model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles)
+            return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles)
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -466,7 +521,7 @@ class Engine:
                 raise ValueError('Model is empty')
             piece = model.pieces.pop()
             model.index.remove(piece.id)
-            return {'instance_id': piece.id, **self._changed(model)}
+            return {'instance_id': piece.id, **self._changed(model_id, model)}
 
     def inspect_model(self, model_id, *, include_geometry=False, owner=None):
         with self.lock:

@@ -1,6 +1,6 @@
 # LEGO Construction Engine
 
-En lokal MCP-server för att sätta ihop verkliga LDraw-delar via placeringsförslag från FormBlocks. En klient kan välja tillåtna delar, skapa modellen, placera delarna, ångra och exportera MPD med byggsteg och dellista. Modellerna finns i processens minne under den lokala MCP-sessionen.
+En lokal MCP-server för att sätta ihop verkliga LDraw-delar via placeringsförslag från FormBlocks. En klient kan välja tillåtna delar, skapa modellen, placera delarna, ångra och exportera MPD med byggsteg och dellista. Modeller kan sparas i en extern PostgreSQL-databas eller ligga i processminnet vid lokal testning.
 
 Katalogen använder LDraws metadata och identifierade kopplingsgränssnitt från FormBlocks. Upprätta studs stöds för `Baseplate`, `Brick`, `Plate`, `Slope`, `Tile` och fordonsdelar i `Car`, `Panel`, `Wedge` och `Windscreen` när FormBlocks hittar gränssnitten. Ett chassi kan vara ankare via toppstuds. Delar i kategorin `Vehicle` tas in i katalogen när motorn hittar en hjulpinne eller ett studgränssnitt som den känner igen. Det omfattar även främre hjulhus, karossdelar och fordonsbaser utan hjulpinne. MCP-provet monterar bland annat 98835 (från 60283), 93587, 93597, 80567 och 93591 samt kontrollerar att ett möjligt monteringsläge för 98835 avvisas när däcket tar plats. Fordonsbasen 510 kan vara ankare via toppstuds. Identifiering av studfästen innebär inte stöd för en eventuell separat hjulupphängning eller rörlig mekanik. Provet monterar två fälgar och däck på `24055`. För en del som ska monteras ovanpå chassit behöver motorn hitta ett underfäste. Kategorierna `Technic` och `Wheel` omfattar även raka axlar och kompatibla hål. Det gäller till exempel hjul med kryssaxelhål, även kompletta hjul med däck som är definierade som en del i LDraw. Technic-kategorin omfattar också släta pinnar och friktionspinnar med geometri för runda pinnhål. Kategorierna `Bar` och `Antenna` samt delar med clips eller handtag i de andra stödda kategorierna kan monteras via clips och stänger.
 
@@ -109,10 +109,27 @@ Starta en instans bakom en HTTPS-proxy som bevarar den externa Host-headern. Ser
   --cache /path/to/private/persistent/cache
 ```
 
-Lägg till `https://lego.example.org/mcp` i MCP-klienten och använd dynamisk klientregistrering. Registrerade klienter sparas i SQLite under cachekatalogen. Behåll katalogen mellan omstarter och ge enbart tjänstens användare åtkomst till den. Modeller och OAuth-sessioner ligger i minnet. Efter en omstart behöver användaren logga in igen och skapa en ny arbetsmodell.
+Lägg till `https://lego.example.org/mcp` i MCP-klienten och använd dynamisk klientregistrering. Registrerade klienter sparas i SQLite under cachekatalogen. Behåll katalogen mellan omstarter och ge enbart tjänstens användare åtkomst till den. OAuth-sessioner ligger fortfarande i minnet; efter en omstart behöver användaren logga in igen. Med PostgreSQL-konfiguration kan användaren återfinna tidigare modeller med `list_models`; utan databas försvinner modellerna vid omstart.
 
 Det automatiska testet använder tjänstens faktiska OAuth- och MCP-endpoints samt en lokal nyckel som simulerar Googles ID-token. I en driftsatt miljö ska två tillåtna Google-konton kunna bygga och exportera egna modeller. En användare utanför allowlistan ska nekas inloggning och ett annat tillåtet konto ska nekas åtkomst till den första användarens modell.
 
+
+## Persistent modellagring (PostgreSQL)
+
+Använd samma PostgreSQL-instans som Blender Workspace, men en **egen databas och roll**. Skapa databasen och rollen med ordinarie DBA-rutin; motorn skapar enbart sina egna tabeller i den redan skapade databasen. Sätt följande variabler i driftmiljön:
+
+| Variabel | Exempel |
+| --- | --- |
+| `PGHOST` | Privat adress till PostgreSQL |
+| `PGPORT` | `5432` (standard) |
+| `PGUSER` | `lego_construction_engine_app` |
+| `PGPASSWORD` | Rollens lösenord (hemlighet i Coolify) |
+| `PGDATABASE` | `lego_construction_engine` |
+| `PGSSLMODE` | Valfritt; enligt serverns TLS-konfiguration, t.ex. `verify-full` |
+
+Starten kör en transaktionell, versionsregistrerad migration under PostgreSQL-lås. Om databasen inte går att nå eller migrationen misslyckas startar inte MCP-servern. Om alla PG-inställningar utelämnas fungerar motorn som tidigare i minnet; ofullständig konfiguration avvisas. PostgreSQL exponeras inte via Compose och lösenordet anges separat, inte i en URL. Behåll volymen för LDraw och OAuth-klientregistreringar.
+
+Varje godkänd revision sparar hela modellens aktuella tillstånd (del-ID, instanser, färger, poser, kopplingar, ordning, inventory och delurval). Ändringar använder en atomär revisionskontroll i databasen. `list_models` visar egna modell-ID:n, revisioner och delantal med paginering. Motorn återställer sitt rumsindex från den sparade modellen vid behov; temporära placeringsförslag sparas inte och måste sökas om efter omstart. Inga gamla modeller i processminnet migreras automatiskt. OAuth-sessionernas persistens ingår inte i denna ändring.
 
 ## Driftsätt en release i Coolify
 

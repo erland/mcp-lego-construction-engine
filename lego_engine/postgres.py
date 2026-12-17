@@ -1,0 +1,85 @@
+"""Model persistence in a dedicated database on an external PostgreSQL server."""
+from os import environ
+
+
+class PostgresModels:
+    def __init__(self, settings):
+        import psycopg
+        from psycopg.types.json import Jsonb
+        self._connect = psycopg.connect
+        self._json = Jsonb
+        self._settings = settings
+        self.migrate()
+
+    @classmethod
+    def from_env(cls, env=None):
+        env = environ if env is None else env
+        keys = ('PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE')
+        if not any(env.get(key) for key in keys):
+            return None
+        required = ('PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE')
+        missing = [key for key in required if not env.get(key)]
+        if missing:
+            raise ValueError('Missing PostgreSQL settings: ' + ', '.join(missing))
+        return cls(dict(host=env['PGHOST'], port=env.get('PGPORT') or '5432',
+                        user=env['PGUSER'], password=env['PGPASSWORD'], dbname=env['PGDATABASE'],
+                        sslmode=env.get('PGSSLMODE') or 'prefer', connect_timeout=5))
+
+    def connect(self):
+        # Pass credentials separately, including passwords requiring URI escaping.
+        return self._connect(**self._settings)
+
+    def migrate(self):
+        with self.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(76315843047533001)")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS lego_schema_migrations (
+                    version integer PRIMARY KEY
+                )
+            """)
+            versions = {row[0] for row in db.execute("SELECT version FROM lego_schema_migrations")}
+            if versions - {1}:
+                raise ValueError('Database schema is newer than this engine')
+            if 1 not in versions:
+                db.execute("""
+                    CREATE TABLE lego_models (
+                        model_id text PRIMARY KEY,
+                        owner text,
+                        revision bigint NOT NULL CHECK (revision >= 0),
+                        snapshot jsonb NOT NULL,
+                        updated_at timestamptz NOT NULL DEFAULT now()
+                    )
+                """)
+                db.execute("CREATE INDEX lego_models_owner_updated ON lego_models (owner, updated_at DESC, model_id)")
+                db.execute("INSERT INTO lego_schema_migrations (version) VALUES (1)")
+
+    def create(self, model_id, owner, snapshot):
+        with self.connect() as db:
+            db.execute("INSERT INTO lego_models (model_id, owner, revision, snapshot) VALUES (%s, %s, 0, %s)",
+                       (model_id, owner, self._json(snapshot)))
+
+    def load(self, model_id, owner):
+        with self.connect() as db:
+            return db.execute(
+                "SELECT revision, snapshot FROM lego_models WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s",
+                (model_id, owner)).fetchone()
+
+    def save(self, model_id, owner, revision, snapshot):
+        """Compare-and-swap: commit the whole new revision or nothing."""
+        with self.connect() as db:
+            result = db.execute("""
+                UPDATE lego_models SET revision = revision + 1, snapshot = %s, updated_at = now()
+                WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s AND revision = %s
+            """, (self._json(snapshot), model_id, owner, revision))
+            if result.rowcount != 1:
+                raise ValueError('Stale revision: model changed; inspect it again')
+
+    def list_models(self, owner, limit, offset):
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT model_id, revision, jsonb_array_length(snapshot->'pieces')
+                FROM lego_models WHERE owner IS NOT DISTINCT FROM %s
+                ORDER BY updated_at DESC, model_id LIMIT %s OFFSET %s
+            """, (owner, limit, offset)).fetchall()
+        return [dict(model_id=model_id, revision=revision, piece_count=count)
+                for model_id, revision, count in rows]
