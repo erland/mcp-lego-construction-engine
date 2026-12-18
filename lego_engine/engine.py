@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
+from heapq import nsmallest
 from itertools import islice
 from math import isclose, isfinite
 from threading import RLock
@@ -16,6 +17,7 @@ from .part_transform import MAX_CHANGES, MAX_SNAP_BRANCHES, SnapTransform
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
+MAX_PREFERENCE_PROPOSALS = 16384
 PositionLDU = tuple[float, float, float]
 RotationLDraw = tuple[float, float, float, float, float, float, float, float, float]
 
@@ -372,7 +374,7 @@ class Engine:
             return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
-                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, owner=None):
+                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -387,7 +389,7 @@ class Engine:
             else:
                 anchor = model.index.get(anchor_id)
                 if anchor is None:
-                    raise ValueError('Unknown anchor')
+                    raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
                 anchors = [anchor]
             top_anchor = None
             if anchor_intent is not None:
@@ -403,34 +405,58 @@ class Engine:
             if constraints is not None:
                 moving_bounds = self.mechanics.info(part_id).shape.bounds
                 reference_values = constraints.prepare(model.reference_frame, model.index, moving_bounds)
+            if preferences is not None:
+                moving_bounds = self.mechanics.info(part_id).shape.bounds
+                preferences.prepare(model.reference_frame, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, 1)) is not None:
                 return shortage
             found = []
             rejected = Counter()
-            budget_reached = False
-            proposals = self.mechanics.proposals(part_id, anchors, side_studs_only=side_studs_only)
-            checked = filtered_out = 0
-            for pose in proposals:
-                if placement_filter is not None and not placement_filter.matches(pose):
-                    filtered_out += 1
-                    continue
-                if frame_filter is not None:
-                    semantic = model.reference_frame.pose_data(pose)
-                    if not frame_filter.matches(semantic['position_frame_ldu'], semantic['quarter_turns_frame']):
-                        filtered_out += 1
+            filtered_by = Counter()
+            budget_reached = proposal_budget_reached = False
+            proposals_seen = checked = 0
+
+            def eligible():
+                nonlocal proposals_seen, proposal_budget_reached
+                proposals = self.mechanics.proposals(part_id, anchors, side_studs_only=side_studs_only)
+                for pose in proposals:
+                    # Only the optional look-ahead/ranking pass needs a separate
+                    # enumeration cap; preserve existing exact-search behavior.
+                    if preferences is not None and proposals_seen == MAX_PREFERENCE_PROPOSALS:
+                        proposal_budget_reached = True
+                        break
+                    proposals_seen += 1
+                    if placement_filter is not None and not placement_filter.matches(pose):
+                        filtered_by['ldraw'] += 1
                         continue
-                relative = None
-                if anchor_intent is not None:
-                    relative = anchor_intent.evaluate(pose, anchor_inverse, anchor.shape.bounds, moving.shape.bounds)
-                    if relative is None:
-                        filtered_out += 1
-                        continue
-                constraint_result = None
-                if constraints is not None:
-                    constraint_result = constraints.evaluate(model.reference_frame, pose, moving_bounds, reference_values)
-                    if constraint_result is None:
-                        filtered_out += 1
-                        continue
+                    if frame_filter is not None:
+                        semantic = model.reference_frame.pose_data(pose)
+                        if not frame_filter.matches(semantic['position_frame_ldu'], semantic['quarter_turns_frame']):
+                            filtered_by['frame'] += 1
+                            continue
+                    relative = None
+                    if anchor_intent is not None:
+                        relative = anchor_intent.evaluate(pose, anchor_inverse, anchor.shape.bounds, moving.shape.bounds)
+                        if relative is None:
+                            filtered_by['anchor'] += 1
+                            continue
+                    constraint_result = None
+                    if constraints is not None:
+                        constraint_result = constraints.evaluate(model.reference_frame, pose, moving_bounds, reference_values)
+                        if constraint_result is None:
+                            filtered_by['constraints'] += 1
+                            continue
+                    preference_rank = () if preferences is None else preferences.rank(
+                        model.reference_frame, pose, moving_bounds)
+                    yield pose, relative, constraint_result, preference_rank
+
+            # Consider the most promising eligible poses before spending the
+            # expensive mechanical-check budget; bounded heap, stable ties.
+            options = eligible()
+            if preferences is not None:
+                options = nsmallest(MAX_POSES + 1, options,
+                                    key=lambda entry: (entry[3], entry[0].translation, entry[0].rotation))
+            for pose, relative, constraint_result, preference_rank in options:
                 if checked == MAX_POSES:
                     budget_reached = True
                     break
@@ -444,15 +470,17 @@ class Engine:
                       or (side_studs_only and 'side_stud' not in connection_types)):
                     rejected['no_free_contact'] += 1
                 else:
-                    found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result))
+                    found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result,
+                                  preference_rank))
+
             def rank(result):
-                pose, contacts, _, _, relative, _ = result
-                return ((relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
+                pose, contacts, _, _, relative, _, preference_rank = result
+                return (preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
                         sum(v*v for v in pose.translation), pose.translation, pose.rotation)
 
             found.sort(key=rank)
             candidates = []
-            for pose, contacts, connection_types, hinge_angles, relative, constraint_result in found[:limit]:
+            for pose, contacts, connection_types, hinge_angles, relative, constraint_result, preference_rank in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
                 model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
@@ -466,13 +494,28 @@ class Engine:
                     candidates[-1]['anchor_alignment'] = relative
                 if constraint_result is not None:
                     candidates[-1]['constraints'] = constraint_result
+                if preferences is not None:
+                    candidates[-1]['preference_rank'] = preference_rank
                 if model.reference_frame is not None:
                     candidates[-1].update(model.reference_frame.pose_data(pose))
             return {
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
-                'filtered_out': filtered_out,
-                'complete': not budget_reached and len(found) <= limit,
-                'truncated_by': 'pose_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
+                'filtered_out': sum(filtered_by.values()),
+                'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
+                'truncated_by': ('pose_budget' if budget_reached else 'proposal_budget' if proposal_budget_reached
+                                 else 'result_limit' if len(found) > limit else None),
+                'search': {
+                    'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
+                    'checked': checked, 'verified': len(found),
+                    'pose_budget': MAX_POSES,
+                    'proposal_budget': MAX_PREFERENCE_PROPOSALS if preferences is not None else None,
+                    'truncation_reasons': [reason for reason, active in (
+                        ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
+                        ('result_limit', len(found) > limit)) if active],
+                },
+                **({'diagnostic': ('search_incomplete' if budget_reached or proposal_budget_reached
+                                   else 'all_proposals_filtered' if proposals_seen and not checked
+                                   else 'no_verified_placement')} if not candidates else {}),
             }
 
     def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,

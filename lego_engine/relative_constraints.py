@@ -1,4 +1,4 @@
-"""Hard geometric placement constraints in the explicitly chosen model frame."""
+"""Hard constraints and soft geometric preferences in the model frame."""
 from typing import Annotated, Literal
 
 from app.connect.spatial import placed_box
@@ -77,3 +77,31 @@ def feature(frame, pose, bounds, axis, name):
         return frame.coordinates(pose.translation)[i]
     lo, hi = frame_bounds(frame, pose, bounds)
     return lo[i] if name == 'min' else hi[i] if name == 'max' else (lo[i]+hi[i])/2
+
+
+class PlacementPreferences(BaseModel):
+    """Optional ranking only: never a condition for physical validity."""
+    model_config = ConfigDict(extra='forbid')
+    centered: bool = False
+    region: Literal['front', 'back', 'left', 'right'] | None = None
+    orientation: Literal['longitudinal', 'transverse'] | None = None
+
+    def prepare(self, frame, moving_bounds):
+        if frame is None:
+            raise ValueError('Set the model reference frame before using preferences')
+        if moving_bounds is None:
+            raise ValueError('Missing bounds for placement preferences')
+
+    def rank(self, frame, pose, moving_bounds):
+        lo, hi = frame_bounds(frame, pose, moving_bounds)
+        right, forward = (lo[0]+hi[0])/2, (lo[2]+hi[2])/2
+        width, depth = hi[0]-lo[0], hi[2]-lo[2]
+        orientation = None
+        if abs(width-depth) > 0.01:
+            orientation = 'longitudinal' if depth > width else 'transverse'
+        # The values are lexicographic: orientation, transverse centering,
+        # then extent toward the requested region. No arbitrary mixed units.
+        return (int(self.orientation is not None and orientation != self.orientation),
+                abs(right) if self.centered else 0,
+                {'front': -forward, 'back': forward, 'left': right,
+                 'right': -right, None: 0}[self.region])

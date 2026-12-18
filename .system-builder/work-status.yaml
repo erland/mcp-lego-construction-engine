@@ -421,7 +421,12 @@ steps:
 
   DEV-054:
     title: Entydig placeringssökning
-    status: planned
+    status: in_progress
+    verification:
+      local_placement_priority_budget_and_collision: passed
+      local_step38_seated_stud_cavity_regression: passed
+      local_mcp_construction_regression: passed
+      full_mcp_postgres_container_ci: pending
 
   DEV-055:
     title: Färgmedvetet inventarium
