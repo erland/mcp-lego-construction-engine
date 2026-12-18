@@ -8,50 +8,9 @@ from app.connect import Pose
 from .mechanics import ROTATIONS
 from .preview import preview_snapshot, mesh_bounds
 from .thumbnail import (COMPARISON_WIDTH, COMPARISON_HEIGHT, camera_axes,
-                        thumbnail_pixels, comparison_sheet)
+                        thumbnail_pixels, comparison_sheet, axis_panel, PANEL_WIDTH)
 
 MAX_CONNECTORS = 128
-AXIS_COLORS = ((185, 42, 48), (22, 126, 67), (36, 82, 190))
-AXIS_GLYPHS = ('101 101 010 101 101', '101 101 010 010 010', '111 001 010 100 111')
-PANEL_WIDTH = 120
-
-
-def _line(image, start, end, color):
-    steps = max(2, int(np.linalg.norm(end-start))+1)
-    for x, y in np.rint(np.linspace(start, end, steps)).astype(int):
-        image[max(0,y-1):y+2, max(0,x-1):x+2] = color
-
-
-def axis_panel(view, rotation):
-    """Project the rotated part-local positive LDraw axes into the chosen view."""
-    panel = np.full((COMPARISON_HEIGHT, PANEL_WIDTH, 3), 248, dtype=np.uint8)
-    matrix = np.array(rotation).reshape(3, 3)
-    directions = (camera_axes(view) @ TO_SCENE @ matrix)[:2].T
-    origin = np.array([60., 100.])
-    # Each vector has equal world length, not equal projected length.
-    for direction, color in zip(directions, AXIS_COLORS):
-        end = origin + direction*38
-        _line(panel, origin, end, color)
-        length = np.linalg.norm(direction)
-        if length > .05:
-            unit = direction/length
-            perpendicular = np.array([-unit[1], unit[0]])
-            for sign in (-1, 1):
-                _line(panel, end, end-unit*7+perpendicular*4*sign, color)
-        else:
-            x,y = np.rint(end).astype(int)
-            panel[y-3:y+4, x-3:x+4] = color
-    # Fixed positive-axis legend, also readable when an axis points at the camera.
-    for i, (color, glyph) in enumerate(zip(AXIS_COLORS, AXIS_GLYPHS)):
-        y = 172 + i*25
-        panel[y:y+13, 30:43] = color
-        mask = np.array([[c == '1' for c in row] for row in glyph.split()])
-        mask = np.repeat(np.repeat(mask, 3, axis=0), 3, axis=1)
-        panel[y:y+15, 54:63][mask] = (28, 39, 49)
-        panel[y+6:y+9, 47:52] = (28,39,49)
-        panel[y+3:y+12, 49:51] = (28,39,49)
-    return panel
-
 
 def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False):
     if not 1 <= len(turns) <= 4 or len(set(turns)) != len(turns) or any(t not in range(4) for t in turns):

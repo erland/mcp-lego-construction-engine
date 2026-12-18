@@ -8,6 +8,8 @@ import struct
 import zlib
 
 import numpy as np
+from app.mesh.scene import TO_SCENE
+from .model_frame import ModelFrame
 
 from .preview import (HEADER, VERTEX, PreviewUnavailable, preview_snapshot, mesh_bounds, combine_meshes)
 
@@ -95,8 +97,8 @@ def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_thres
     return image
 
 
-def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT):
-    return png(thumbnail_pixels(data, view, width, height))
+def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *, frame=None):
+    return png(model_pixels(data, view, width, height, frame=frame))
 
 
 def camera_axes(view):
@@ -159,6 +161,59 @@ DIGITS = ('111 101 101 101 111', '010 110 010 010 111', '111 001 111 100 111',
           '111 001 111 001 111', '101 101 111 001 001')
 
 
+AXIS_COLORS = ((185, 42, 48), (22, 126, 67), (36, 82, 190))
+AXIS_GLYPHS = ('101 101 010 101 101', '101 101 010 010 010', '111 001 010 100 111')
+PANEL_WIDTH = 120
+
+
+def _line(image, start, end, color):
+    steps = max(2, int(np.linalg.norm(end-start))+1)
+    for x, y in np.rint(np.linspace(start, end, steps)).astype(int):
+        image[max(0,y-1):y+2, max(0,x-1):x+2] = color
+
+
+def axis_panel(view, rotation, *, glyphs=AXIS_GLYPHS, height=COMPARISON_HEIGHT):
+    """Project the rotated part-local positive LDraw axes into the chosen view."""
+    panel = np.full((height, PANEL_WIDTH, 3), 248, dtype=np.uint8)
+    matrix = np.array(rotation).reshape(3, 3)
+    directions = (camera_axes(view) @ TO_SCENE @ matrix)[:2].T
+    origin = np.array([60., height/3])
+    # Each vector has equal world length, not equal projected length.
+    for direction, color in zip(directions, AXIS_COLORS):
+        end = origin + direction*38
+        _line(panel, origin, end, color)
+        length = np.linalg.norm(direction)
+        if length > .05:
+            unit = direction/length
+            perpendicular = np.array([-unit[1], unit[0]])
+            for sign in (-1, 1):
+                _line(panel, end, end-unit*7+perpendicular*4*sign, color)
+        else:
+            x,y = np.rint(end).astype(int)
+            panel[y-3:y+4, x-3:x+4] = color
+    # Fixed positive-axis legend, also readable when an axis points at the camera.
+    for i, (color, glyph) in enumerate(zip(AXIS_COLORS, glyphs)):
+        y = int(height*.57) + i*25 if height >= 260 else 116+i*25
+        panel[y:y+13, 30:43] = color
+        mask = np.array([[c == '1' for c in row] for row in glyph.split()])
+        mask = np.repeat(np.repeat(mask, 3, axis=0), 3, axis=1)
+        panel[y:y+15, 54:63][mask] = (28, 39, 49)
+        panel[y+6:y+9, 47:52] = (28,39,49)
+        panel[y+3:y+12, 49:51] = (28,39,49)
+    return panel
+
+
+FRAME_GLYPHS = ('110 101 110 101 101', '101 101 101 101 111', '111 100 110 100 100')  # R/U/F
+
+
+def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None):
+    if frame is None:
+        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds)
+    matrix = np.array(frame.vectors).T.flatten()
+    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds)
+    return np.concatenate([pixels, axis_panel(view, matrix, glyphs=FRAME_GLYPHS, height=height)], axis=1)
+
+
 def comparison_sheet(tiles, labels=None):
     """Number tiles in request order, left to right then top to bottom."""
     labels = range(1, len(tiles)+1) if labels is None else labels
@@ -183,12 +238,13 @@ def placement_comparison(engine, base, alternatives, views, *, highlight_new_par
     additions = [preview_snapshot(engine, alt, solid_rgb=HIGHLIGHT_RGB if highlight_new_parts else None)
                  for alt in alternatives]
     frame = mesh_bounds([base_mesh, *additions])
+    reference = ModelFrame(**base['reference_frame']) if base.get('reference_frame') else None
     tiles = {view: [] for view in views}
     for addition in additions:
         mesh = combine_meshes(base_mesh, addition)
         for view in views:
-            tiles[view].append(thumbnail_pixels(mesh, view, COMPARISON_WIDTH, COMPARISON_HEIGHT,
-                                                frame_bounds=frame))
+            tiles[view].append(model_pixels(mesh, view, COMPARISON_WIDTH, COMPARISON_HEIGHT,
+                                                frame=reference, frame_bounds=frame))
     return {view: comparison_sheet(tiles[view]) for view in views}, frame
 
 
@@ -198,23 +254,25 @@ class ThumbnailCache:
         self.items = OrderedDict()
         self.lock = Lock()
 
-    def get(self, engine, model_id, revision, owner, view: PreviewView = "isometric", *, detailed=False):
+    def get(self, engine, model_id, revision, owner, view: PreviewView = "isometric", *, detailed=False, model_directions=False):
         model = engine.inspect_model(model_id, owner=owner)
         if model['revision'] != revision:
             raise ValueError(f'Stale revision: current revision is {model["revision"]}')
-        key = (owner, model_id, revision, view, detailed)
+        frame = ModelFrame(**model['reference_frame']) if model_directions and model.get('reference_frame') else None
+        options = {'frame':frame} if frame else {}
+        key = (owner, model_id, revision, view, detailed, model_directions)
         # One generation at a time prevents concurrent large mesh/raster allocations.
         with self.lock:
             if key not in self.items:
                 mesh = preview_snapshot(engine, model)
                 if detailed:
                     try:
-                        data = thumbnail_from_mesh(mesh, view, DETAIL_WIDTH, DETAIL_HEIGHT)
+                        data = thumbnail_from_mesh(mesh, view, DETAIL_WIDTH, DETAIL_HEIGHT, **options)
                     except PreviewUnavailable:
                         # Keep the existing work limit; fall back to the thumbnail size.
-                        data = thumbnail_from_mesh(mesh, view)
+                        data = thumbnail_from_mesh(mesh, view, **options)
                 else:
-                    data = thumbnail_from_mesh(mesh, view)
+                    data = thumbnail_from_mesh(mesh, view, **options)
                 self.items[key] = data
                 if len(self.items) > CACHE_SIZE:
                     self.items.popitem(last=False)

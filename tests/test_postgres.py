@@ -8,6 +8,7 @@ import unittest
 from uuid import uuid4
 
 from lego_engine.engine import Engine
+from lego_engine.model_frame import ModelFrame
 from lego_engine.mechanics import Mechanics
 from lego_engine.postgres import PostgresModels
 
@@ -31,6 +32,23 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_frame_survives_restart_and_duplicate(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)),
+                              storage=PostgresModels.from_env())
+            first = restart()
+            model = first.create_model(owner=owner)['model_id']
+            frame = ModelFrame('+x','-y','+z',(20,0,-20))
+            first.set_model_frame(model, 0, frame, owner=owner)
+            second = restart()
+            self.assertEqual(second.inspect_model(model, owner=owner)['reference_frame'], frame.data())
+            clone = second.duplicate_model(model, 1, owner=owner)['model_id']
+            self.assertEqual(restart().inspect_model(clone, owner=owner)['reference_frame'], frame.data())
+            with self.assertRaisesRegex(ValueError, 'Unknown model'):
+                second.set_model_frame(model, 1, frame, owner='other')
+
     def test_model_restart_and_revision(self):
         owner, other = uuid4().hex, uuid4().hex
         with TemporaryDirectory() as cache:

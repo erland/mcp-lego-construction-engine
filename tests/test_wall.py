@@ -46,6 +46,7 @@ class WallTest(unittest.TestCase):
         all_parts = (await call('create_model'))['model_id']
         self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
         await self.exercise_part_preview(call, session, all_parts)
+        await self.exercise_model_frame(call, session)
         await self.exercise_catalog(call, all_parts)
         await self.exercise_geometric_catalog(call)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
@@ -196,6 +197,54 @@ class WallTest(unittest.TestCase):
         await self.exercise_claw_clips(call)
         await self.exercise_doors_windows(call)
         await self.exercise_side_studs(call)
+
+    async def exercise_model_frame(self, call, session):
+        ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
+        self.assertIsNone((await call('inspect_model', **ref))['reference_frame'])
+        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020')
+        args = {**ref, 'expected_revision':1, 'part_id':'3024', 'anchor_id':seed['instance_id'], 'limit':64}
+        await call('find_placements', **args, quarter_turns_frame=[0], expect_error='Set the model reference frame')
+        old = await call('find_placements', **args)
+        old_id = old['candidates'][0]['placement_id']
+        before = await call('export_model', **ref, expected_revision=1)
+        await call('set_model_frame', **ref, expected_revision=1, forward='+x', up='-y', right='+x',
+                   expect_error='orthogonal')
+        # Rotated, translated frame: forward +X, right +Z, up -Y.
+        frame = {'forward':'+x','up':'-y','right':'+z','origin_ldu':[20,0,-20]}
+        result = await call('set_model_frame', **ref, expected_revision=1, **frame)
+        self.assertEqual(result['revision'], 2)
+        self.assertEqual(result['reference_frame'], frame)
+        self.assertEqual(await call('set_model_frame', **ref, expected_revision=2, **frame), result)
+        self.assertEqual((await call('export_model', **ref, expected_revision=2))['mpd'], before['mpd'])
+        await call('add_part', **ref, expected_revision=2, placement_id=old_id, expect_error='Unknown placement')
+        await call('set_model_frame', **ref, expected_revision=1, **frame, expect_error='Stale revision')
+        state = await call('inspect_model', **ref)
+        self.assertEqual(state['pieces'][0]['position_frame_ldu'], [20,0,-20])
+        self.assertEqual(state['reference_frame'], frame)
+        args['expected_revision'] = 2
+        options = await call('find_placements', **args)
+        candidate = next(c for c in options['candidates'] if c['quarter_turns_frame'] is not None)
+        x,y,z = candidate['position_ldu']
+        self.assertEqual(candidate['position_frame_ldu'], [z+20,-y,x-20])
+        filtered = await call('find_placements', **args, position_frame_ldu=candidate['position_frame_ldu'],
+                              quarter_turns_frame=[candidate['quarter_turns_frame']])
+        self.assertTrue(filtered['candidates'])
+        self.assertIn(candidate['placement_id'], [c['placement_id'] for c in filtered['candidates']])
+        self.assertTrue(all(c['position_frame_ldu'] == candidate['position_frame_ldu'] for c in filtered['candidates']))
+        ranged = await call('find_placements', **args, bounds_frame_ldu=[[-100,-100,0],[100,100,100]])
+        self.assertTrue(ranged['candidates'])
+        self.assertTrue(all(c['position_frame_ldu'][2] >= 0 for c in ranged['candidates']))
+        for tool, parameters in [('preview_model', {'view':'front'}),
+                                 ('preview_placements', {'views':['front'], 'placement_ids':[candidate['placement_id']]})]:
+            response = await session.call_tool(tool, {**ref, 'expected_revision':2, **parameters})
+            self.assertFalse(response.isError, response.content)
+            meta = json.loads(response.content[0].text)
+            self.assertEqual(meta['reference_frame'], frame)
+            self.assertEqual(meta['ldraw_view'] if tool == 'preview_model' else meta['images'][0]['ldraw_view'], 'positive_x')
+            pixels = read_png(b64decode(response.content[1].data))
+            for rgb in [(185,42,48),(22,126,67),(36,82,190)]:
+                self.assertTrue(np.any(np.all(pixels[:,-120:] == rgb, axis=2)))
+        self.assertEqual(await call('inspect_model', **ref), state)
 
     async def exercise_part_preview(self, call, session, model_id):
         from lego_engine.mechanics import ROTATIONS

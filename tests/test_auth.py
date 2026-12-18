@@ -519,6 +519,11 @@ class HttpAuthTest(unittest.TestCase):
         for access in (alice_access, bob_access):
             self.assertEqual(tool(access, 'list_models')['structuredContent']['result'], [])
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
+        frame_args = {'model_id':model_id, 'expected_revision':0, 'forward':'-z', 'up':'-y', 'right':'+x'}
+        self.assertEqual(mcp('tools/call', {'name':'set_model_frame','arguments':frame_args}).status_code, 401)
+        denied = tool(bob_access, 'set_model_frame', **frame_args)
+        self.assertTrue(denied['isError'])
+        self.assertIn('Unknown model', denied['content'][0]['text'])
         alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
         self.assertFalse(alice_model.get('isError', False))
         preview = tool(alice_access, 'preview_model', model_id=model_id, expected_revision=1)
