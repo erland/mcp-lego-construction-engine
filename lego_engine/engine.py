@@ -12,7 +12,7 @@ from app.connect import Pose, SpatialHash
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .model_frame import ModelFrame
-from .part_transform import MAX_CHANGES
+from .part_transform import MAX_CHANGES, MAX_SNAP_BRANCHES, SnapTransform
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
@@ -668,46 +668,171 @@ class Engine:
             if any(instance not in by_id for instance in ids):
                 raise ValueError('Unknown transform instance')
             poses = {c.instance_id:c.pose(model.reference_frame, by_id[c.instance_id].pose) for c in changes}
-            moved = {instance:pose for instance,pose in poses.items() if pose != by_id[instance].pose}
-            result = {'revision':model.revision, 'valid':True, 'applied':False,
-                      'changes':[], 'diagnostic':None}
-            if not moved:
-                return result
-
-            # Reuse the unchanged prefix and replay final placements in the existing
-            # MPD order. No later piece may be left unattached or intersect an earlier
-            # piece; no unselected pose is changed. This does not claim an assembly path.
-            trial = SpatialHash()
-            rebuilt = []
-            recheck = False
-            for order, piece in enumerate(model.pieces):
-                pose = moved.get(piece.id, piece.pose)
-                recheck |= piece.id in moved
-                updated = piece
-                if recheck:
-                    if order == 0:
-                        updated = replace(piece, pose=pose)
-                    else:
-                        contacts, collision, kinds, hinges = self.mechanics.check(piece.part_id, pose, trial)
-                        if collision != 'verified' or not contacts:
-                            reason = ('collision' if collision == 'rejected' else 'collision_unknown'
-                                      if collision != 'verified' else 'no_free_contact')
-                            return {**result, 'valid':False, 'diagnostic':{
-                                'instance_id':piece.id, 'reason':reason, 'selected':piece.id in moved}}
-                        updated = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
-                trial.put(self.mechanics.placed(updated.id, order, updated.part_id, updated.pose))
-                rebuilt.append(updated)
-                if piece.id in moved:
-                    result['changes'].append({'instance_id':piece.id,
-                        'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
-                        'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
-                        **model.reference_frame.pose_data(pose), 'contacts':updated.contacts,
-                        'checks':self._checks(updated.connection_types)})
-            if dry_run:
+            result, rebuilt, trial = self._evaluate_transform(model, poses)
+            snaps = {c.instance_id:c.snap for c in changes if c.snap is not None}
+            def resolved(rows):
+                by_instance = {row['instance_id']:row for row in rows}
+                return [{'instance_id':c.instance_id, 'rotate_y_deg':c.rotate_y_deg,
+                         'translate_frame_ldu':tuple(a-b for a,b in zip(
+                             model.reference_frame.coordinates(by_instance[c.instance_id]['position_ldu']),
+                             model.reference_frame.coordinates(by_id[c.instance_id].pose.translation)))}
+                        for c in changes if c.instance_id in by_instance]
+            if not result['valid']:
+                if snaps:
+                    result, rebuilt, trial = self._snap_transform(model, poses, snaps, result)
+                else:
+                    # An exact rotation never silently snaps. Offer only a fully
+                    # validated vertical correction for pure rotation requests.
+                    suggestions = {c.instance_id:SnapTransform() for c in changes
+                                   if c.rotate_y_deg and c.translate_frame_ldu is None
+                                   and c.translate_studs is None}
+                    if suggestions:
+                        suggestion, _, _ = self._snap_transform(model, poses, suggestions, result)
+                        if suggestion['valid']:
+                            result['suggested_transform'] = resolved(suggestion['changes'])
+                        elif suggestion['diagnostic']['reason'] == 'ambiguous_snap':
+                            result['suggested_alternatives'] = [resolved(a['changes']) for a in suggestion['alternatives']]
+            elif snaps:
+                result['snap'] = {'complete':True, 'adjustments':[]}
+            if snaps and result['valid']:
+                result['resolved_changes'] = resolved(result['changes'])
+            elif snaps and 'alternatives' in result:
+                for alternative in result['alternatives']:
+                    alternative['resolved_changes'] = resolved(alternative['changes'])
+            if not result['valid'] or dry_run or not result['changes']:
                 return result
             model.transform_undo = self._piece_rows(model.pieces)
             model.pieces, model.index = rebuilt, trial
             return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+    def _evaluate_transform(self, model, poses):
+        """One shared validator for exact and snapped final poses."""
+        by_id = {p.id:p for p in model.pieces}
+        moved = {instance:pose for instance,pose in poses.items() if pose != by_id[instance].pose}
+        result = {'revision':model.revision, 'valid':True, 'applied':False,
+                  'changes':[], 'diagnostic':None}
+        if not moved:
+            return result, None, None
+
+        # Reuse the unchanged prefix and replay final placements in the existing
+        # MPD order. No later piece may be left unattached or intersect an earlier
+        # piece; no unselected pose is changed. This does not claim an assembly path.
+        trial = SpatialHash()
+        rebuilt = []
+        recheck = False
+        for order, piece in enumerate(model.pieces):
+            pose = moved.get(piece.id, piece.pose)
+            recheck |= piece.id in moved
+            updated = piece
+            if recheck:
+                if order == 0:
+                    updated = replace(piece, pose=pose)
+                else:
+                    contacts, collision, kinds, hinges = self.mechanics.check(piece.part_id, pose, trial)
+                    if collision != 'verified' or not contacts:
+                        reason = ('collision' if collision == 'rejected' else 'collision_unknown'
+                                  if collision != 'verified' else 'no_free_contact')
+                        return {**result, 'valid':False, 'diagnostic':{
+                            'instance_id':piece.id, 'reason':reason, 'selected':piece.id in moved}}, None, None
+                    updated = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
+            trial.put(self.mechanics.placed(updated.id, order, updated.part_id, updated.pose))
+            rebuilt.append(updated)
+            if piece.id in moved:
+                result['changes'].append({'instance_id':piece.id,
+                    'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
+                    'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
+                    **model.reference_frame.pose_data(pose), 'contacts':updated.contacts,
+                    'checks':self._checks(updated.connection_types)})
+        return result, rebuilt, trial
+
+    def _snap_transform(self, model, targets, snaps, exact_failure):
+        """Generate connector-derived alternatives in original build order.
+
+        Branch only over explicitly snapped instances. Earlier selected parts
+        are represented at their candidate poses, never their old positions.
+        Every complete alternative goes through the exact final-state validator.
+        """
+        pieces = model.pieces
+        frame = model.reference_frame
+        selected = [(i,p) for i,p in enumerate(pieces) if p.id in snaps]
+        poses = dict(targets)
+        best_rank = None
+        best = []
+        ties = 0
+        branches = 0
+        truncated = False
+
+        def visit(depth, distance):
+            nonlocal best_rank, best, ties, branches, truncated
+            if truncated or (best_rank is not None and round(distance,6) > best_rank[0]):
+                return
+            if depth == len(selected):
+                result, rebuilt, trial = self._evaluate_transform(model, poses)
+                if not result['valid']:
+                    return
+                before = {p.id:p for p in pieces}
+                after = rebuilt if rebuilt is not None else pieces
+                retained = sum(len(set(before[p.id].contacts) & set(p.contacts))
+                               for p in after if p.id in targets)
+                contacts = sum(len(p.contacts) for p in after if p.id in targets)
+                rank = (round(distance,6), -retained, -contacts)
+                adjustments = []
+                for instance in snaps:
+                    delta = tuple(a-b for a,b in zip(frame.coordinates(poses[instance].translation),
+                                                    frame.coordinates(targets[instance].translation)))
+                    if any(abs(v) > 1e-6 for v in delta):
+                        adjustments.append({'instance_id':instance, 'delta_frame_ldu':delta})
+                result['snap'] = {'complete':True, 'adjustments':adjustments}
+                if best_rank is None or rank < best_rank:
+                    best_rank, best, ties = rank, [], 0
+                if rank == best_rank:
+                    ties += 1
+                    if len(best) < 4:
+                        best.append((result, rebuilt, trial))
+                return
+
+            order, piece = selected[depth]
+            target, snap = targets[piece.id], snaps[piece.id]
+            # The seed has no mounting contact and cannot be snapped.
+            prefix = [self.mechanics.placed(p.id, i, p.part_id, poses.get(p.id,p.pose))
+                      for i,p in enumerate(pieces[:order])]
+            candidates = {target:0.0}
+            if prefix:
+                for pose in self.mechanics.proposals(piece.part_id, prefix):
+                    d = snap.distance_squared(frame, target, pose)
+                    if d is not None:
+                        candidates[pose] = d
+                        if len(candidates) > MAX_SNAP_BRANCHES:
+                            truncated = True
+                            return
+            index = SpatialHash()
+            index.extend(prefix)
+            for pose,d in sorted(candidates.items(), key=lambda item:(item[1],item[0].translation,item[0].rotation)):
+                if best_rank is not None and round(distance+d,6) > best_rank[0]:
+                    break
+                if branches >= MAX_SNAP_BRANCHES:
+                    truncated = True
+                    break
+                branches += 1
+                if prefix:
+                    contacts, collision, _, _ = self.mechanics.check(piece.part_id, pose, index)
+                    if not contacts or collision != 'verified':
+                        continue
+                poses[piece.id] = pose
+                visit(depth+1, distance+d)
+            poses[piece.id] = target
+
+        visit(0,0.0)
+        if truncated:
+            return {**exact_failure, 'diagnostic':{'reason':'snap_search_limit'},
+                    'snap':{'complete':False}}, None, None
+        if not best:
+            return {**exact_failure, 'snap':{'complete':True, 'adjustments':[]}}, None, None
+        if ties > 1:
+            return {**exact_failure, 'diagnostic':{'reason':'ambiguous_snap'},
+                    'snap':{'complete':True, 'alternative_count':ties},
+                    'alternatives':[{'changes':r['changes'], 'snap':r['snap']} for r,_,_ in best]}, None, None
+        return best[0]
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -787,3 +912,4 @@ class Engine:
                 'bom': self._bom(model),
                 'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
             }
+

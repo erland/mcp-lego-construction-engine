@@ -9,6 +9,8 @@ from .mechanics import ROTATIONS
 LDU = Annotated[float, Field(ge=-20000, le=20000, allow_inf_nan=False)]
 Studs = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
 MAX_CHANGES = 16
+MAX_SNAP_BRANCHES = 256
+SNAP_AXES = ("right", "up", "forward")
 
 
 class StudShift(BaseModel):
@@ -25,12 +27,36 @@ class StudShift(BaseModel):
         return self
 
 
+class SnapTransform(BaseModel):
+    """Bounded correction of the requested pose; orientation never changes."""
+    model_config = ConfigDict(extra='forbid')
+    axes: Annotated[list[Literal['right', 'up', 'forward']], Field(min_length=1, max_length=3)] = Field(default_factory=lambda: ['up'])
+    max_distance_ldu: Annotated[float, Field(gt=0, le=80, allow_inf_nan=False)] = 20
+
+    @model_validator(mode='after')
+    def unique_axes(self):
+        if len(set(self.axes)) != len(self.axes):
+            raise ValueError('Snap axes must be distinct')
+        return self
+
+    def distance_squared(self, frame, target, candidate):
+        if any(abs(a-b) > 1e-6 for a,b in zip(target.rotation, candidate.rotation)):
+            return None
+        delta = tuple(a-b for a,b in zip(frame.coordinates(candidate.translation),
+                                        frame.coordinates(target.translation)))
+        if any(abs(d) > 1e-6 for axis,d in zip(SNAP_AXES, delta) if axis not in self.axes):
+            return None
+        distance = sum(d*d for d in delta)
+        return distance if distance <= self.max_distance_ldu**2 + 1e-6 else None
+
+
 class PartTransform(BaseModel):
     model_config = ConfigDict(extra='forbid')
     instance_id: str
     rotate_y_deg: Literal[-270, -180, -90, 0, 90, 180, 270] = 0
     translate_frame_ldu: tuple[LDU, LDU, LDU] | None = None
     translate_studs: StudShift | None = None
+    snap: SnapTransform | None = None
 
     @model_validator(mode='after')
     def one_translation(self):
@@ -50,3 +76,4 @@ class PartTransform(BaseModel):
         turn = Pose(ROTATIONS[(self.rotate_y_deg // 90) % 4])
         rotation = reference.compose(turn).compose(reference.inverse()).compose(Pose(original.rotation)).rotation
         return Pose(rotation, tuple(a+b for a,b in zip(original.translation, delta)))
+

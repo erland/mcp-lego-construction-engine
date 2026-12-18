@@ -230,6 +230,42 @@ inte med vid modellkopiering. Efter återställning eller annan mutation fungera
 `undo` som tidigare (tar bort den senast monterade delen). Ingen fullständig
 ändringshistorik eller gemensam rotationspunkt för en delgrupp införs här.
 
+#### Kopplingsmedveten korrigering (snap)
+
+Exakta korrigeringar är oförändrade som standard. Vid rotation av en redan
+monterad del rekommenderas `snap` för automatisk anpassning till kopplingshöjden:
+
+```json
+{"changes":[{"instance_id":"slope","rotate_y_deg":180,
+             "snap":{"axes":["up"],"max_distance_ldu":20}}],"dry_run":true}
+```
+
+Motorn behåller begärd orientering och utgår från den exakt begärda posen
+(inklusive eventuell explicit förskjutning). Enbart angivna ramaxlar får
+justeras: `up` är standard, `right` och `forward` måste tillåtas uttryckligen.
+Maximalt euklidiskt korrigeringsavstånd är normalt 20 LDU, högst 80 LDU.
+Befintlig kopplingsbaserad placeringsgenerering används i byggordning; redan
+monterade delar förbrukar inget lager och deras tidigare poser blockerar inte
+sökningen. Alla slutposer kontrolleras med samma validator, även olistade delar.
+Ingen olistad del följer med automatiskt. Ingen delkategori eller visst antal
+använda undersidesfästen krävs utöver befintliga mekaniska regler.
+
+Minsta sammanlagda kvadrerade korrigeringsavstånd prioriteras, därefter flest
+bibehållna kontaktinstanser och flest verifierade kontaktinstanser. Vid exakt
+giltig pose behövs ingen sökning. `snap.adjustments` redovisar korrigering
+relativt begärd pose; `resolved_changes` är ett direkt återanvändbart exakt
+anrop vid samma revision (tom lista betyder ingen mutation). En misslyckad
+strikt rotation utan explicit förskjutning kan ge `suggested_transform`
+med verifierade exakta ändringar, men tillämpar dem aldrig automatiskt.
+Likvärdiga alternativ ger `ambiguous_snap` och högst fyra verifierade
+alternativ med `resolved_changes` (eller `suggested_alternatives` vid strikt
+rotation). Välj en uttryckligen, eller precisera avsikten. Sökningen är begränsad
+till 256 kandidatgrenar; vid `snap_search_limit` är `snap.complete=false`
+och ingen ändring tillämpas. Sökningen är avgränsad till motorns stödda
+kopplingsfamiljer och ursprunglig byggordning; den bevisar ingen fysisk
+monteringsväg.
+
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
@@ -336,3 +372,4 @@ Compose behåller den namngivna volymen `engine-data`. Vid första starten hämt
 CI kör ett lokalt PostgreSQL-test som separat container utanför produktions-Compose, verifierar obligatoriska databasuppgifter, blockerad start vid felaktig migration, samt samma OAuth-session och MPD efter omdeployment. Release-workflowet använder samma kontroll innan image publiceras.
 
 Första starten behöver nå LDraws nedladdningsserver. Om servern byter ut det förväntade arkivet stoppas installationen vid hashkontrollen. Om du redan har det verifierade arkivet kan du förse containern med det som en skrivskyddad fil och sätta `LEGO_LDRAW_ARCHIVE` till sökvägen inne i containern. Docker Image-läget stöder även ett redan uppackat bibliotek monterat skrivskyddat på `/ldraw`.
+

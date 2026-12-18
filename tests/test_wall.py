@@ -358,6 +358,32 @@ class WallTest(unittest.TestCase):
         self.assertTrue(shifted['applied'],shifted)
         self.assertEqual([p['position_ldu'] for p in shifted['changes']],[[10,-8,10],[10,-16,10]])
 
+        # MCP schema and exact suggestion / snap on a real multilevel slope.
+        ref = {'model_id':(await call('create_model', inventory={'3666':1,'3023':1,'11477':1}))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3666', **ref)
+        revision = seed['revision']
+        for part, position, turn in [('3023',[0,-8,0],0),('11477',[20,-8,0],1)]:
+            options = await call('find_placements', expected_revision=revision, part_id=part,
+                                 position_ldu=position, quarter_turns=[turn], **ref)
+            mounted = await call('add_part', expected_revision=revision,
+                                 placement_id=options['candidates'][0]['placement_id'], **ref)
+            revision = mounted['revision']
+        slope = mounted['instance_id']
+        revision = (await call('set_model_frame', expected_revision=revision, forward='-z',
+                               up='-y',right='+x',**ref))['revision']
+        change = {'instance_id':slope,'rotate_y_deg':180}
+        exact = await call('transform_parts',expected_revision=revision,changes=[change],**ref)
+        self.assertFalse(exact['valid'])
+        self.assertEqual(exact['suggested_transform'][0]['translate_frame_ldu'],[0,-8,0])
+        snapped = await call('transform_parts',expected_revision=revision,
+                             changes=[{**change,'snap':{'axes':['up']}}],dry_run=True,**ref)
+        self.assertTrue(snapped['valid'],snapped)
+        self.assertEqual(snapped['snap']['adjustments'][0]['delta_frame_ldu'],[0,-8,0])
+        applied = await call('transform_parts',expected_revision=revision,
+                             changes=snapped['resolved_changes'],**ref)
+        self.assertTrue(applied['applied'],applied)
+        self.assertEqual(applied['changes'],snapped['changes'])
+
     async def exercise_part_preview(self, call, session, model_id):
         from lego_engine.mechanics import ROTATIONS
         snapshot = await call('inspect_model', model_id=model_id)
@@ -1929,3 +1955,4 @@ class WallTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
