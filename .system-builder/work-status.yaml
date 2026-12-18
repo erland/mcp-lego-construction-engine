@@ -1,6 +1,6 @@
-mode: CREATE
+mode: CHANGE
 next:
-  recommended: DEV-003
+  recommended: DEV-054
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -31,8 +31,13 @@ steps:
       coolify_compose_and_ldraw_ci: passed
       compose_verified_commit: 712517762231596daa85ef34ff643dcdd862b106
       compose_workflow_run: 49612077715
-      first_github_release_and_ghcr_pull: pending_user_release
-      live_google_chatgpt: pending_private_deployment
+      github_release_and_ghcr_publish: passed
+      release_tag: v0.3.8
+      release_workflow_run: 50370698024
+      live_authenticated_chatgpt_mcp: passed
+      live_observation: '2026-12-18: authenticated read of private model revision 145; 88 parts'
+      deployed_ghcr_image_identity: pending_manual_confirmation
+      fresh_google_login: pending_manual_confirmation
   DEV-004:
     title: Katalogdrivet stöd för upprätta studkopplingar
     status: completed
@@ -406,8 +411,46 @@ steps:
 
   DEV-053:
     title: Parvis geometrisk korrigering av falsk voxelfyllnad i studhålrum
-    status: in_progress
+    status: completed
     verification:
       local_seated_stud_cavity_regression: passed
       local_step38_and_mcp_regression: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: e5a0f06460ef281801eb0fa435b37b8b1c0a4138
+      workflow_run: 50370561458
+
+  DEV-054:
+    title: Entydig placeringssökning
+    status: planned
+
+  DEV-055:
+    title: Färgmedvetet inventarium
+    status: planned
+
+  DEV-056:
+    title: Identifiering av delar
+    status: planned
+
+  DEV-057:
+    title: Placeringsdiagnostik
+    status: planned
+
+  DEV-058:
+    title: Förbättrad visuell återkoppling
+    status: planned
+
+  DEV-059:
+    title: Atomära byggsteg
+    status: planned
+
+  DEV-060:
+    title: Delmodeller och upprepade konstruktioner
+    status: planned
+
+  DEV-061:
+    title: Samlad modellvalidering
+    status: planned
+
+  DEV-062:
+    title: Självständigt modellbyggande och acceptanstest
+    status: planned

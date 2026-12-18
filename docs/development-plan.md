@@ -1,0 +1,102 @@
+# Utvecklingsplan – effektivt LLM-stött modellbyggande
+
+Beslutsunderlag 2026-12-18. CHANGE-serie efter DEV-053. Status och verifieringsbevis ägs av `.system-builder/work-status.yaml`; README beskriver levererad funktionalitet.
+
+## Nuläge och målsättning
+
+Byggexperimentet med 60312 visade att den befintliga geometriska motorn kan hantera ett brett urval av stud-, sidostud-, clip/bar- och hjulkopplingar. De många korrigeringarna berodde både på faktiska mekaniska begränsningar (åtgärdade genom DEV-047–053) och på felaktigt delval, orientering och sökfrågor från klienten. En begränsad sökning som returnerar noll kandidater är inte ett bevis för att ingen giltig placering finns. `engine.py` har en gräns på 256 kontrollerade poser och returnerar `complete`, `truncated_by`, `filtered_out` och `rejected`. Modellram, relativa krav, symmetri, förhandsvisningar, atomära transformationer med pivot och delbyte finns redan (DEV-028–032, 040–046, 047, 050–051).
+
+Vid planeringstillfället är DEV-053 mergad i PR #55, commit e5a0f06460ef281801eb0fa435b37b8b1c0a4138, med godkänd main-CI 50370561458. Release v0.3.8 publicerades i körning 50370698024. En läsning från privat MCP bekräftade modellrevision 145, 88 monterade delar och 50943 vid LDraw [0,-48,-80], semantiskt [0,48,80], med verifierad studkontakt och överlappningskontroll. Detta är inte bevis för fullständig inventarieöverensstämmelse, monteringssekvens eller fysisk byggbarhet.
+
+Målet är att klienten ska kunna bygga självständigt med färre felaktiga val och färre anrop. Bevara FormBlocks/LDraw, den gemensamma mekaniska validatorn, revisionskontroll, kontoägande, PostgreSQL, MPD-format och befintliga API-kontrakt där möjligt. Motorn ska inte tolka en byggbeskrivning eller själv bestämma modellens design. LLM väljer avsedd del och konstruktion; motorn löser geometri, verifierar och förklarar; Renderer förblir separat.
+
+### Styrande krav
+
+- FR-01: Placering ska kunna uttryckas i modellram med hårda krav och mjuka rangordningsönskemål utan koordinatförväxling.
+- FR-02: Ett begränsat inventarium ska stödja verifierade del-/färgkombinationer och tydliga katalogmotsvarigheter.
+- FR-03: Klienten ska kunna bedöma och förklara ett monteringsförsök innan det sparas.
+- FR-04: Flera delar och återanvändbara konstruktioner ska kunna hanteras som atomära byggmoment med bevarad byggordning; förhandsgranskning får inte ändra modellen.
+- FR-05: Hela modellen ska kunna valideras och inventariet stämmas av med tydlig skillnad mellan godkänt, underkänt och ej verifierbart.
+- NFR-01: Ingen kringgång av kollisions-, kopplings-, lager-, revisions- eller åtkomstkontroller. Inga modellspecifika undantag.
+- NFR-02: Begränsade sökningar och svar, deterministisk rangordning, explicit ofullständighet; inga nya obligatoriska externa runtime-tjänster.
+- NFR-03: Befintliga modeller ska fortsätta att kunna läsas och modifieras; eventuella datamigreringar ska ha kompatibilitets- och persistensprov.
+- NFR-04: Återanvänd befintlig CI och regressioner. Nya tester ska vara fokuserade och normalt rymmas i befintlig CI; praktiska långkörningar på begäran.
+
+## Fas 1 – effektivare och säkrare modellbyggande
+
+### DEV-054 – Entydig placeringssökning
+- **Mål:** uppfylla FR-01, NFR-01/02.
+- **Beroende:** DEV-053 och befintlig modellram/relativa krav.
+- **Omfattning:** tydligare primärt semantiskt kontrakt (namngivna axlar eller tydligt avgränsade befintliga parametrar); bevara exakta LDraw-filter; skilj hårda krav från mjuka önskemål (centrering, område, längs/tvärs), prioritera relevanta poser före sökbudgeten. Redovisa filter, budget och resultatbegränsning utan att påstå total frånvaro av placering. Förtydliga `anchor_id` som faktisk instanskontakt, inte en deltyp. Uppdatera MCP-instruktionerna så klienten använder befintlig modellram och symmetristöd.
+- **Berör:** mcp_server, engine, model_frame, placement_intent, relative_constraints; README.
+- **Verifiering:** ekvivalenta LDraw/ramfrågor ger samma poser; oförenliga/okända parametrar avvisas tydligt; mjuka preferenser får aldrig åsidosätta hårda krav; budgetbegränsning är explicit även vid noll kandidater; riktad sökning hittar verifierad kandidat i ett fall där bred sökning begränsas; befintlig regression inklusive 50943 och negativt kollisionsfall.
+- **Klart:** dokumenterat kontrakt, deterministiska prov, full relevant CI PASS.
+
+### DEV-055 – Färgmedvetet inventarium
+- **Mål:** FR-02, NFR-03.
+- **Beroende:** DEV-054 (kan tekniskt genomföras självständigt).
+- **Omfattning:** stöd lager per kanonisk del/färg, behåll gamla delbaserade lager som separat dokumenterad semantik. Lagerkrav i sökning, montering, par, byte och ångring; använda/återstående antal samt export/inspektion. Lagring och kompatibel läsning av tidigare snapshots.
+- **Berör:** engine, MCP, PostgreSQL/snapshot, BOM och vid behov portal.
+- **Verifiering:** fel färg eller otillräckligt antal avvisas; giltigt färgbyte hanterar nettolager; batch är atomär; alias dubbelräknas inte; befintliga modeller kan öppnas och ändras; omstart bevarar lager.
+- **Klart:** schema, migration/kompatibilitet, dokumentation och CI PASS.
+
+### DEV-056 – Identifiering av delar
+- **Mål:** FR-02/03.
+- **Beroende:** DEV-055, befintliga källgrundade alias.
+- **Omfattning:** utred i liten skala tillförlitliga och tillåtna källor för Element ID (del + färg), Design ID, BrickLink/Rebrickable och LDraw. Versionshanterad lokal mappning där källan räcker; okända och tvetydiga ID:n rapporteras, aldrig gissas. Normalisera till lager med spårbarhet. Numrerad kompakt bildöversikt på ett begränsat antal katalogträffar från befintlig preview.
+- **Berör:** mechanics/katalog, MCP, preview, ev. offline-import; ingen obligatorisk nätåtkomst vid byggande.
+- **Verifiering:** kända och tvetydiga ID:n samt okända/ej stödda delar hanteras separat; samma fysiska variant räknas inte dubbelt; färg och antal bevaras; bildetiketter överensstämmer med metadata. Om källan inte räcker dokumenteras täckningsgap, ingen påhittad mappning.
+- **Klart:** verifierad källgrund, inventarieimport för stödda ID:n, relevant CI PASS.
+
+### DEV-057 – Placeringsdiagnostik
+- **Mål:** FR-03.
+- **Beroende:** DEV-054.
+- **Omfattning:** read-only förklaring av en angiven pose, även ogiltig. Återanvänd samma validator som commit. Redovisa matchande kopplingar, instans-ID, kollisionspar och verifierbar geometrisk evidens, okänd metadata samt varför filter/budget uteslöt resultat. Förslag på närliggande godkänd pose där sökningen tillåter det; inte automatisk ändring. Skilj faktisk kollision från okänd verifierbarhet.
+- **Berör:** mechanics, engine, MCP; ev. strukturerade diagnostiktyper.
+- **Verifiering:** giltig pose, real kollision, saknad kontakt, okänd metadata, filter och sökbudget; dry-run ändrar inte revision/lager; diagnostik och faktiska commitbeslut är konsistenta.
+- **Klart:** dokumenterad API-diagnostik och CI PASS.
+
+### DEV-058 – Förbättrad visuell återkoppling
+- **Mål:** FR-03, NFR-02.
+- **Beroende:** DEV-057 (diagnostiska markeringar).
+- **Omfattning:** utöka preview_model/placements/part med begränsade flervyer, fokusområde, valda/nytillkomna instanser, valfri dold skymmande geometri och kända fästpunkter; förhandsvisa transformationer utan commit. Transparenta material återges så långt preview-formatet tillåter. Kompakt instans-/områdesfiltrerad inspektion och valfri bild/ändringssammanfattning vid mutation. Behåll storleks- och åtkomstbegränsningar.
+- **Berör:** preview, part_preview, engine, MCP.
+- **Verifiering:** numrerade markeringar matchar instans-ID; dolda delar påverkar inte validering; korrekt revision/åtkomst; förhandsvisning muterar inte; transformerade alternativ är samma poser som validerats; bildstorlek och svar begränsade.
+- **Klart:** relevanta bild- och MCP-regressioner PASS. Kör en tidig praktisk nyttokontroll av fas 1 med ett nytt byggförsök i separat modell, mät antal anrop, korrigeringar och fel; avgör om fas 2 behöver justeras innan den startar.
+
+## Fas 2 – konstruktioner och samlad verifiering
+
+### DEV-059 – Atomära byggsteg
+- **Mål:** FR-04. **Beroende:** DEV-058 och tidig nyttokontroll.
+- **Omfattning:** begränsad grupp konkreta poser/placeringar, med referenser mellan delar i gruppen; validera i angiven ordning i temporärt index, förhandsvisa, commit som en revision med ett ångersteg. Ingen generell kombinationssökare. Spara byggstegsindelning för MPD; gamla modeller behåller tidigare ordning.
+- **Berör:** engine, MCP, snapshot, export, preview.
+- **Verifiering:** kopplingar inom steg, lager, kollision, stale revision, grupp-undo, persistens, korrekt MPD STEP. Ett ogiltigt objekt avvisar hela gruppen.
+- **Klart:** atomär grupp utan regressionsförlust, CI PASS.
+
+### DEV-060 – Delmodeller och upprepade konstruktioner
+- **Mål:** FR-04. **Beroende:** DEV-059.
+- **Omfattning:** pröva återanvändbar grupp med lokal referensram, gemensam stel transform, verifierad infästning mot huvudmodell och flera exemplar med individuellt lager. Återanvänd byggsteg och validator; inga flexibla eller dynamiska grupper. MPD ska bevara hierarki där det behövs.
+- **Berör:** engine, gruppdata, MCP, export, preview, snapshot.
+- **Verifiering:** bygg grupp separat, montera två exemplar, avvisa verklig gruppkollision och lagerbrist atomärt; korrekt orientering, omstart, undo och MPD i Renderer.
+- **Klart:** fokuserad gruppfunktion, CI PASS. Om omfattningen växer delas leveransen innan implementation, inte genom modellspecifik kod.
+
+### DEV-061 – Samlad modellvalidering
+- **Mål:** FR-05. **Beroende:** DEV-059/060 (eller tidigare om nyttokontrollen motiverar det).
+- **Omfattning:** read-only validering från aktuella poser, oberoende av cachade resultat; kopplingsgraf och frånkopplade komponenter, kollisioner, lager och kataloggap, byggordning där verifierbar. Tydliga separata resultat för okänt, fel och godkänt; fysisk stabilitet och monteringsväg påstås inte utan bevis.
+- **Berör:** mechanics, engine, MCP, rapport.
+- **Verifiering:** grundfall, negativt kollisionsfall, frånkopplad del, fel lager och okänd metadata; deterministisk rapport utan mutation; verifierad export.
+- **Klart:** samlad rapport och CI PASS.
+
+## Fas 3 – praktisk nyttovalidering
+
+### DEV-062 – Självständigt modellbyggande
+- **Mål:** verifiera faktisk nytta och avsluta eller omprioritera serien. **Beroende:** relevanta tidigare steg.
+- **Omfattning:** byggtest med ett referensfall i samma komplexitetsklass som 60312 utifrån tillhandahållet facit/inventarium; en originalbil med samma lager och ett oberoende fall med andra kopplingstyper. Använd separata modeller och befintlig MCP, inte specialprogrammering eller fördefinierade poser som lösning. Använd 60312-erfarenheter som regressionsevidens där tillåtet; håll mekaniska regressionsfall små och generella.
+- **Verifiering:** registrera genomförda byggmoment, korrekt inventarium, manuella korrigeringar, sökbegränsningar, MCP-anrop, tidsåtgång och tokenförbrukning där mätbar; redovisa baseline och versioner. Målsättning inga felaktiga del-/färgkombinationer i strikt lager och inga kringgångar av validatorn; färre anrop och korrigeringar än uppmätt baseline. Om baseline saknas redovisas detta, inte påhittad förbättringsprocent. Mekanisk verifiering är inte fysisk byggtest.
+- **Klart:** evidensrapport, reproducerbara relevanta regressioner och beslut om fortsättning; praktiska acceptansbrister förblir öppna.
+
+## Avgränsning och arbetsform
+
+Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
+
+Nästa rekommenderade implementation: DEV-054 efter merge av planerings-PR. Starta inte nästa DEV förrän föregående är verifierat eller uttryckligen avgränsat.
