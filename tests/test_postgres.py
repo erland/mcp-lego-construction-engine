@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
-from lego_engine.engine import Engine
+from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartReplacement, PartTransform
 from lego_engine.mechanics import Mechanics
@@ -76,6 +76,29 @@ class PostgresTest(unittest.TestCase):
             result = second.undo(model,4,owner=owner)
             self.assertEqual(result['undone'],'transform')
             self.assertEqual(result['instance_ids'],[item])
+            self.assertEqual(restart().inspect_model(model,include_geometry=True,owner=owner),{**before,'revision':5})
+
+    def test_pivot_rotation_survives_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)),
+                              storage=PostgresModels.from_env())
+            first = restart()
+            model = first.create_model(inventory={'4070':1,'3069b':1},owner=owner)['model_id']
+            anchor = first.seed_part(model,0,'4070',owner=owner)['instance_id']
+            opts = first.find_placements(model,1,'3069b',anchor_id=anchor,side_studs_only=True,
+                placement_filter=PlacementFilter(position_ldu=(0,0,-14),rotation_ldraw=(0,0,-1,-1,0,0,0,1,0)),
+                owner=owner)['candidates']
+            item = first.add_part(model,1,opts[0]['placement_id'],owner=owner)['instance_id']
+            first.set_model_frame(model,2,ModelFrame('-z','-y','+x'),owner=owner)
+            before = first.inspect_model(model,include_geometry=True,owner=owner)
+            result = first.transform_parts(model,3,[PartTransform(instance_id=item,rotate_z_deg=90,
+                                           pivot_local_ldu=(-10,8,0))],owner=owner)
+            self.assertTrue(result['applied'],result)
+            second = restart()
+            self.assertEqual(second.inspect_model(model,owner=owner)['pieces'][1]['position_ldu'],(10,10,-14))
+            self.assertEqual(second.undo(model,4,owner=owner)['instance_ids'],[item])
             self.assertEqual(restart().inspect_model(model,include_geometry=True,owner=owner),{**before,'revision':5})
 
     def test_replacement_undo_survives_restart(self):

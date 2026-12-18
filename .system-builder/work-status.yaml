@@ -376,8 +376,18 @@ steps:
 
   DEV-050:
     title: Atomärt byte av monterade delar och färger
-    status: in_progress
+    status: completed
     verification:
       local_replacement_regression: passed
+      local_mcp_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: bad6e24473fae7426c94e4467dd7d88e9ea9bae1
+      workflow_run: 50356896712
+
+  DEV-051:
+    title: Rotation kring horisontella axlar och explicit lokal pivot
+    status: in_progress
+    verification:
+      local_pivot_rotation_regression: passed
       local_mcp_regression: passed
       full_mcp_postgres_container_ci: pending

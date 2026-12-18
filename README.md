@@ -198,9 +198,24 @@ lagerantal och stegordning. Exempel på två individuella korrigeringar i ett an
 ],"dry_run":true}
 ```
 
-`rotate_y_deg` är en signerad kvartsvridning (−270 till +270 grader) runt den
-ramrelativa LDraw-Y-axeln (**nedåt**), med den enskilda delens origo som
-rotationscentrum. Positiva vinklar följer samma konvention som `quarter_turns_frame`.
+Ange en signerad kvartsvridning (−270 till +270 grader) runt en av de
+ramrelativa LDraw-axlarna: `rotate_x_deg` (**höger**), `rotate_y_deg`
+(**nedåt**, oförändrad konvention) eller `rotate_z_deg` (**bakåt**).
+Högst en axel får ha en vinkel skild från noll per ändring.
+Standard är delens origo som rotationscentrum. Med `pivot_local_ldu: [x,y,z]`
+kan du välja ett annat centrum i delens **ursprungliga lokala LDraw-koordinater**,
+till exempel ett anti-stud-centrum från `preview_part(show_connectors=true)`.
+Axeln är fortfarande ramrelativ, inte delrelativ. Välj den ramaxel som ligger
+längs kopplingsaxeln när du vill vrida runt en befintlig stud. Positiv vinkel
+följer högerhandsregeln runt den angivna axeln. Pivoten står still i modellen
+under rotationen, vilket kan flytta delens origo. Den är en geometrisk punkt,
+inte en ny kontakt eller ett undantag från mekanisk validering.
+
+```json
+{"changes":[{"instance_id":"side_light","rotate_z_deg":90,
+             "pivot_local_ldu":[-10,8,0]}],"dry_run":true}
+```
+
 Delen roteras först och förskjuts sedan. `translate_studs` anger icke-negativa
 horisontella avstånd i `right`, `left`, `forward`, `backward` (20 LDU per stud).
 Använd alternativt `translate_frame_ldu: [right, up, forward]` för signerade
@@ -269,7 +284,8 @@ monterad del rekommenderas `snap` för automatisk anpassning till kopplingshöjd
 ```
 
 Motorn behåller begärd orientering och utgår från den exakt begärda posen
-(inklusive eventuell explicit förskjutning). Enbart angivna ramaxlar får
+(inklusive eventuell pivot och explicit förskjutning). Snap kan förskjuta
+pivoten men ändrar aldrig orienteringen. Enbart angivna ramaxlar får
 justeras: `up` är standard, `right` och `forward` måste tillåtas uttryckligen.
 Maximalt euklidiskt korrigeringsavstånd är normalt 20 LDU, högst 80 LDU.
 Befintlig kopplingsbaserad placeringsgenerering används i byggordning; redan
@@ -282,7 +298,8 @@ Minsta sammanlagda kvadrerade korrigeringsavstånd prioriteras, därefter flest
 bibehållna kontaktinstanser och flest verifierade kontaktinstanser. Vid exakt
 giltig pose behövs ingen sökning. `snap.adjustments` redovisar korrigering
 relativt begärd pose; `resolved_changes` är ett direkt återanvändbart exakt
-anrop vid samma revision (tom lista betyder ingen mutation). En misslyckad
+anrop vid samma revision, med samma rotationsaxel och pivot samt
+förskjutning från det roterade läget (tom lista betyder ingen mutation). En misslyckad
 strikt rotation utan explicit förskjutning kan ge `suggested_transform`
 med verifierade exakta ändringar, men tillämpar dem aldrig automatiskt.
 Likvärdiga alternativ ger `ambiguous_snap` och högst fyra verifierade

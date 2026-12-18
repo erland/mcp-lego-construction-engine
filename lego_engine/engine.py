@@ -672,10 +672,8 @@ class Engine:
             snaps = {c.instance_id:c.snap for c in changes if c.snap is not None}
             def resolved(rows):
                 by_instance = {row['instance_id']:row for row in rows}
-                return [{'instance_id':c.instance_id, 'rotate_y_deg':c.rotate_y_deg,
-                         'translate_frame_ldu':tuple(a-b for a,b in zip(
-                             model.reference_frame.coordinates(by_instance[c.instance_id]['position_ldu']),
-                             model.reference_frame.coordinates(by_id[c.instance_id].pose.translation)))}
+                return [c.resolved(model.reference_frame, by_id[c.instance_id].pose,
+                                   by_instance[c.instance_id]['position_ldu'])
                         for c in changes if c.instance_id in by_instance]
             if not result['valid']:
                 if snaps:
@@ -684,7 +682,7 @@ class Engine:
                     # An exact rotation never silently snaps. Offer only a fully
                     # validated vertical correction for pure rotation requests.
                     suggestions = {c.instance_id:SnapTransform() for c in changes
-                                   if c.rotate_y_deg and c.translate_frame_ldu is None
+                                   if any(c.angles) and c.translate_frame_ldu is None
                                    and c.translate_studs is None}
                     if suggestions:
                         suggestion, _, _ = self._snap_transform(model, poses, suggestions, result)

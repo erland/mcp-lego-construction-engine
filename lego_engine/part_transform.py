@@ -1,13 +1,14 @@
-"""Explicit rigid corrections around instance origins in the model frame."""
+"""Explicit rigid corrections around instance origins or local pivots."""
 from typing import Annotated, Literal
 
 from app.connect import Pose
+from app.connect.vec import rotation_about
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .mechanics import ROTATIONS
 
 LDU = Annotated[float, Field(ge=-20000, le=20000, allow_inf_nan=False)]
 Studs = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
+QuarterTurn = Literal[-270, -180, -90, 0, 90, 180, 270]
 MAX_CHANGES = 16
 MAX_SNAP_BRANCHES = 256
 SNAP_AXES = ("right", "up", "forward")
@@ -53,7 +54,10 @@ class SnapTransform(BaseModel):
 class PartTransform(BaseModel):
     model_config = ConfigDict(extra='forbid')
     instance_id: str
-    rotate_y_deg: Literal[-270, -180, -90, 0, 90, 180, 270] = 0
+    rotate_x_deg: QuarterTurn = 0
+    rotate_y_deg: QuarterTurn = 0
+    rotate_z_deg: QuarterTurn = 0
+    pivot_local_ldu: tuple[LDU, LDU, LDU] | None = None
     translate_frame_ldu: tuple[LDU, LDU, LDU] | None = None
     translate_studs: StudShift | None = None
     snap: SnapTransform | None = None
@@ -62,7 +66,42 @@ class PartTransform(BaseModel):
     def one_translation(self):
         if self.translate_studs is not None and self.translate_frame_ldu is not None:
             raise ValueError('Choose translate_frame_ldu or translate_studs, not both')
+        if sum(bool(angle) for angle in self.angles) > 1:
+            raise ValueError('Choose at most one nonzero rotation axis per change')
+        if self.pivot_local_ldu is not None and not any(self.angles):
+            raise ValueError('A pivot requires a nonzero rotation')
         return self
+
+    @property
+    def angles(self):
+        return self.rotate_x_deg, self.rotate_y_deg, self.rotate_z_deg
+
+    def rotated_pose(self, frame, original):
+        # Frame-aligned LDraw axes: X=right, Y=down, Z=back.
+        # Apply the world-space turn to the orientation, preserving the
+        # original world point corresponding to the chosen local pivot.
+        reference = Pose(frame.ldraw_pose().rotation)
+        axis_index = next((i for i,angle in enumerate(self.angles) if angle),1)
+        axis = tuple(float(i == axis_index) for i in range(3))
+        turn = Pose(rotation_about(axis, self.angles[axis_index] // 90))
+        rotation = reference.compose(turn).compose(reference.inverse()).compose(Pose(original.rotation))
+        pivot = self.pivot_local_ldu or (0,0,0)
+        origin = tuple(a-b for a,b in zip(original.point(pivot),rotation.point(pivot)))
+        return Pose(rotation.rotation, origin)
+
+    def resolved(self, frame, original, position):
+        """Return a replayable exact request, retaining rotation and pivot."""
+        rotated = self.rotated_pose(frame, original)
+        delta = tuple(a-b for a,b in zip(frame.coordinates(position),frame.coordinates(rotated.translation)))
+        result = {'instance_id':self.instance_id, 'rotate_y_deg':self.rotate_y_deg,
+                  'translate_frame_ldu':delta}
+        if self.rotate_x_deg:
+            result['rotate_x_deg'] = self.rotate_x_deg
+        if self.rotate_z_deg:
+            result['rotate_z_deg'] = self.rotate_z_deg
+        if self.pivot_local_ldu is not None:
+            result['pivot_local_ldu'] = self.pivot_local_ldu
+        return result
 
     def pose(self, frame, original):
         shift = self.translate_frame_ldu or (0, 0, 0)
@@ -70,12 +109,7 @@ class PartTransform(BaseModel):
             s = self.translate_studs
             shift = (20*(s.right-s.left), 0, 20*(s.forward-s.backward))
         delta = tuple(sum(axis[i]*value for axis, value in zip(frame.vectors, shift)) for i in range(3))
-        # Conjugate the quarter turn by the frame's proper LDraw orientation.
-        # Zero translation here: rotate about the part's own origin, not the frame origin.
-        reference = Pose(frame.ldraw_pose().rotation)
-        turn = Pose(ROTATIONS[(self.rotate_y_deg // 90) % 4])
-        rotation = reference.compose(turn).compose(reference.inverse()).compose(Pose(original.rotation)).rotation
-        return Pose(rotation, tuple(a+b for a,b in zip(original.translation, delta)))
+        return self.rotated_pose(frame, original).moved(delta)
 
 
 
