@@ -179,6 +179,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_clips(call)
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
+        await self.exercise_roof_bridge(call)
         await self.exercise_targeted_60312(call, session)
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
@@ -934,6 +935,27 @@ class WallTest(unittest.TestCase):
         self.assertEqual(export['mpd'].splitlines().count('0 STEP'), 3)
         if out := os.environ.get('BODYWORK_MPD'):
             Path(out).write_bytes(export['mpd'].encode())
+
+    async def exercise_roof_bridge(self, call):
+        ref = {'model_id':(await call('create_model',inventory={'3035':1,'57783':2,'45677':1,'2431':1}))['model_id']}
+        await call('seed_part',expected_revision=0,part_id='3035',**ref)
+        windows = []
+        for revision,x,turn in ((1,-50,1),(2,50,3)):
+            choices = await call('find_placements',expected_revision=revision,part_id='57783',
+                                 position_ldu=[x,-32,0],quarter_turns=[turn],**ref)
+            windows.append((await call('add_part',expected_revision=revision,
+                           placement_id=choices['candidates'][0]['placement_id'],**ref))['instance_id'])
+        result = await call('find_placements',expected_revision=3,part_id='45677',
+                            position_ldu=[30,-48,0],quarter_turns=[1],**ref)
+        self.assertEqual(len(result['candidates']),1,result)
+        roof = result['candidates'][0]
+        self.assertEqual(set(roof['contacts']),set(windows))
+        self.assertEqual(roof['checks']['formblocks_overlap'],'verified')
+        roof_id = (await call('add_part',expected_revision=3,placement_id=roof['placement_id'],**ref))['instance_id']
+        tile = await call('find_placements',expected_revision=4,part_id='2431',
+                          position_ldu=[30,-56,0],quarter_turns=[1],**ref)
+        self.assertEqual(tile['candidates'][0]['contacts'],[roof_id])
+        await call('add_part',expected_revision=4,placement_id=tile['candidates'][0]['placement_id'],**ref)
 
     async def exercise_city_wheels(self, call):
         parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020', '98835']

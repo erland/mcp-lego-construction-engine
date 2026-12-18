@@ -90,6 +90,15 @@ Motorn härleder delens möjliga spegelaxlar från hörnpunkterna i komplett LDr
 
 För slopes vars undersideskopplingar bara beskriver rörens centrum kan motorn också känna igen studrader mellan rören och ytterväggarna. Den utgår från delens studrutnät och kräver en öppen infart, en anliggningsyta och omslutande kontakter i meshen. MCP-provet monterar sidomodulerna från steg 7 i 60312 på chassit och provar även `72454` med samma regel.
 
+För `Wedge` kompletteras även redan delvis identifierade undersidesrader på
+den nedersta monteringsnivån med geometriskt verifierade partiella studfästen.
+Samma kontroll av fri studinfart, anliggningsyta och omslutande kontakter används;
+ett tomt hålrum utan gripytor blir inte ett fäste. Inga befintliga fästen tas bort.
+Regressionen monterar taket `45677` över båda vindrutorna `57783` från steg 36
+i 60312, inklusive ljusrampen, och provar kompletterade fästen på `43712`,
+`41747` och `41748` samt negativa fall. Slutlig kollision och monteringskontakt
+kontrolleras fortfarande av samma validator.
+
 Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Fysisk passform, rullning och andra typer av hjulpinnar återstår att verifiera.
 
 Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och LDraw-primitivernas explicita klicktänder. Motorn föreslår och kontrollerar stödda vinkellägen var för sig. `hinge_angles_deg` redovisar öppningsvinkeln mellan halvorna, där 180° betyder att de ligger platt åt varsitt håll. För varianter där tänderna bara finns som inlinad geometri kan motorn sakna verifierade klicklägen. Fysisk passform och rörelsen mellan lägena är oprövade.

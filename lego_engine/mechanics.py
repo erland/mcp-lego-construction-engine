@@ -257,7 +257,7 @@ class Mechanics:
                 if part.category.casefold() == 'wing':
                     combined = tuple(merge(combined))
                 return replace(info, connectors=combined)
-        if part is not None and info.found and part.category.casefold() in {'tile', 'slope'}:
+        if part is not None and info.found and part.category.casefold() in {'tile', 'slope', 'wedge'}:
             category = part.category.casefold()
             underside = tuple(c for c in info.connectors if underside_stud_socket(c))
             # Tube centres can hold offset studs but don't describe the
@@ -268,7 +268,7 @@ class Mechanics:
             # Existing sockets can cover only the lowest mounting plane.
             # Recover recessed sockets independently of that partial result.
             recessed_only = category == 'slope' and bool(underside) and not tube_only
-            if not underside or tube_only or recessed_only:
+            if category == 'wedge' or not underside or tube_only or recessed_only:
                 sockets = curved_sockets.sockets(
                     self.service, info, category, tube_only=tube_only,
                     recessed_only=recessed_only)

@@ -386,8 +386,18 @@ steps:
 
   DEV-051:
     title: Rotation kring horisontella axlar och explicit lokal pivot
-    status: in_progress
+    status: completed
     verification:
       local_pivot_rotation_regression: passed
       local_mcp_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 234da6632bd53738ebf90a392aed63a2300d86d7
+      workflow_run: 50358841059
+
+  DEV-052:
+    title: Geometriskt verifierade partiella undersidesfästen för Wedge
+    status: in_progress
+    verification:
+      local_wedge_socket_regression: passed
+      local_step36_roof_and_mcp_regression: passed
       full_mcp_postgres_container_ci: pending
