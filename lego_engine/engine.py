@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 
+from .inventory import ColorInventoryEntry
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .model_frame import ModelFrame
@@ -82,6 +83,7 @@ class Model:
     allowed: frozenset[str] | None
     owner: str | None = None
     inventory: dict[str, int] | None = None
+    color_inventory: dict[tuple[str, int], int] | None = None
     revision: int = 0
     name: str | None = None
     reference_frame: ModelFrame | None = None
@@ -99,18 +101,29 @@ class Engine:
         self.models: dict[str, Model] = {}
         self.lock = RLock()
 
-    def create_model(self, allowed_parts=None, *, inventory=None, name=None, owner=None):
+    def create_model(self, allowed_parts=None, *, inventory=None, color_inventory=None, name=None, owner=None):
         with self.lock:
             parts = None if allowed_parts is None else frozenset(allowed_parts)
+            if inventory is not None and color_inventory is not None:
+                raise ValueError('Choose inventory or color_inventory, not both')
             stock = None if inventory is None else dict(inventory)
             if stock is not None and any(type(count) is not int or count < 0 for count in stock.values()):
                 raise ValueError('Inventory quantities must be non-negative integers')
-            declared = set(parts or ()) | set(stock or ())
+            entries = None if color_inventory is None else [
+                ColorInventoryEntry.model_validate(row) for row in color_inventory]
+            declared = set(parts or ()) | set(stock or ()) | {row.part_id for row in entries or ()}
             unsupported = sorted(part for part in declared if not self.mechanics.capabilities(part))
             if unsupported:
                 raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
+            colored = None if entries is None else {}
+            for row in entries or ():
+                self._validate_color(row.color, physical=True)
+                key = (self.mechanics.canonical_part_id(row.part_id), row.color)
+                if key in colored:
+                    raise ValueError(f'Duplicate canonical color inventory entry: {key[0]} color {key[1]}')
+                colored[key] = row.quantity
             model_id = uuid4().hex
-            model = Model(parts, owner=owner, inventory=stock, name=self._name(name))
+            model = Model(parts, owner=owner, inventory=stock, color_inventory=colored, name=self._name(name))
             if self.storage is not None:
                 self.storage.create(model_id, owner, self._snapshot(model))
             self.models[model_id] = model
@@ -121,6 +134,9 @@ class Engine:
         return {
             'allowed': None if model.allowed is None else sorted(model.allowed),
             'inventory': model.inventory,
+            **({'color_inventory': [{'part_id': part, 'color': color, 'quantity': count}
+                                    for (part, color), count in sorted(model.color_inventory.items())]}
+               if model.color_inventory is not None else {}),
             'name': model.name,
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
             'pieces': Engine._piece_rows(model.pieces),
@@ -136,7 +152,11 @@ class Engine:
     def _restore(self, owner, revision, snapshot):
         allowed = snapshot['allowed']
         model = Model(None if allowed is None else frozenset(allowed), owner=owner,
-                      inventory=snapshot['inventory'], revision=revision, name=snapshot.get('name'),
+                      inventory=snapshot['inventory'],
+                      color_inventory=({(row['part_id'], row['color']): row['quantity']
+                                        for row in snapshot['color_inventory']}
+                                       if snapshot.get('color_inventory') is not None else None),
+                      revision=revision, name=snapshot.get('name'),
                       reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
                       transform_undo=snapshot.get('transform_undo'))
         for row in snapshot['pieces']:
@@ -224,26 +244,46 @@ class Engine:
             del self.models[model_id]
 
     def _bom(self, model):
-        totals = Counter((self.mechanics.catalog_part(piece.part_id).ldraw_id, piece.color)
+        totals = Counter(((self.mechanics.canonical_part_id(piece.part_id) if model.color_inventory is not None
+                           else self.mechanics.catalog_part(piece.part_id).ldraw_id), piece.color)
                          for piece in model.pieces)
         return [{'part_id': part, 'color': color, 'quantity': count}
                 for (part, color), count in sorted(totals.items())]
 
     @staticmethod
-    def _inventory(model):
-        if model.inventory is None:
+    def _inventory_mode(model):
+        return 'color' if model.color_inventory is not None else 'part' if model.inventory is not None else 'unlimited'
+
+    def _stock_key(self, model, part_id, color):
+        return ((self.mechanics.canonical_part_id(part_id), color)
+                if model.color_inventory is not None else part_id)
+
+    @staticmethod
+    def _stock(model):
+        return model.color_inventory if model.color_inventory is not None else model.inventory
+
+    @staticmethod
+    def _stock_fields(key):
+        return {'part_id':key[0], 'color':key[1]} if isinstance(key, tuple) else {'part_id':key}
+
+    def _usage(self, model, pieces):
+        return Counter(self._stock_key(model, p.part_id, p.color) for p in pieces)
+
+    def _inventory(self, model):
+        stock = self._stock(model)
+        if stock is None:
             return None
-        used = Counter(piece.part_id for piece in model.pieces)
-        return [{'part_id': part_id, 'total': count, 'used': used[part_id],
-                 'remaining': count - used[part_id]}
-                for part_id, count in sorted(model.inventory.items())]
+        used = self._usage(model, model.pieces)
+        return [{**self._stock_fields(key), 'total': count, 'used': used[key],
+                 'remaining': count - used[key]}
+                for key, count in sorted(stock.items())]
 
     def model_details(self, model_id, *, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
             return {'model_id': model_id, 'name': model.name, 'revision': model.revision,
                     'piece_count': len(model.pieces), 'bom': self._bom(model),
-                    'inventory': self._inventory(model),
+                    'inventory': self._inventory(model), 'inventory_mode': self._inventory_mode(model),
                     'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
 
     def _part(self, model, part_id, color):
@@ -251,29 +291,31 @@ class Engine:
             raise ValueError('Part is not allowed in this model')
         if not self.mechanics.capabilities(part_id):
             raise ValueError('Part is unsupported for the current placement families')
-        if color == 24 or (color != 16 and self.mechanics.library.colours().get(color) is None):
-            raise ValueError('Unknown or invalid LDraw part color')
+        self._validate_color(color)
 
-    @staticmethod
-    def _inventory_shortage(model, part_id, required):
-        if model.inventory is None:
+    def _validate_color(self, color, *, physical=False):
+        if (type(color) is not int or color == 24 or (physical and color == 16)
+                or (color != 16 and self.mechanics.library.colours().get(color) is None)):
+            raise ValueError('Unknown or invalid LDraw part color' + (' for color inventory' if physical else ''))
+
+    def _inventory_shortage(self, model, part_id, color, required):
+        stock = self._stock(model)
+        if stock is None:
             return None
-        used = sum(piece.part_id == part_id for piece in model.pieces)
-        remaining = model.inventory.get(part_id, 0) - used
+        key = self._stock_key(model, part_id, color)
+        remaining = stock.get(key, 0) - self._usage(model, model.pieces)[key]
         if remaining < required:
-            return {'part_id': part_id, 'required': required, 'remaining': remaining}
+            return {**self._stock_fields(key), 'required': required, 'remaining': remaining}
         return None
 
-    @classmethod
-    def _require_inventory(cls, model, part_id, required):
-        shortage = cls._inventory_shortage(model, part_id, required)
+    def _require_inventory(self, model, part_id, color, required):
+        shortage = self._inventory_shortage(model, part_id, color, required)
         if shortage is not None:
-            raise ValueError(f'Insufficient inventory for {part_id}: '
+            raise ValueError(f'Insufficient inventory for {part_id} (color {color}): '
                              f'requires {required}, {shortage["remaining"]} remaining')
 
-    @classmethod
-    def _inventory_search_result(cls, model, part_id, required):
-        shortage = cls._inventory_shortage(model, part_id, required)
+    def _inventory_search_result(self, model, part_id, color, required):
+        shortage = self._inventory_shortage(model, part_id, color, required)
         if shortage is None:
             return None
         return {'revision': model.revision, 'candidates': [], 'rejected': {}, 'filtered_out': 0,
@@ -282,7 +324,7 @@ class Engine:
 
     def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *,
                    required_connections=None, min_size_ldu=None, max_size_ldu=None,
-                   allow_horizontal_rotation=True, minimum_quantity=None, owner=None):
+                   allow_horizontal_rotation=True, minimum_quantity=None, color=None, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
             if not 1 <= limit <= 64 or offset < 0:
@@ -296,21 +338,39 @@ class Engine:
                 lo > hi for lo, hi in zip(min_size_ldu, max_size_ldu)
             ):
                 raise ValueError('Minimum size must not exceed maximum size')
+            if color is not None:
+                self._validate_color(color, physical=True)
             required = set(required_connections or ())
             query = ' '.join(query.casefold().split())
             category = category.strip().casefold() if category else None
-            used = Counter(piece.part_id for piece in model.pieces) if model.inventory is not None else None
-            if model.inventory is not None:
+            stock = self._stock(model)
+            used = self._usage(model, model.pieces) if stock is not None else None
+            if model.color_inventory is not None:
+                # A canonical stock row is listed once per color. Preserve an
+                # explicit alias query/allowlist when selecting its lookup ID.
+                ids = {}
+                for part_id in sorted(model.allowed if model.allowed is not None
+                                      else {part for part, _ in stock}):
+                    canonical = self.mechanics.canonical_part_id(part_id)
+                    if canonical not in ids or part_id == canonical:
+                        ids[canonical] = part_id
+                match = self.mechanics.catalog_part(query) if query else None
+                if match is not None and (model.allowed is None or query in model.allowed):
+                    ids[self.mechanics.canonical_part_id(query)] = query
+                catalog = ((self.mechanics.catalog_part(ids[part]), c, stock[(part, c)] - used[(part, c)])
+                           for part, c in sorted(stock) if part in ids and (color is None or c == color))
+            elif model.inventory is not None:
                 ids = model.inventory.keys()
                 if model.allowed is not None:
                     ids = ids & model.allowed
-                catalog = (self.mechanics.catalog_part(part) for part in sorted(ids))
+                catalog = ((self.mechanics.catalog_part(part), None, stock[part] - used[part])
+                           for part in sorted(ids))
             elif model.allowed is not None:
-                catalog = (self.mechanics.catalog_part(part) for part in sorted(model.allowed))
+                catalog = ((self.mechanics.catalog_part(part), None, None) for part in sorted(model.allowed))
             elif query and (match := self.mechanics.catalog_part(query)) is not None:
-                catalog = (match,)
+                catalog = ((match, None, None),)
             else:
-                catalog = self.mechanics.catalog
+                catalog = ((part, None, None) for part in self.mechanics.catalog)
 
             def size_matches(size):
                 orientations = (size, (size[2], size[1], size[0])) if allow_horizontal_rotation else (size,)
@@ -321,12 +381,11 @@ class Engine:
                 )
 
             def matching():
-                for part in catalog:
+                for part, stock_color, remaining in catalog:
                     if part is None or (category is not None and part.category.casefold() != category):
                         continue
                     if query not in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description}'.casefold().split()):
                         continue
-                    remaining = None if used is None else model.inventory[part.part_id] - used[part.part_id]
                     if minimum_quantity is not None and remaining is not None and remaining < minimum_quantity:
                         continue
                     connections = self.mechanics.capabilities(part.part_id)
@@ -337,7 +396,9 @@ class Engine:
                         continue
                     yield {'part_id': part.part_id, 'description': part.description, 'category': part.category,
                            'ldraw_id': part.ldraw_id, 'connections': connections, 'size_ldu': size,
-                           **({'quantity_remaining': remaining} if used is not None else {})}
+                           **({'color': stock_color, 'canonical_part_id': self.mechanics.canonical_part_id(part.part_id)}
+                              if stock_color is not None else {}),
+                           **({'quantity_remaining': remaining} if stock is not None else {})}
 
             return list(islice(matching(), offset, offset + limit))
 
@@ -370,7 +431,7 @@ class Engine:
             self._part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
-            self._require_inventory(model, part_id, 1)
+            self._require_inventory(model, part_id, color, 1)
             return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
@@ -408,7 +469,7 @@ class Engine:
             if preferences is not None:
                 moving_bounds = self.mechanics.info(part_id).shape.bounds
                 preferences.prepare(model.reference_frame, moving_bounds)
-            if (shortage := self._inventory_search_result(model, part_id, 1)) is not None:
+            if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
                 return shortage
             found = []
             rejected = Counter()
@@ -551,7 +612,7 @@ class Engine:
             if negative_constraints is not None:
                 moving_bounds = self.mechanics.info(part_id).shape.bounds
                 references = negative_constraints.prepare(model.reference_frame, model.index, moving_bounds)
-            if (shortage := self._inventory_search_result(model, part_id, 2)) is not None:
+            if (shortage := self._inventory_search_result(model, part_id, color, 2)) is not None:
                 return shortage
             part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(part_id).name)
             if not part_axes:
@@ -656,7 +717,7 @@ class Engine:
             seats = model.pair_candidates.get(pair_id)
             if seats is None:
                 raise ValueError('Unknown placement pair at this revision')
-            self._require_inventory(model, seats[0].part_id, len(seats))
+            self._require_inventory(model, seats[0].part_id, seats[0].color, len(seats))
             placed = [self.mechanics.placed(p.id, len(model.pieces) + i, p.part_id, p.pose)
                       for i, p in enumerate(seats)]
             try:
@@ -692,7 +753,7 @@ class Engine:
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
             self._part(model, candidate.part_id, candidate.color)
-            self._require_inventory(model, candidate.part_id, 1)
+            self._require_inventory(model, candidate.part_id, candidate.color, 1)
             contacts, collision, connection_types, hinge_angles = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
@@ -765,14 +826,15 @@ class Engine:
                 if (part_id, color) != (old.part_id, old.color):
                     edits[old.id] = replace(old, part_id=part_id, color=color)
             # Check net stock of the entire final assembly, not intermediate edits.
-            if model.inventory is not None:
-                used = Counter(edits.get(p.id, p).part_id for p in model.pieces)
-                for part_id, count in sorted(used.items()):
-                    available = model.inventory.get(part_id, 0)
+            stock = self._stock(model)
+            if stock is not None:
+                used = self._usage(model, (edits.get(p.id, p) for p in model.pieces))
+                for key, count in sorted(used.items()):
+                    available = stock.get(key, 0)
                     if count > available:
                         return {'revision':model.revision, 'valid':False, 'applied':False,
                                 'changes':[], 'diagnostic':{'reason':'insufficient_inventory',
-                                'part_id':part_id, 'required_total':count, 'available_total':available}}
+                                **self._stock_fields(key), 'required_total':count, 'available_total':available}}
             result, rebuilt, trial = self._evaluate_edits(model, edits, replacement=True)
             if not result['valid'] or dry_run or not result['changes']:
                 return result
@@ -970,8 +1032,10 @@ class Engine:
                 for p in model.pieces
             ]}
             result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
-            if model.inventory is not None:
+            if self._stock(model) is not None:
                 result['inventory'] = self._inventory(model)
+                if model.color_inventory is not None:
+                    result['inventory_mode'] = 'color'
             if model.name is not None:
                 result['name'] = model.name
             return result
@@ -994,6 +1058,8 @@ class Engine:
                 'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
                 'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
                 'bom': self._bom(model),
+                **({'inventory': self._inventory(model), 'inventory_mode': 'color'}
+                   if model.color_inventory is not None else {}),
                 'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
             }
 

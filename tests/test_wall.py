@@ -187,6 +187,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_symmetric_clearance(call, session)
         await self.exercise_frame_mirror(call)
         await self.exercise_inventory_counts(call)
+        await self.exercise_color_inventory(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
         await self.exercise_heavy_wheels(call)
@@ -1163,6 +1164,35 @@ class WallTest(unittest.TestCase):
         await call('seed_part', expected_revision=0, part_id='3024',
                    expect_error='Insufficient inventory', **alias)
         await call('seed_part', expected_revision=0, part_id='3023', **alias)
+
+    async def exercise_color_inventory(self, call):
+        stock = [{'part_id':'3020','color':7,'quantity':1},
+                 {'part_id':'3023','color':4,'quantity':1},
+                 {'part_id':'3023b','color':1,'quantity':1}]
+        await call('create_model', color_inventory=stock+[{'part_id':'3023b','color':4,'quantity':1}],
+                   expect_error='Duplicate canonical')
+        await call('create_model', color_inventory=stock, inventory={}, expect_error='Choose inventory')
+        await call('create_model', color_inventory=[{'part_id':'3020','color':4,'quantity':True}],
+                   expect_error='validation error')
+        ref = {'model_id':(await call('create_model', color_inventory=stock))['model_id']}
+        await call('seed_part', **ref, expected_revision=0, part_id='3020', color=4,
+                   expect_error='Insufficient inventory')
+        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020', color=7)
+        rows = (await call('list_parts', **ref, query='3023', color=4, minimum_quantity=1))['result']
+        self.assertEqual([(r['canonical_part_id'],r['color'],r['quantity_remaining']) for r in rows],
+                         [('3023b',4,1)])
+        opts = await call('find_placements', **ref, expected_revision=1, part_id='3023b', color=4,
+                          anchor_id=seed['instance_id'])
+        added = await call('add_part', **ref, expected_revision=1, placement_id=opts['candidates'][0]['placement_id'])
+        exhausted = await call('find_placements', **ref, expected_revision=2,part_id='3023', color=4,
+                               anchor_id=seed['instance_id'])
+        self.assertEqual(exhausted['inventory'],{'part_id':'3023b','color':4,'required':1,'remaining':0})
+        change = [{'instance_id':added['instance_id'],'color':1}]
+        self.assertTrue((await call('replace_parts', **ref, expected_revision=2,changes=change))['applied'])
+        state = await call('inspect_model', **ref)
+        self.assertEqual(state['inventory_mode'],'color')
+        self.assertEqual((await call('export_model', **ref, expected_revision=3))['inventory'],state['inventory'])
+        self.assertEqual((await call('undo', **ref, expected_revision=3))['undone'],'replacement')
 
     async def exercise_symmetric_clearance(self, call, session):
         # Two individually valid 2x3 bricks can intersect across the mirror

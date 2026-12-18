@@ -33,6 +33,40 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_color_inventory_survives_restart_and_legacy_snapshot(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)),
+                              storage=PostgresModels.from_env())
+            first = restart()
+            stock = [{'part_id':'3020','color':7,'quantity':1},
+                     {'part_id':'3023','color':4,'quantity':1},
+                     {'part_id':'3023b','color':1,'quantity':1}]
+            model = first.create_model(color_inventory=stock,owner=owner)['model_id']
+            anchor = first.seed_part(model,0,'3020',7,owner=owner)['instance_id']
+            candidate = first.find_placements(model,1,'3023',color=4,anchor_id=anchor,owner=owner)['candidates'][0]
+            item = first.add_part(model,1,candidate['placement_id'],owner=owner)['instance_id']
+            before = first.inspect_model(model,owner=owner)
+            second = restart()
+            self.assertEqual(second.inspect_model(model,owner=owner),before)
+            exhausted = second.find_placements(model,2,'3023b',color=4,anchor_id=anchor,owner=owner)
+            self.assertEqual(exhausted['diagnostic'],'insufficient_inventory')
+            self.assertTrue(second.replace_parts(model,2,[PartReplacement(instance_id=item,color=1)],owner=owner)['applied'])
+            third = restart()
+            self.assertEqual(third.undo(model,3,owner=owner)['undone'],'replacement')
+            self.assertEqual(restart().inspect_model(model,owner=owner),{**before,'revision':4})
+            clone = third.duplicate_model(model,4,owner=owner)['model_id']
+            self.assertEqual(restart().inspect_model(clone,owner=owner)['inventory'],before['inventory'])
+            # Explicit old snapshot shape, without a color field.
+            legacy = first.create_model(inventory={'3020':1},owner=owner)['model_id']
+            revision, snapshot = first.storage.load(legacy,owner)
+            self.assertNotIn('color_inventory',snapshot)
+            self.assertEqual(revision,0)
+            restart().seed_part(legacy,0,'3020',4,owner=owner)
+            self.assertEqual(restart().inspect_model(legacy,owner=owner)['inventory'],
+                             [{'part_id':'3020','total':1,'used':1,'remaining':0}])
+
     def test_frame_survives_restart_and_duplicate(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:

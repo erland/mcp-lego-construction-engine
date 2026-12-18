@@ -19,6 +19,7 @@ from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolic
 from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
 from .ldraw_install import install
 from .mechanics import Mechanics
+from .inventory import ColorInventoryEntry
 from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
@@ -57,6 +58,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
+        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. '
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
@@ -93,15 +95,21 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     @server.tool(structured_output=True, meta=tool_meta)
     def create_model(allowed_parts: list[str] | None = None,
                      inventory: dict[str, InventoryQuantity] | None = None,
-                     name: str | None = None) -> dict[str, object]:
+                     name: str | None = None,
+                     color_inventory: list[ColorInventoryEntry] | None = None) -> dict[str, object]:
         """Create a model with an optional allowlist and finite inventory.
 
         inventory maps exact supported part IDs to available quantities across
         all colors. When supplied, absent IDs have zero stock. allowed_parts
-        can further restrict these IDs. Omit inventory for unlimited counts.
+        can further restrict these IDs. Alternatively color_inventory is a list of
+        {part_id, color, quantity} rows, using explicit physical LDraw color codes
+        (not 16/24). Quantities are per canonical part/color; duplicate canonical
+        entries (including aliases) are rejected. Missing combinations have zero
+        stock. Do not mix the two inventory formats. Omit both for unlimited counts.
         Set name to identify the model in the web portal.
         """
-        return engine.create_model(allowed_parts, inventory=inventory, name=name, owner=owner())
+        return engine.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
+                                   name=name, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def set_model_frame(model_id: str, expected_revision: int, forward: Axis, up: Axis,
@@ -127,7 +135,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                    required_connections: list[str] | None = None,
                    min_size_ldu: PositionLDU | None = None, max_size_ldu: PositionLDU | None = None,
                    allow_horizontal_rotation: bool = True,
-                   minimum_quantity: Annotated[int, Field(strict=True, ge=1)] | None = None) -> list[dict[str, object]]:
+                   minimum_quantity: Annotated[int, Field(strict=True, ge=1)] | None = None,
+                   color: Annotated[int, Field(strict=True, ge=0)] | None = None) -> list[dict[str, object]]:
         """Search supported parts by ID, description, LDraw category and physical size.
 
         All filters combine before pagination. required_connections requires all
@@ -137,6 +146,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         allow_horizontal_rotation is false. Returned size_ldu is always local
         LDraw orientation. minimum_quantity excludes insufficient remaining
         inventory (omitted means include exhausted parts; unlimited stock passes).
+        Color inventory returns one row per canonical part/color combination, with
+        color, canonical_part_id, and quantity_remaining; color filters those
+        rows. Minimum quantity applies per color, not across colors. Legacy
+        inventory and unlimited models have no color availability information.
         Use category/query to narrow broad geometry searches. Results are not
         validated placements; use find_placements for that. Exact BrickLink/
         Rebrickable IDs resolve only when unique; ldraw_id is the export reference.
@@ -145,7 +158,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                                  required_connections=required_connections,
                                  min_size_ldu=min_size_ldu, max_size_ldu=max_size_ldu,
                                  allow_horizontal_rotation=allow_horizontal_rotation,
-                                 minimum_quantity=minimum_quantity, owner=owner())
+                                 minimum_quantity=minimum_quantity, color=color, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16) -> dict[str, object]:

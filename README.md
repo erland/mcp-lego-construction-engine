@@ -42,6 +42,53 @@ Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska h
 
 `list_parts` visar `quantity_remaining` för varje lagerfört del-ID inom urvalet. `inspect_model` visar totalt, monterat och återstående antal per lagerpost. Sökning förbrukar inget. Enskild montering kräver ett exemplar och symmetrisk parmontering kräver två. Om antalet inte räcker returnerar sökningen `diagnostic: "insufficient_inventory"` med efterfrågat och återstående antal före geometrisk sökning. Monteringen kontrollerar lagret vid aktuell modellrevision. `undo` frigör den del som tas bort.
 
+#### Inventarium med färger
+
+Om de fysiska bitarnas färger är kända, använd i stället `color_inventory`.
+Ange LDraw-färgkod och antal per kombination, exempelvis:
+
+```json
+{"color_inventory":[
+  {"part_id":"3020","color":7,"quantity":1},
+  {"part_id":"3023","color":4,"quantity":2},
+  {"part_id":"3023","color":1,"quantity":1}
+]}
+```
+
+Här finns två röda och en blå 1×2-plate, inte tre valfria färger. Färgkoder
+måste vara kända LDraw-koder; 16 (ärvd huvudfärg) och 24 (kantfärg) är inte
+fysiska lagerfärger. Antalen är icke-negativa heltal. Saknade kombinationer
+har noll saldo. Anropet får inte kombinera `inventory` och `color_inventory`;
+uteblivna båda innebär obegränsat lager. En tom lista innebär noll lager.
+Motorn validerar delens katalogstöd och färgkoden, men intygar inte vilka
+färgvarianter som faktiskt tillverkats; lagret är användarens deklaration.
+
+Verifierade katalogmotsvarigheter (externa alias samt uttryckliga LDraw-alias
+och flyttar) normaliseras till ett kanoniskt LDraw-ID för lager och BOM.
+Till exempel använder 3023, 3023b och bricklink:3023 samma lagerpost när färgen
+är densamma. Dubbla rader för samma kanoniska del och färg avvisas, även med
+olika alias; summera avsiktligt antalen före anropet. Olika färger har separata
+saldon. `allowed_parts` behåller sin tidigare exakta ID-semantik och kan
+begränsa urvalet ytterligare. MPD behåller befintliga delreferenser och poser.
+
+`list_parts(color=4, minimum_quantity=2)` listar röda kombinationer med minst
+två exemplar kvar. Utan färgfilter returneras en rad per kombination med
+`color`, `canonical_part_id` och `quantity_remaining`; antalskrav gäller per
+färg, aldrig summan över färger. I äldre delbaserade eller obegränsade modeller
+finns ingen färginformation om tillgängligt lager; färgfiltret inskränker
+därför inte dessa resultat.
+
+Ange alltid önskad färg vid seed/sökning (standardfärg 16 saknar saldo i ett
+fysiskt färglager). Enskild montering, symmetriska par och atomära del-/färgbyten
+kontrollerar lagret; byten beräknas på hela slutmodellens nettosaldo.
+`undo` frigör eller återställer motsvarande färgkombinationer.
+`inspect_model` och `export_model` visar `inventory_mode: "color"` och
+`inventory` med kanoniskt del-ID, färg, total, used och remaining; BOM
+summerar per kanonisk del/färg. Webbsidan visar färgkoden i inventariet.
+Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
+Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
+JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
+
 ### Placera relativt en befintlig del
 
 `inspect_model(include_geometry=true)` visar varje dels lokala och globala LDraw-gränser samt positionerna för identifierade toppstuds i delens lokala koordinater. Fältet `anchor_top_regions_available` visar om instansen kan användas som referens för en toppregion.
