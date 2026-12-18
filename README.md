@@ -99,6 +99,16 @@ i 60312, inklusive ljusrampen, och provar kompletterade fästen på `43712`,
 `41747` och `41748` samt negativa fall. Slutlig kollision och monteringskontakt
 kontrolleras fortfarande av samma validator.
 
+Vid en rapporterad solidkollision för ett exakt matchat stud/anti-stud-par
+kan motorn dessutom korrigera felaktig voxelfyllnad i det avsedda studhålrummet.
+Endast volymceller inom den normala studens cylindriska infart (höjd 4 LDU)
+prövas. LDraws fullständiga mesh måste visa fri väg ut längs infarten vid
+cellens centrum och fyra hörnprover; övrig geometri behålls och samma
+solidkollision beräknas igen. Korrigeringen är lokal för det aktuella paret,
+ändrar inga kopplingar och sänker inte kollisionskraven. Regressionen monterar
+motorblocket `50943` från steg 38 i 60312 på `3002`, samt hjulhuset
+`18974` på en stud; verklig kollision avvisas även vid ett exakt centrumfäste.
+
 Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Fysisk passform, rullning och andra typer av hjulpinnar återstår att verifiera.
 
 Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och LDraw-primitivernas explicita klicktänder. Motorn föreslår och kontrollerar stödda vinkellägen var för sig. `hinge_angles_deg` redovisar öppningsvinkeln mellan halvorna, där 180° betyder att de ligger platt åt varsitt håll. För varianter där tänderna bara finns som inlinad geometri kan motorn sakna verifierade klicklägen. Fysisk passform och rörelsen mellan lägena är oprövade.

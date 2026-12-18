@@ -180,6 +180,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_hinges(call)
         await self.exercise_bodywork(call)
         await self.exercise_roof_bridge(call)
+        await self.exercise_engine_scoop(call)
         await self.exercise_targeted_60312(call, session)
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
@@ -956,6 +957,18 @@ class WallTest(unittest.TestCase):
                           position_ldu=[30,-56,0],quarter_turns=[1],**ref)
         self.assertEqual(tile['candidates'][0]['contacts'],[roof_id])
         await call('add_part',expected_revision=4,placement_id=tile['candidates'][0]['placement_id'],**ref)
+
+    async def exercise_engine_scoop(self, call):
+        ref = {'model_id':(await call('create_model',inventory={'3002':1,'50943':1}))['model_id']}
+        anchor = (await call('seed_part',expected_revision=0,part_id='3002',**ref))['instance_id']
+        result = await call('find_placements',expected_revision=1,part_id='50943',color=72,
+                            anchor_id=anchor,position_ldu=[-10,-32,0],quarter_turns=[0],**ref)
+        self.assertEqual(len(result['candidates']),1,result)
+        item = result['candidates'][0]
+        self.assertEqual(item['contacts'],[anchor])
+        self.assertEqual(item['checks']['formblocks_overlap'],'verified')
+        await call('add_part',expected_revision=1,placement_id=item['placement_id'],**ref)
+        self.assertEqual((await call('inspect_model',**ref))['pieces'][-1]['part_id'],'50943')
 
     async def exercise_city_wheels(self, call):
         parts = ['65202', '4600', '11208', '11209', '50745', '28326', '3020', '98835']

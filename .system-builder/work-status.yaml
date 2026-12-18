@@ -396,8 +396,18 @@ steps:
 
   DEV-052:
     title: Geometriskt verifierade partiella undersidesfästen för Wedge
-    status: in_progress
+    status: completed
     verification:
       local_wedge_socket_regression: passed
       local_step36_roof_and_mcp_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 3b10f7dd411978f2b8905350388614e016dc03e8
+      workflow_run: 50364700776
+
+  DEV-053:
+    title: Parvis geometrisk korrigering av falsk voxelfyllnad i studhålrum
+    status: in_progress
+    verification:
+      local_seated_stud_cavity_regression: passed
+      local_step38_and_mcp_regression: passed
       full_mcp_postgres_container_ci: pending
