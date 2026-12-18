@@ -1,6 +1,6 @@
 """State and construction contract shared by local MCP clients."""
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import islice
 from math import isclose, isfinite
@@ -12,6 +12,7 @@ from app.connect import Pose, SpatialHash
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .model_frame import ModelFrame
+from .part_transform import MAX_CHANGES
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
@@ -86,6 +87,7 @@ class Model:
     index: SpatialHash = field(default_factory=SpatialHash)
     candidates: dict[str, Piece] = field(default_factory=dict)
     pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
+    transform_undo: list[dict] | None = None
 
 
 class Engine:
@@ -119,18 +121,22 @@ class Engine:
             'inventory': model.inventory,
             'name': model.name,
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
-            'pieces': [
-                {'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
-                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
-                for p in model.pieces
-            ],
+            'pieces': Engine._piece_rows(model.pieces),
+            'transform_undo': model.transform_undo,
         }
+
+    @staticmethod
+    def _piece_rows(pieces):
+        return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
+                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
+                for p in pieces]
 
     def _restore(self, owner, revision, snapshot):
         allowed = snapshot['allowed']
         model = Model(None if allowed is None else frozenset(allowed), owner=owner,
                       inventory=snapshot['inventory'], revision=revision, name=snapshot.get('name'),
-                      reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None)
+                      reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
+                      transform_undo=snapshot.get('transform_undo'))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -195,6 +201,7 @@ class Engine:
             model = self._model(model_id, expected_revision, owner=owner)
             snapshot = self._snapshot(model)
             snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
+            snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
             snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
             ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
             for row in snapshot['pieces']:
@@ -332,7 +339,9 @@ class Engine:
 
             return list(islice(matching(), offset, offset + limit))
 
-    def _changed(self, model_id, model):
+    def _changed(self, model_id, model, *, keep_transform_undo=False):
+        if not keep_transform_undo:
+            model.transform_undo = None
         if self.storage is not None:
             try:
                 self.storage.save(model_id, model.owner, model.revision, self._snapshot(model))
@@ -646,9 +655,69 @@ class Engine:
                 raise ValueError('Placement no longer passes the supported checks')
             return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles)
 
+    def transform_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
+        """Validate requested final poses in a private index before a single revision commit."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            if model.reference_frame is None:
+                raise ValueError('Set the model reference frame before transforming parts')
+            ids = [change.instance_id for change in changes]
+            if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
+                raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
+            by_id = {p.id:p for p in model.pieces}
+            if any(instance not in by_id for instance in ids):
+                raise ValueError('Unknown transform instance')
+            poses = {c.instance_id:c.pose(model.reference_frame, by_id[c.instance_id].pose) for c in changes}
+            moved = {instance:pose for instance,pose in poses.items() if pose != by_id[instance].pose}
+            result = {'revision':model.revision, 'valid':True, 'applied':False,
+                      'changes':[], 'diagnostic':None}
+            if not moved:
+                return result
+
+            # Reuse the unchanged prefix and replay final placements in the existing
+            # MPD order. No later piece may be left unattached or intersect an earlier
+            # piece; no unselected pose is changed. This does not claim an assembly path.
+            trial = SpatialHash()
+            rebuilt = []
+            recheck = False
+            for order, piece in enumerate(model.pieces):
+                pose = moved.get(piece.id, piece.pose)
+                recheck |= piece.id in moved
+                updated = piece
+                if recheck:
+                    if order == 0:
+                        updated = replace(piece, pose=pose)
+                    else:
+                        contacts, collision, kinds, hinges = self.mechanics.check(piece.part_id, pose, trial)
+                        if collision != 'verified' or not contacts:
+                            reason = ('collision' if collision == 'rejected' else 'collision_unknown'
+                                      if collision != 'verified' else 'no_free_contact')
+                            return {**result, 'valid':False, 'diagnostic':{
+                                'instance_id':piece.id, 'reason':reason, 'selected':piece.id in moved}}
+                        updated = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
+                trial.put(self.mechanics.placed(updated.id, order, updated.part_id, updated.pose))
+                rebuilt.append(updated)
+                if piece.id in moved:
+                    result['changes'].append({'instance_id':piece.id,
+                        'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
+                        'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
+                        **model.reference_frame.pose_data(pose), 'contacts':updated.contacts,
+                        'checks':self._checks(updated.connection_types)})
+            if dry_run:
+                return result
+            model.transform_undo = self._piece_rows(model.pieces)
+            model.pieces, model.index = rebuilt, trial
+            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
+            if model.transform_undo is not None:
+                snapshot = {**self._snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
+                restored = self._restore(model.owner, model.revision, snapshot)
+                ids = [old.id for old, current in zip(restored.pieces, model.pieces) if old.pose != current.pose]
+                model.pieces, model.index = restored.pieces, restored.index
+                return {'undone':'transform', 'instance_ids':ids, **self._changed(model_id, model)}
             if not model.pieces:
                 raise ValueError('Model is empty')
             piece = model.pieces.pop()

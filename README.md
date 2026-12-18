@@ -182,6 +182,54 @@ relation. `complete`, `filtered_out` och mekaniska `checks` behåller sin betyde
 Befintlig rangordning och validator används oförändrat. Spegling med olika ankare
 är ett separat kommande steg.
 
+### Korrigera monterade delar utan att bygga om modellen
+
+Använd `transform_parts(model_id, expected_revision, changes, dry_run=false)`.
+Definiera först modellens referensram. Välj explicit upp till 16 distinkta
+instans-ID:n från `inspect_model`. Varje del behåller ID, LDraw-del-ID, färg,
+lagerantal och stegordning. Exempel på två individuella korrigeringar i ett anrop:
+
+```json
+{"changes":[
+  {"instance_id":"steering_wheel","rotate_y_deg":180},
+  {"instance_id":"seat","translate_studs":{"backward":1}}
+],"dry_run":true}
+```
+
+`rotate_y_deg` är en signerad kvartsvridning (−270 till +270 grader) runt den
+ramrelativa LDraw-Y-axeln (**nedåt**), med den enskilda delens origo som
+rotationscentrum. Positiva vinklar följer samma konvention som `quarter_turns_frame`.
+Delen roteras först och förskjuts sedan. `translate_studs` anger icke-negativa
+horisontella avstånd i `right`, `left`, `forward`, `backward` (20 LDU per stud).
+Använd alternativt `translate_frame_ldu: [right, up, forward]` för signerade
+LDU-avstånd, inklusive höjd (8 LDU per platthöjd). Blanda inte de två
+förskjutningsalternativen i samma ändring. Gräns per axel är 20 000 LDU.
+Modellens referensram och dess origo flyttas inte.
+
+Motorn bygger ett separat rumsindex för slutläget i ursprunglig byggordning.
+Från den tidigaste korrigerade delen kontrolleras även alla efterföljande delar
+med befintlig mekanisk validator, inklusive kontakterna till tidigare delar och
+kollisioner. Det innebär att en geometriskt sammanhängande modell som kräver
+ändrad byggordning kan avvisas; motorn intygar inte en fysisk monteringsväg.
+Ingen olistad del flyttas. Ingående korrigeringar beräknas från originalposen,
+inte från mellanlägen. Om någon del inte kan valideras blir `valid: false`,
+`applied: false` och `diagnostic` anger instans-ID, om den är vald och orsaken
+(`collision`, `collision_unknown` eller `no_free_contact`). Modellen är oförändrad.
+
+`dry_run: true` kontrollerar utan att ändra modellen eller kandidaterna. Om
+resultatet är giltigt kan samma begäran skickas med `dry_run: false` vid samma
+revision. En lyckad ändring ger `valid: true`, `applied: true`, en ny revision
+och nya poser samt verifierade kontakter för de flyttade delarna. Oförändrade
+poser ger ingen ny revision. Äldre kandidater blir ogiltiga efter tillämpning.
+Kontrollera sedan resultatet med `preview_model`.
+
+`undo` återställer hela den senaste tillämpade korrigeringen i en ny revision,
+inklusive de tidigare kontakterna, förutsatt att ingen annan modellmutation skett
+sedan dess. En återställningspunkt lagras i befintlig JSONB-snapshot och följer
+inte med vid modellkopiering. Efter återställning eller annan mutation fungerar
+`undo` som tidigare (tar bort den senast monterade delen). Ingen fullständig
+ändringshistorik eller gemensam rotationspunkt för en delgrupp införs här.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
@@ -194,7 +242,7 @@ export LDRAW_ROOT=/path/to/ldraw
 .venv/bin/python -m lego_engine.mcp_server --ldraw "$LDRAW_ROOT"
 ```
 
-MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för de stödda kopplingsfamiljerna och kan vara falskt när budgeten eller svarsgränsen nås.
+MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste korrigeringen eller placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för de stödda kopplingsfamiljerna och kan vara falskt när budgeten eller svarsgränsen nås.
 
 En verifierad placering har stud- eller axelkontakt inom modellens kontrollprofil och passerar FormBlocks överlappskontroll för slutpositionen. Monteringsvägen och fysisk provbyggnation redovisas som okända respektive oprövade.
 

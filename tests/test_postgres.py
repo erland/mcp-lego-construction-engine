@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from lego_engine.engine import Engine
 from lego_engine.model_frame import ModelFrame
+from lego_engine.part_transform import PartTransform
 from lego_engine.mechanics import Mechanics
 from lego_engine.postgres import PostgresModels
 
@@ -48,6 +49,34 @@ class PostgresTest(unittest.TestCase):
             self.assertEqual(restart().inspect_model(clone, owner=owner)['reference_frame'], frame.data())
             with self.assertRaisesRegex(ValueError, 'Unknown model'):
                 second.set_model_frame(model, 1, frame, owner='other')
+
+    def test_transform_undo_survives_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)), storage=PostgresModels.from_env())
+            first = restart()
+            model = first.create_model(inventory={'3020':1,'3024':1},owner=owner)['model_id']
+            base = first.seed_part(model,0,'3020',owner=owner)['instance_id']
+            opt = first.find_placements(model,1,'3024',anchor_id=base,owner=owner)['candidates'][0]
+            item = first.add_part(model,1,opt['placement_id'],owner=owner)['instance_id']
+            first.set_model_frame(model,2,ModelFrame('-z','-y','+x'),owner=owner)
+            before = first.inspect_model(model,include_geometry=True,owner=owner)
+            changes = [PartTransform(instance_id=item,rotate_y_deg=90)]
+            self.assertTrue(first.transform_parts(model,3,changes,owner=owner)['applied'])
+            second = restart()
+            self.assertEqual(second.inspect_model(model,owner=owner)['revision'],4)
+            with self.assertRaisesRegex(ValueError,'Stale revision'):
+                second.transform_parts(model,3,changes,owner=owner)
+            with self.assertRaisesRegex(ValueError,'Unknown model'):
+                second.undo(model,4,owner='other')
+            copied = second.duplicate_model(model,4,owner=owner)['model_id']
+            result = restart().undo(copied,0,owner=owner)
+            self.assertNotIn('undone',result) # copy does not inherit undo history
+            result = second.undo(model,4,owner=owner)
+            self.assertEqual(result['undone'],'transform')
+            self.assertEqual(result['instance_ids'],[item])
+            self.assertEqual(restart().inspect_model(model,include_geometry=True,owner=owner),{**before,'revision':5})
 
     def test_model_restart_and_revision(self):
         owner, other = uuid4().hex, uuid4().hex
