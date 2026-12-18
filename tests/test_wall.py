@@ -48,6 +48,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_part_preview(call, session, all_parts)
         await self.exercise_model_frame(call, session)
         await self.exercise_transform_parts(call, session)
+        await self.exercise_pivot_rotation(call)
         await self.exercise_replace_parts(call)
         await self.exercise_catalog(call, all_parts)
         await self.exercise_geometric_catalog(call)
@@ -266,6 +267,33 @@ class WallTest(unittest.TestCase):
         await call('find_placements', **args, constraints={'relations':[{'reference_id':seed['instance_id'],
                    'axis':'right','tolerance_ldu':-1}]}, expect_error='validation error')
         self.assertEqual(await call('inspect_model', **ref), state)
+
+    async def exercise_pivot_rotation(self, call):
+        ref = {'model_id':(await call('create_model',inventory={'4070':1,'3069b':1}))['model_id']}
+        anchor = (await call('seed_part',expected_revision=0,part_id='4070',**ref))['instance_id']
+        options = await call('find_placements',expected_revision=1,part_id='3069b',anchor_id=anchor,
+                             side_studs_only=True,position_ldu=[0,0,-14],
+                             rotation_ldraw=[0,0,-1,-1,0,0,0,1,0],**ref)
+        item = (await call('add_part',expected_revision=1,placement_id=options['candidates'][0]['placement_id'],**ref))['instance_id']
+        await call('set_model_frame',expected_revision=2,right='+x',up='-y',forward='-z',**ref)
+        args = {**ref,'expected_revision':3}
+        before = await call('inspect_model',**ref)
+        await call('transform_parts',**args,changes=[{'instance_id':item,'rotate_x_deg':90,'rotate_z_deg':90}],
+                   expect_error='validation error')
+        change = {'instance_id':item,'rotate_z_deg':90,'pivot_local_ldu':[-10,8,0],
+                  'translate_frame_ldu':[0,8,0],'snap':{'axes':['up']}}
+        dry = await call('transform_parts',**args,changes=[change],dry_run=True)
+        self.assertTrue(dry['valid'],dry)
+        self.assertFalse(dry['applied'])
+        self.assertEqual(await call('inspect_model',**ref),before)
+        self.assertEqual(dry['resolved_changes'][0]['translate_frame_ldu'],[0,0,0])
+        applied = await call('transform_parts',**args,changes=dry['resolved_changes'])
+        self.assertTrue(applied['applied'],applied)
+        self.assertEqual(applied['changes'],dry['changes'])
+        self.assertEqual(applied['changes'][0]['position_ldu'],[10,10,-14])
+        self.assertEqual(applied['changes'][0]['checks']['side_stud_contact'],'verified')
+        self.assertEqual((await call('undo',expected_revision=4,**ref))['undone'],'transform')
+        self.assertEqual(await call('inspect_model',**ref),{**before,'revision':5})
 
     async def exercise_replace_parts(self, call):
         ref = {'model_id':(await call('create_model',inventory={'3031':1,'3023':1,'3710':1}))['model_id']}

@@ -60,7 +60,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
-        'Use transform_parts to correct existing parts; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
+        'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
@@ -248,14 +248,19 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                         dry_run: bool = False) -> dict[str, object]:
         """Correct selected existing instances together without changing part IDs or stock.
 
-        Set the model frame first. Each change can rotate_y_deg by signed quarter
-        turns about the instance origin, around frame down (+Y in frame-aligned
-        LDraw), and translate_frame_ldu [right, up, forward] or translate_studs
+        Set the model frame first. Each change can rotate by signed quarter turns
+        about one axis: rotate_x_deg (frame right), rotate_y_deg (frame down),
+        rotate_z_deg (frame back). Default pivot is the instance origin; supply
+        pivot_local_ldu [x,y,z] in the part's original LDraw-local coordinates,
+        e.g. a connector centre from preview_part(show_connectors=true).
+        The pivot is fixed during rotation, then translate_frame_ldu [right, up,
+        forward] or translate_studs
         {right, left, forward, backward} (20 LDU per horizontal stud).
         Exact by default; set snap={"axes":["up"]} on a change for connector-aware
         rotation with height adjustment. Other axes (right, forward) require
         explicit permission. max_distance_ldu defaults to 20 (maximum 80).
-        The requested orientation is fixed. Exact requests never silently move;
+        Snap can shift the pivot by the permitted correction but never changes orientation.
+        Exact requests never silently move;
         a failed pure rotation may return suggested_transform (exact changes).
         Snap returns resolved_changes; equally ranked alternatives require a
         new explicit exact request. Search limits never commit partial results.
