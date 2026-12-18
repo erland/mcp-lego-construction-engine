@@ -324,3 +324,13 @@ steps:
       relative_constraints_ci: passed
       verified_commit: 3da5f2c65d55350e2791689bbf6199b690043ddc
       workflow_run: 50230333192
+
+  DEV-045:
+    title: Spegling över modellens referensplan med separata kontaktankare
+    status: completed
+    verification:
+      local_mcp_regression: passed
+      postgres_ci: passed
+      frame_mirror_ci: passed
+      verified_commit: 4e24a0b7f1dd0ca212200de24a81a6a94da5b8d2
+      workflow_run: 50232166014

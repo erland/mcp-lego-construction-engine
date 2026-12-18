@@ -180,6 +180,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
         await self.exercise_symmetric_clearance(call, session)
+        await self.exercise_frame_mirror(call)
         await self.exercise_inventory_counts(call)
         await self.exercise_rim_hubs(call)
         await self.exercise_tyre_profiles(call)
@@ -593,31 +594,65 @@ class WallTest(unittest.TestCase):
         await mount('3002', front, [0, -16, -70], 1, 4)
 
         sides = []
-        for sign, turn in ((-1, 1), (1, 3)):
+        for sign in (-1, 1):
             anchor = rows[sign * 50]
-            side = await mount('22889', anchor, [sign * 40, -16, 0], 0, 1)
-            sides.append(side)
-            if sign == -1:
-                # The asymmetric 60312 panel has two valid rotations, but
-                # only one matches the intended bodywork. Compare before mounting.
-                panels = await call('find_placements', expected_revision=revision, part_id='30413',
-                                    color=15, anchor_id=side, position_ldu=[-30,-24,0],
-                                    quarter_turns=[1,3], limit=4, **ref)
-                self.assertEqual({p['quarter_turns'] for p in panels['candidates']}, {1,3})
-                ids = [p['placement_id'] for p in panels['candidates']]
-                comparison = await session.call_tool('preview_placements', {**ref,
-                    'expected_revision':revision, 'placement_ids':ids, 'views':['isometric','top']})
-                self.assertFalse(comparison.isError, comparison.content)
-                info = json.loads(comparison.content[0].text)
-                self.assertEqual([x['placement_id'] for x in info['candidates']], ids)
-                pixels = read_png(b64decode(comparison.content[1].data))
-                self.assertFalse(np.array_equal(pixels[24:, :480], pixels[24:, 480:]))
-                self.assertEqual((await call('inspect_model', **ref))['revision'], revision)
-            await mount('30413', side, [sign * 30, -24, 0], turn, 15)
-            await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
-        first_plate = await mount('3666', sides[0], [0, -24, -50], 0, 1)
+            sides.append(await mount('22889', anchor, [sign * 40, -16, 0], 0, 1))
+        # Two independent panel anchors; both panels are mirrored about the
+        # model's centre, not the local origin of either side module.
         frame = await call('set_model_frame', expected_revision=revision, forward='-z', up='-y', right='+x', **ref)
         revision = frame['revision']
+        panels = await call('find_placements', expected_revision=revision, part_id='30413',
+                            color=15, anchor_id=sides[0], position_ldu=[-30,-24,0],
+                            quarter_turns=[1,3], limit=4, **ref)
+        self.assertEqual({p['quarter_turns'] for p in panels['candidates']}, {1,3})
+        ids = [p['placement_id'] for p in panels['candidates']]
+        comparison = await session.call_tool('preview_placements', {**ref,
+            'expected_revision':revision, 'placement_ids':ids, 'views':['isometric','top']})
+        self.assertFalse(comparison.isError, comparison.content)
+        info = json.loads(comparison.content[0].text)
+        self.assertEqual([x['placement_id'] for x in info['candidates']], ids)
+        pixels = read_png(b64decode(comparison.content[1].data))
+        self.assertFalse(np.array_equal(pixels[24:, :480], pixels[24:, 480:]))
+        pair_args = {**ref, 'expected_revision':revision, 'part_id':'30413',
+                     'anchor_id':sides[0], 'positive_anchor_id':sides[1],
+                     'mirror_plane_frame':'right', 'negative_quarter_turns':[1], 'color':15, 'limit':64}
+        before = await call('inspect_model', **ref)
+        pairs = await call('find_symmetric_placements', **pair_args)
+        self.assertTrue(pairs['complete'], pairs)
+        self.assertTrue(pairs['candidates'], pairs)
+        # Multiple mechanically valid symmetric placements exist. Specify the
+        # intended inset from the left anchor using the DEV-044 relations.
+        pair_args['negative_constraints'] = {'relations':[
+            {'reference_id':sides[0], 'axis':'right', 'offset_ldu':10},
+            {'reference_id':sides[0], 'axis':'forward', 'offset_ldu':0}]}
+        pairs = await call('find_symmetric_placements', **pair_args)
+        self.assertTrue(pairs['complete'], pairs)
+        self.assertEqual(len(pairs['candidates']),1, pairs)
+        pair = pairs['candidates'][0]
+        self.assertEqual(pair['negative_constraints']['relations'][0]['actual_offset_ldu'],10)
+        self.assertEqual([(p['position_ldu'], p['quarter_turns']) for p in pair['placements']],
+                         [([-30,-24,0],1), ([30,-24,0],3)])
+        for anchor, placed in zip(sides, pair['placements']):
+            self.assertEqual(placed['anchor_id'], anchor)
+            self.assertIn(anchor, placed['contacts'])
+            self.assertEqual(placed['checks']['stud_contact'], 'verified')
+            self.assertEqual(placed['checks']['formblocks_overlap'], 'verified')
+        wrong = await call('find_symmetric_placements', **{**pair_args, 'positive_anchor_id':front})
+        self.assertFalse(wrong['candidates'])
+        self.assertGreater(wrong['rejected'].get('no_free_anchor_contact', 0), 0)
+        preview = await session.call_tool('preview_placements', {**ref, 'expected_revision':revision,
+                                                                'placement_ids':[pair['pair_id']], 'views':['top']})
+        self.assertFalse(preview.isError, preview.content)
+        self.assertEqual(json.loads(preview.content[0].text)['candidates'][0]['kind'], 'pair')
+        self.assertEqual(await call('inspect_model', **ref), before)
+        added = await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], **ref)
+        self.assertEqual(added['revision'], revision+1)
+        self.assertEqual(len(added['instance_ids']), 2)
+        revision = added['revision']
+        await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], expect_error='Unknown placement pair', **ref)
+        for sign, side, turn in ((-1, sides[0],1), (1,sides[1],3)):
+            await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
+        first_plate = await mount('3666', sides[0], [0, -24, -50], 0, 1)
         # Four clear studs between body edges, a shared lateral centre and a
         # transverse long axis. Reference and contact anchor are different.
         constraints = {'orientation':'transverse', 'relations':[
@@ -918,6 +953,48 @@ class WallTest(unittest.TestCase):
         self.assertEqual(result.content[1].type, 'image')
 
         self.assertEqual(await call('inspect_model', **ref), before)
+
+    async def exercise_frame_mirror(self, call):
+        ref = {'model_id':(await call('create_model', inventory={'3020':1,'3024':4}))['model_id']}
+        base = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        revision = base['revision']
+        anchors = []
+        for x in (-10,30):
+            options = await call('find_placements', expected_revision=revision, part_id='3024',
+                                 anchor_id=base['instance_id'], position_ldu=[x,-8,10], quarter_turns=[0], **ref)
+            mounted = await call('add_part', expected_revision=revision,
+                                 placement_id=options['candidates'][0]['placement_id'], **ref)
+            revision = mounted['revision']
+            anchors.append(mounted['instance_id'])
+        args = {**ref,'expected_revision':revision,'part_id':'3024','anchor_id':anchors[0],
+                'positive_anchor_id':anchors[1], 'mirror_plane_frame':'forward', 'limit':64}
+        await call('find_symmetric_placements', **args, expect_error='Set the model reference frame')
+        frame = await call('set_model_frame', expected_revision=revision, forward='+x', up='-y', right='+z',
+                           origin_ldu=[10,0,-10], **ref)
+        revision = frame['revision']
+        args['expected_revision'] = revision
+        await call('find_symmetric_placements', **args, mirror_axis='z', expect_error='Choose mirror_axis')
+        await call('find_symmetric_placements', **{**args,'positive_anchor_id':'missing'}, expect_error='Unknown positive anchor')
+        await call('find_symmetric_placements', **{**args,'mirror_plane_frame':None}, expect_error='Separate contact anchors')
+        before = await call('inspect_model', **ref)
+        pairs = await call('find_symmetric_placements', **args, negative_quarter_turns=[0])
+        self.assertTrue(pairs['complete'], pairs)
+        self.assertTrue(pairs['candidates'], pairs)
+        for pair in pairs['candidates']:
+            a,b = pair['placements']
+            self.assertEqual(a['position_frame_ldu'], [20,16,-20])
+            self.assertEqual(b['position_frame_ldu'], [20,16,20])
+            self.assertEqual(a['quarter_turns_frame'], 0)
+            self.assertIn(anchors[0], a['contacts'])
+            self.assertIn(anchors[1], b['contacts'])
+        self.assertEqual(await call('inspect_model', **ref), before)
+        added = await call('add_placement_pair', expected_revision=revision,
+                           pair_id=pairs['candidates'][0]['pair_id'], **ref)
+        self.assertEqual(added['revision'], revision+1)
+        after = await call('inspect_model', **ref)
+        self.assertEqual(next(row['remaining'] for row in after['inventory'] if row['part_id']=='3024'),0)
+        shortage = await call('find_symmetric_placements', **{**args,'expected_revision':added['revision']})
+        self.assertEqual(shortage['diagnostic'], 'insufficient_inventory')
 
     async def exercise_rim_hubs(self, call):
         rims = {'4624': 30, '30027b': 32, '30027c': 32, '30027d': 32, '6014b': 30}

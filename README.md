@@ -54,9 +54,37 @@ I 60312 kan den bruna klossen sökas på den vridna orange plattan med `anchor_t
 
 Ange `part_id` och `anchor_id` i `find_symmetric_placements`. Motorn placerar två exemplar av samma del och färg på motsatta sidor om ankarens lokala X=0- eller Z=0-plan. `anchor_end` rangordnar mot `min` eller `max` längs den andra axeln. `negative_quarter_turns` kan begränsa orienteringen på den negativa sidan i ankarens koordinater. Båda delarna måste ha verifierad kontakt med ankaret, vara fria från resten av modellen och ha plats samtidigt.
 
+När en modellreferensram har definierats kan `find_symmetric_placements` i stället
+använda `mirror_plane_frame: "right"` (höger=0, längsgående symmetriplan) eller
+`"forward"` (framåt=0, tvärgående symmetriplan). Planet går genom referensramens
+origo även om det är förskjutet eller axlarna har vridits. Ange `anchor_id` för
+kontaktankaret på den negativa sidan och `positive_anchor_id` för ankaret på den
+positiva sidan (utelämnas om samma ankare används). Speglingen gäller delarnas
+origo, inte ankarens origo; ankarna behöver inte själva vara speglade. Exempel:
+
+```json
+{"part_id":"30413","anchor_id":"left_panel_support",
+ "positive_anchor_id":"right_panel_support","mirror_plane_frame":"right",
+ "negative_quarter_turns":[1],"color":15,
+ "negative_constraints":{"relations":[
+   {"reference_id":"left_panel_support","axis":"right","offset_ldu":10},
+   {"reference_id":"left_panel_support","axis":"forward","offset_ldu":0}]}}
+```
+
+I detta läge ska `mirror_axis` utelämnas. `negative_quarter_turns` avser den
+ramrelativa LDraw-orienteringen precis som `quarter_turns_frame` och `anchor_end`
+rangordnar längs den andra semantiska axeln (framåt eller höger). Ange även
+`negative_constraints` med samma strukturerade villkor som `find_placements`
+för att begränsa den negativa delens position (t.ex. 10 LDU inåt från sitt ankare)
+innan motorn speglar den. Uppfyllda villkor redovisas per par. Varje kandidat
+anger vilket ankare respektive del måste ha kontakt med samt verifierade kontakter.
+Båda delarna valideras tillsammans mot hela modellen; samma revisionsbundna
+`pair_id`, lagerkontroll, `preview_placements` och `add_placement_pair` används.
+Det äldre ankarlokala läget med `mirror_axis` (standard x) är oförändrat.
+
 Motorn härleder delens möjliga spegelaxlar från hörnpunkterna i komplett LDraw-geometri och använder rotationsmatriser med positiv determinant. Det intygar speglingen av hörnpunkterna. Dekorationer och hållfasthet ingår inte i kontrollen. Om ingen lokal spegelaxel kan härledas returneras `no_verified_local_mirror_axis` med `complete: false`.
 
-`add_placement_pair` tillämpar ett valt `pair_id` vid samma modellrevision. Båda delarna läggs till atomärt i en revision, anger två instans-ID:n och exporteras som individuella steg. Det befintliga verktyget `undo` tar bort den senast monterade delen. MCP-provet monterar ett par hjulhus över vardera hjulaxeln på 60312-chassit efter att hjulen och däcken har monterats. Det provar även att två individuellt giltiga placeringar avvisas som par när de kolliderar med varandra.
+`add_placement_pair` tillämpar ett valt `pair_id` vid samma modellrevision. Båda delarna läggs till atomärt i en revision, anger två instans-ID:n och exporteras som individuella steg. Det befintliga verktyget `undo` tar bort den senast monterade delen. MCP-provet monterar ett par hjulhus över vardera hjulaxeln på 60312-chassit efter att hjulen och däcken har monterats, samt två sidopaneler på separata fästen med 10 LDU indrag från den negativa sidans ankare. Det provar även att två individuellt giltiga placeringar avvisas som par när de kolliderar med varandra.
 
 För slopes vars undersideskopplingar bara beskriver rörens centrum kan motorn också känna igen studrader mellan rören och ytterväggarna. Den utgår från delens studrutnät och kräver en öppen infart, en anliggningsyta och omslutande kontakter i meshen. MCP-provet monterar sidomodulerna från steg 7 i 60312 på chassit och provar även `72454` med samma regel.
 

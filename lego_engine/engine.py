@@ -467,15 +467,25 @@ class Engine:
             }
 
     def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,
-                                  mirror_axis='x', anchor_end=None, negative_quarter_turns=None,
-                                  color=16, limit=8, owner=None):
+                                  mirror_axis=None, anchor_end=None, negative_quarter_turns=None,
+                                  color=16, limit=8, positive_anchor_id=None, mirror_plane_frame=None, negative_constraints=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
             if not 1 <= limit <= 64:
                 raise ValueError('Limit must be between 1 and 64')
-            if mirror_axis not in AXES or anchor_end not in (None, 'min', 'max'):
+            if mirror_axis not in (None, *AXES) or anchor_end not in (None, 'min', 'max'):
                 raise ValueError('Expected mirror axis x/z and optional anchor end min/max')
+            if mirror_plane_frame not in (None, 'right', 'forward'):
+                raise ValueError('Expected model mirror plane right/forward')
+            if mirror_plane_frame is not None and mirror_axis is not None:
+                raise ValueError('Choose mirror_axis or mirror_plane_frame, not both')
+            if mirror_plane_frame is not None and model.reference_frame is None:
+                raise ValueError('Set the model reference frame before using a model mirror plane')
+            if positive_anchor_id is not None and mirror_plane_frame is None:
+                raise ValueError('Separate contact anchors require mirror_plane_frame')
+            if negative_constraints is not None and mirror_plane_frame is None:
+                raise ValueError('Negative constraints require mirror_plane_frame')
             if negative_quarter_turns is not None and (
                 not negative_quarter_turns or any(turn not in range(4) for turn in negative_quarter_turns)
             ):
@@ -483,6 +493,12 @@ class Engine:
             anchor = model.index.get(anchor_id)
             if anchor is None:
                 raise ValueError('Unknown anchor')
+            positive_anchor_id = anchor_id if positive_anchor_id is None else positive_anchor_id
+            if model.index.get(positive_anchor_id) is None:
+                raise ValueError('Unknown positive anchor')
+            if negative_constraints is not None:
+                moving_bounds = self.mechanics.info(part_id).shape.bounds
+                references = negative_constraints.prepare(model.reference_frame, model.index, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, 2)) is not None:
                 return shortage
             part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(part_id).name)
@@ -491,9 +507,19 @@ class Engine:
                         'complete': False, 'truncated_by': None,
                         'diagnostic': 'no_verified_local_mirror_axis'}
 
-            axis = AXES[mirror_axis]
+            # In frame mode use the proper frame-aligned LDraw orientation;
+            # forward is local -Z, so its semantic sign is reversed.
+            if mirror_plane_frame is None:
+                plane_pose = anchor.pose
+                axis = AXES[mirror_axis or 'x']
+                side_sign = along_sign = 1
+            else:
+                plane_pose = model.reference_frame.ldraw_pose()
+                axis = 0 if mirror_plane_frame == 'right' else 2
+                side_sign = 1 if axis == 0 else -1
+                along_sign = -1 if axis == 0 else 1
             along = 2 - axis
-            to_local = anchor.pose.inverse()
+            to_local = plane_pose.inverse()
             # Stage one candidate at a time in a separate index to check both
             # wheels (or other obstacles) and pair-to-pair collisions.
             trial = SpatialHash()
@@ -505,13 +531,18 @@ class Engine:
             budget_reached = False
             for source in self.mechanics.proposals(part_id, [anchor]):
                 local = to_local.compose(source)
-                if local.translation[axis] >= -EPSILON:
+                if side_sign * local.translation[axis] >= -EPSILON:
                     continue
                 if negative_quarter_turns is not None and self._quarter_turns(local) not in negative_quarter_turns:
                     continue
+                constraint_result = None
+                if negative_constraints is not None:
+                    constraint_result = negative_constraints.evaluate(model.reference_frame, source, moving_bounds, references)
+                    if constraint_result is None:
+                        continue
                 for part_axis in part_axes:
                     reflected = mirror_pose(local, axis, part_axis)
-                    other = anchor.pose.compose(reflected)
+                    other = plane_pose.compose(reflected)
                     key = (source, other)
                     if key in seen:
                         continue
@@ -520,35 +551,38 @@ class Engine:
                         budget_reached = True
                         break
                     checked += 1
-                    seats = self._verify_pair(part_id, color, key, anchor_id, trial, len(model.pieces), rejected)
+                    seats = self._verify_pair(part_id, color, key, (anchor_id, positive_anchor_id), trial, len(model.pieces), rejected)
                     if seats is not None:
-                        coordinate = local.translation[along]
+                        coordinate = along_sign * local.translation[along]
                         distance = coordinate if anchor_end == 'min' else -coordinate if anchor_end == 'max' else abs(coordinate)
-                        found.append((distance, key, seats))
+                        found.append((distance, key, seats, constraint_result))
                 if budget_reached:
                     break
             found.sort(key=lambda row: (row[0], row[1][0].as_list(), row[1][1].as_list()))
             candidates = []
-            for _, poses, seats in found[:limit]:
-                key = repr((model_id, model.revision, part_id, color, anchor_id, poses)).encode()
+            for _, poses, seats, constraint_result in found[:limit]:
+                key = repr((model_id, model.revision, part_id, color, anchor_id, positive_anchor_id, mirror_plane_frame, poses)).encode()
                 pair_id = sha256(key).hexdigest()
                 model.pair_candidates[pair_id] = seats
                 candidates.append({'pair_id': pair_id, 'placements': [
                     {'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
                      'quarter_turns': self._quarter_turns(p.pose),
                      **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {}),
+                     'anchor_id': contact_anchor, 'contacts': p.contacts,
                      'checks': self._checks(p.connection_types)}
-                    for p in seats
+                    for p, contact_anchor in zip(seats, (anchor_id, positive_anchor_id))
                 ]})
+                if constraint_result is not None:
+                    candidates[-1]['negative_constraints'] = constraint_result
             return {'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                     'complete': not budget_reached and len(found) <= limit,
                     'truncated_by': 'pair_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
-                    'diagnostic': None}
+                    'diagnostic': None, 'mirror_plane_frame': mirror_plane_frame}
 
-    def _verify_pair(self, part_id, color, poses, anchor_id, trial, order, rejected):
+    def _verify_pair(self, part_id, color, poses, anchor_ids, trial, order, rejected):
         seats = []
         try:
-            for pose in poses:
+            for pose, anchor_id in zip(poses, anchor_ids):
                 contacts, collision, kinds, hinge_angles = self.mechanics.check(part_id, pose, trial)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1

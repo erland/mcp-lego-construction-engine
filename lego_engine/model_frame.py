@@ -47,11 +47,14 @@ class ModelFrame:
         delta = tuple(a-b for a,b in zip(position, self.origin_ldu))
         return tuple(dot(axis, delta) for axis in self.vectors)
 
-    def pose_data(self, pose):
-        # Default (-z,-y,+x) maps local LDraw zero orientation to zero turns.
+    def ldraw_pose(self):
+        # Local LDraw +X = right, +Y = down, +Z = back. Proper rotation.
         r,u,f = self.vectors
         reference = tuple(v for i in range(3) for v in (r[i], -u[i], -f[i]))
-        local = Pose.from_ldraw(self.origin_ldu, reference).inverse().compose(pose)
+        return Pose.from_ldraw(self.origin_ldu, reference)
+
+    def pose_data(self, pose):
+        local = self.ldraw_pose().inverse().compose(pose)
         turn = ROTATIONS.index(local.rotation) if local.rotation in ROTATIONS else None
         return {'position_frame_ldu': self.coordinates(pose.translation), 'quarter_turns_frame':turn}
 
