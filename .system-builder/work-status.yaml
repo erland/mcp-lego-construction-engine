@@ -314,3 +314,13 @@ steps:
       model_frame_ci: passed
       verified_commit: 11397266897f128e548988226908481ef211e755
       workflow_run: 50180799210
+
+  DEV-044:
+    title: Strukturerade relativa placeringsvillkor i modellens referensram
+    status: completed
+    verification:
+      local_mcp_regression: passed
+      postgres_ci: passed
+      relative_constraints_ci: passed
+      verified_commit: 3da5f2c65d55350e2791689bbf6199b690043ddc
+      workflow_run: 50230333192

@@ -363,7 +363,7 @@ class Engine:
             return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
-                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, owner=None):
+                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -391,6 +391,9 @@ class Engine:
                 anchor_inverse = anchor.pose.inverse()
                 if anchor_intent.top_region is not None:
                     top_anchor = anchor_id
+            if constraints is not None:
+                moving_bounds = self.mechanics.info(part_id).shape.bounds
+                reference_values = constraints.prepare(model.reference_frame, model.index, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, 1)) is not None:
                 return shortage
             found = []
@@ -413,6 +416,12 @@ class Engine:
                     if relative is None:
                         filtered_out += 1
                         continue
+                constraint_result = None
+                if constraints is not None:
+                    constraint_result = constraints.evaluate(model.reference_frame, pose, moving_bounds, reference_values)
+                    if constraint_result is None:
+                        filtered_out += 1
+                        continue
                 if checked == MAX_POSES:
                     budget_reached = True
                     break
@@ -426,15 +435,15 @@ class Engine:
                       or (side_studs_only and 'side_stud' not in connection_types)):
                     rejected['no_free_contact'] += 1
                 else:
-                    found.append((pose, contacts, connection_types, hinge_angles, relative))
+                    found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result))
             def rank(result):
-                pose, contacts, _, _, relative = result
+                pose, contacts, _, _, relative, _ = result
                 return ((relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
                         sum(v*v for v in pose.translation), pose.translation, pose.rotation)
 
             found.sort(key=rank)
             candidates = []
-            for pose, contacts, connection_types, hinge_angles, relative in found[:limit]:
+            for pose, contacts, connection_types, hinge_angles, relative, constraint_result in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
                 model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
@@ -446,6 +455,8 @@ class Engine:
                 })
                 if relative is not None:
                     candidates[-1]['anchor_alignment'] = relative
+                if constraint_result is not None:
+                    candidates[-1]['constraints'] = constraint_result
                 if model.reference_frame is not None:
                     candidates[-1].update(model.reference_frame.pose_data(pose))
             return {

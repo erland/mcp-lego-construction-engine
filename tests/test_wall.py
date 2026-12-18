@@ -204,6 +204,8 @@ class WallTest(unittest.TestCase):
         seed = await call('seed_part', **ref, expected_revision=0, part_id='3020')
         args = {**ref, 'expected_revision':1, 'part_id':'3024', 'anchor_id':seed['instance_id'], 'limit':64}
         await call('find_placements', **args, quarter_turns_frame=[0], expect_error='Set the model reference frame')
+        await call('find_placements', **args, constraints={'orientation':'transverse'},
+                   expect_error='Set the model reference frame')
         old = await call('find_placements', **args)
         old_id = old['candidates'][0]['placement_id']
         before = await call('export_model', **ref, expected_revision=1)
@@ -244,6 +246,22 @@ class WallTest(unittest.TestCase):
             pixels = read_png(b64decode(response.content[1].data))
             for rgb in [(185,42,48),(22,126,67),(36,82,190)]:
                 self.assertTrue(np.any(np.all(pixels[:,-120:] == rgb, axis=2)))
+        # Signed offsets are independent of frame origin, and apply to the
+        # reference's origin, even when the frame uses rotated axes.
+        relations = [{'reference_id':seed['instance_id'], 'axis':'forward', 'offset_ldu':10},
+                     {'reference_id':seed['instance_id'], 'axis':'right', 'offset_ldu':0}]
+        relations[1]['offset_ldu'] = 10
+        relative = await call('find_placements', **args, constraints={'relations':relations}, quarter_turns_frame=[0])
+        self.assertTrue(relative['candidates'], relative)
+        self.assertTrue(all(c['position_ldu'][0] == 10 and c['position_ldu'][2] == 10
+                            for c in relative['candidates']))
+        none = await call('find_placements', **args, constraints={'orientation':'longitudinal'})
+        self.assertTrue(none['complete'])  # square 1x1 plate has no long axis
+        self.assertFalse(none['candidates'])
+        await call('find_placements', **args, constraints={'relations':[{'reference_id':'missing','axis':'right'}]},
+                   expect_error='Unknown constraint reference')
+        await call('find_placements', **args, constraints={'relations':[{'reference_id':seed['instance_id'],
+                   'axis':'right','tolerance_ldu':-1}]}, expect_error='validation error')
         self.assertEqual(await call('inspect_model', **ref), state)
 
     async def exercise_part_preview(self, call, session, model_id):
@@ -597,8 +615,31 @@ class WallTest(unittest.TestCase):
                 self.assertEqual((await call('inspect_model', **ref))['revision'], revision)
             await mount('30413', side, [sign * 30, -24, 0], turn, 15)
             await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
-        for z in (-50, 50):
-            await mount('3666', sides[0], [0, -24, z], 0, 1)
+        first_plate = await mount('3666', sides[0], [0, -24, -50], 0, 1)
+        frame = await call('set_model_frame', expected_revision=revision, forward='-z', up='-y', right='+x', **ref)
+        revision = frame['revision']
+        # Four clear studs between body edges, a shared lateral centre and a
+        # transverse long axis. Reference and contact anchor are different.
+        constraints = {'orientation':'transverse', 'relations':[
+            {'reference_id':first_plate, 'axis':'forward', 'moving_feature':'max',
+             'reference_feature':'min', 'offset_ldu':-80, 'tolerance_ldu':0.1},
+            {'reference_id':first_plate, 'axis':'right', 'moving_feature':'center',
+             'reference_feature':'center'},
+        ]}
+        before = await call('inspect_model', **ref)
+        options = await search('3666', sides[0], constraints=constraints, quarter_turns_frame=[0], color=1)
+        self.assertTrue(options['complete'], options)
+        self.assertGreater(options['filtered_out'], 0)
+        self.assertEqual(len(options['candidates']), 1, options)
+        candidate = options['candidates'][0]
+        self.assertEqual(candidate['position_ldu'], [0,-24,50])
+        self.assertEqual(candidate['constraints']['orientation'], 'transverse')
+        self.assertAlmostEqual(candidate['constraints']['relations'][0]['actual_offset_ldu'], -80, delta=0.1)
+        self.assertEqual(candidate['checks']['formblocks_overlap'], 'verified')
+        self.assertIn(sides[0], candidate['contacts'])
+        self.assertEqual(await call('inspect_model', **ref), before)
+        added = await call('add_part', expected_revision=revision, placement_id=candidate['placement_id'], **ref)
+        revision = added['revision']
 
         blocked = await search('22889', rows[-50], position_ldu=[-40, -16, 0], quarter_turns=[0])
         self.assertEqual(blocked['candidates'], [])
