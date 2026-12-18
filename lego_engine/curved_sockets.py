@@ -71,7 +71,7 @@ def supported_socket(mesh, x, y, z, bottom, *, partial):
     ) < RAY_COUNT / 2
 
 
-def sockets(service, info, category, *, tube_only=False):
+def sockets(service, info, category, *, tube_only=False, recessed_only=False):
     walker, _ = service.walker()
     walk = walker.walk(info.name)
     if not walk.found or walk.missing or walk.cycles:
@@ -90,6 +90,10 @@ def sockets(service, info, category, *, tube_only=False):
         levels = sorted({t[1] for t in mesh.triangles
                          if t[1] == t[4] == t[7]
                          and abs((outline.bottom - t[1]) / 8 - round((outline.bottom - t[1]) / 8)) < 1e-6})
+    if recessed_only:
+        levels = [y for y in levels if y < outline.bottom - 1e-6]
+        if not levels:
+            return ()
     if tube_only:
         # The tapered ends can shorten the mesh footprint near its bottom.
         # Use the known stud lattice to locate cells in the open underside.
@@ -102,3 +106,27 @@ def sockets(service, info, category, *, tube_only=False):
                  for x, z in centres for y in levels
                  if supported_socket(mesh, x, y, z, outline.bottom,
                                      partial=category == 'tile' or tube_only))
+
+
+def clears_lower_stud(info, pose, stud):
+    """A stud below a proven recessed socket does not reach its mounting face.
+
+    Only used after exact-pose solid overlap checks have passed. FormBlocks'
+    footprint blocker treats the lowest plane as a filled rectangle, even
+    under a recess. Keep the exception confined to that socket's vertical
+    entry column; it is not permission to ignore an actual overlap.
+    """
+    if stud.kind != 'stud' or info.shape.bounds is None:
+        return False
+    inverse = pose.inverse()
+    x, y, z = inverse.point(stud.position)
+    axis = inverse.direction(stud.axis)
+    if axis[1] > -1 + 1e-8:
+        return False
+    return any(c.kind == 'anti_stud' and c.source == 'cavity:curved_grid'
+               and c.axis[1] > 1 - 1e-8
+               and c.position[1] < info.shape.bounds[1][1] - 1e-6
+               and abs(x - c.position[0]) < 1e-6
+               and abs(z - c.position[2]) < 1e-6
+               and y - c.position[1] >= DATA['stud']['height']
+               for c in info.connectors)
