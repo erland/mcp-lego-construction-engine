@@ -27,7 +27,7 @@ from .thumbnail import PreviewView, ThumbnailCache
 from .part_preview import part_comparison
 from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import RelativeConstraints
-from .part_transform import PartTransform, MAX_CHANGES
+from .part_transform import PartReplacement, PartTransform, MAX_CHANGES
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -61,6 +61,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
+        'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
@@ -266,8 +267,24 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.transform_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
+    def replace_parts(model_id: str, expected_revision: int,
+                      changes: Annotated[list[PartReplacement], Field(min_length=1, max_length=MAX_CHANGES)],
+                      dry_run: bool = False) -> dict[str, object]:
+        """Replace one or more mounted parts or colors without dismantling.
+
+        Each change selects an instance_id and supplies part_id, color or both.
+        Omitted values remain unchanged. Preserve all instance IDs, exact poses
+        and build order; no frame is required. Validate final stock, allowed
+        parts and mechanical connections (including later mounted parts).
+        An invalid batch never commits. dry_run validates without modification;
+        a successful changed batch commits one revision and can be undone.
+        A different part requiring a different pose is not automatically moved.
+        """
+        return engine.replace_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
     def undo(model_id: str, expected_revision: int) -> dict[str, object]:
-        """Undo the latest transform as a unit, otherwise remove the last mounted part."""
+        """Undo the latest transform or replacement as a unit, otherwise remove the last mounted part."""
         return engine.undo(model_id, expected_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)

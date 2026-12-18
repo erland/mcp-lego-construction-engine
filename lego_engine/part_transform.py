@@ -77,3 +77,17 @@ class PartTransform(BaseModel):
         rotation = reference.compose(turn).compose(reference.inverse()).compose(Pose(original.rotation)).rotation
         return Pose(rotation, tuple(a+b for a,b in zip(original.translation, delta)))
 
+
+
+class PartReplacement(BaseModel):
+    """Replace an existing part or its color at exactly the same pose."""
+    model_config = ConfigDict(extra='forbid')
+    instance_id: str
+    part_id: Annotated[str, Field(min_length=1)] | None = None
+    color: Annotated[int, Field(strict=True)] | None = None
+
+    @model_validator(mode='after')
+    def require_change(self):
+        if self.part_id is None and self.color is None:
+            raise ValueError('Provide part_id or color')
+        return self

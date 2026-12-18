@@ -705,44 +705,83 @@ class Engine:
             model.pieces, model.index = rebuilt, trial
             return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
+    def replace_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
+        """Atomically replace part IDs/colors, preserving instance IDs and poses."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            ids = [change.instance_id for change in changes]
+            if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
+                raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
+            by_id = {p.id:p for p in model.pieces}
+            if any(instance not in by_id for instance in ids):
+                raise ValueError('Unknown replacement instance')
+            edits = {}
+            for change in changes:
+                old = by_id[change.instance_id]
+                part_id = old.part_id if change.part_id is None else change.part_id
+                color = old.color if change.color is None else change.color
+                self._part(model, part_id, color)
+                if (part_id, color) != (old.part_id, old.color):
+                    edits[old.id] = replace(old, part_id=part_id, color=color)
+            # Check net stock of the entire final assembly, not intermediate edits.
+            if model.inventory is not None:
+                used = Counter(edits.get(p.id, p).part_id for p in model.pieces)
+                for part_id, count in sorted(used.items()):
+                    available = model.inventory.get(part_id, 0)
+                    if count > available:
+                        return {'revision':model.revision, 'valid':False, 'applied':False,
+                                'changes':[], 'diagnostic':{'reason':'insufficient_inventory',
+                                'part_id':part_id, 'required_total':count, 'available_total':available}}
+            result, rebuilt, trial = self._evaluate_edits(model, edits, replacement=True)
+            if not result['valid'] or dry_run or not result['changes']:
+                return result
+            model.transform_undo = self._piece_rows(model.pieces)
+            model.pieces, model.index = rebuilt, trial
+            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
     def _evaluate_transform(self, model, poses):
         """One shared validator for exact and snapped final poses."""
         by_id = {p.id:p for p in model.pieces}
-        moved = {instance:pose for instance,pose in poses.items() if pose != by_id[instance].pose}
+        edits = {instance:replace(by_id[instance], pose=pose) for instance,pose in poses.items()
+                 if pose != by_id[instance].pose}
+        return self._evaluate_edits(model, edits)
+
+    def _evaluate_edits(self, model, edits, *, replacement=False):
         result = {'revision':model.revision, 'valid':True, 'applied':False,
                   'changes':[], 'diagnostic':None}
-        if not moved:
+        if not edits:
             return result, None, None
 
-        # Reuse the unchanged prefix and replay final placements in the existing
-        # MPD order. No later piece may be left unattached or intersect an earlier
-        # piece; no unselected pose is changed. This does not claim an assembly path.
+        # Reuse the unchanged prefix and replay final placements in MPD order.
+        # Color changes do not change geometry. Every later piece must remain
+        # attached and collision-free after any geometric edit.
         trial = SpatialHash()
         rebuilt = []
         recheck = False
         for order, piece in enumerate(model.pieces):
-            pose = moved.get(piece.id, piece.pose)
-            recheck |= piece.id in moved
-            updated = piece
-            if recheck:
-                if order == 0:
-                    updated = replace(piece, pose=pose)
-                else:
-                    contacts, collision, kinds, hinges = self.mechanics.check(piece.part_id, pose, trial)
-                    if collision != 'verified' or not contacts:
-                        reason = ('collision' if collision == 'rejected' else 'collision_unknown'
-                                  if collision != 'verified' else 'no_free_contact')
-                        return {**result, 'valid':False, 'diagnostic':{
-                            'instance_id':piece.id, 'reason':reason, 'selected':piece.id in moved}}, None, None
-                    updated = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
-            trial.put(self.mechanics.placed(updated.id, order, updated.part_id, updated.pose))
+            updated = edits.get(piece.id, piece)
+            pose = updated.pose
+            recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
+            if recheck and order != 0:
+                contacts, collision, kinds, hinges = self.mechanics.check(updated.part_id, pose, trial)
+                if collision != 'verified' or not contacts:
+                    reason = ('collision' if collision == 'rejected' else 'collision_unknown'
+                              if collision != 'verified' else 'no_free_contact')
+                    return {**result, 'valid':False, 'diagnostic':{
+                        'instance_id':piece.id, 'reason':reason, 'selected':piece.id in edits}}, None, None
+                updated = replace(updated, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
+            trial.put(self.mechanics.placed(updated.id, order, updated.part_id, pose))
             rebuilt.append(updated)
-            if piece.id in moved:
-                result['changes'].append({'instance_id':piece.id,
+            if piece.id in edits:
+                row = {'instance_id':piece.id,
                     'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
                     'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
-                    **model.reference_frame.pose_data(pose), 'contacts':updated.contacts,
-                    'checks':self._checks(updated.connection_types)})
+                    **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
+                    'contacts':updated.contacts, 'checks':self._checks(updated.connection_types)}
+                if replacement:
+                    row.update(previous_part_id=piece.part_id, part_id=updated.part_id,
+                               previous_color=piece.color, color=updated.color)
+                result['changes'].append(row)
         return result, rebuilt, trial
 
     def _snap_transform(self, model, targets, snaps, exact_failure):
@@ -840,9 +879,13 @@ class Engine:
             if model.transform_undo is not None:
                 snapshot = {**self._snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
                 restored = self._restore(model.owner, model.revision, snapshot)
-                ids = [old.id for old, current in zip(restored.pieces, model.pieces) if old.pose != current.pose]
+                pairs = list(zip(restored.pieces, model.pieces))
+                replacement = any((old.part_id, old.color) != (current.part_id, current.color)
+                                  for old, current in pairs)
+                ids = [old.id for old, current in pairs
+                       if (old.part_id, old.color, old.pose) != (current.part_id, current.color, current.pose)]
                 model.pieces, model.index = restored.pieces, restored.index
-                return {'undone':'transform', 'instance_ids':ids, **self._changed(model_id, model)}
+                return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **self._changed(model_id, model)}
             if not model.pieces:
                 raise ValueError('Model is empty')
             piece = model.pieces.pop()
