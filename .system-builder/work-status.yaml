@@ -317,8 +317,10 @@ steps:
 
   DEV-044:
     title: Strukturerade relativa placeringsvillkor i modellens referensram
-    status: in_progress
+    status: completed
     verification:
       local_mcp_regression: passed
-      local_postgres: deferred_to_ci
-      relative_constraints_ci: pending
+      postgres_ci: passed
+      relative_constraints_ci: passed
+      verified_commit: 3da5f2c65d55350e2791689bbf6199b690043ddc
+      workflow_run: 50230333192
