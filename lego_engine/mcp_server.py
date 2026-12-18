@@ -60,7 +60,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
-        'Use transform_parts (dry_run first if desired) to correct existing parts, then preview_model. '
+        'Use transform_parts to correct existing parts; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
@@ -251,6 +251,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         turns about the instance origin, around frame down (+Y in frame-aligned
         LDraw), and translate_frame_ldu [right, up, forward] or translate_studs
         {right, left, forward, backward} (20 LDU per horizontal stud).
+        Exact by default; set snap={"axes":["up"]} on a change for connector-aware
+        rotation with height adjustment. Other axes (right, forward) require
+        explicit permission. max_distance_ldu defaults to 20 (maximum 80).
+        The requested orientation is fixed. Exact requests never silently move;
+        a failed pure rotation may return suggested_transform (exact changes).
+        Snap returns resolved_changes; equally ranked alternatives require a
+        new explicit exact request. Search limits never commit partial results.
         All final poses must pass the existing validator in original build order;
         other parts never move automatically. dry_run validates without committing.
         Invalid final geometry returns valid=false with a diagnostic; success
@@ -431,3 +438,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

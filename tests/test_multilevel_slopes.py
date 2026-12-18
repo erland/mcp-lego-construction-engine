@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from lego_engine.engine import Engine, PlacementFilter
@@ -87,3 +88,105 @@ class MultiLevelSlopes(unittest.TestCase):
         result = self.engine.transform_parts(model, 4, [change])
         self.assertTrue(result['applied'], result)
         self.assertEqual(self.engine.inspect_model(model)['revision'], 5)
+
+
+    def test_snap_slope_rotation_and_exact_suggestion(self):
+        for part,z in (('11477',0), ('15068',10)):
+            with self.subTest(part=part):
+                model = self.engine.create_model(inventory={'3666':1,'3023':1,part:1})['model_id']
+                lower = self.engine.seed_part(model,0,'3666')['instance_id']
+                choice = self.search(model,1,'3023',(0,-8,0),0)['candidates'][0]
+                upper = self.engine.add_part(model,1,choice['placement_id'])['instance_id']
+                choice = self.search(model,2,part,(20,-8,z),1)['candidates'][0]
+                slope = self.engine.add_part(model,2,choice['placement_id'])['instance_id']
+                self.engine.set_model_frame(model,3,ModelFrame('-z','-y','+x'))
+                before = self.engine.inspect_model(model)
+                exact = self.engine.transform_parts(model,4,[PartTransform(instance_id=slope,rotate_y_deg=180)])
+                self.assertFalse(exact['valid'])
+                self.assertEqual(exact['diagnostic']['reason'],'no_free_contact')
+                self.assertEqual(exact['suggested_transform'], [
+                    {'instance_id':slope,'rotate_y_deg':180,'translate_frame_ldu':(0,-8,0)}])
+                limited = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'max_distance_ldu':4})
+                self.assertFalse(self.engine.transform_parts(model,4,[limited])['valid'])
+                change = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'axes':['up']})
+                with patch('lego_engine.engine.MAX_SNAP_BRANCHES',1):
+                    exhausted = self.engine.transform_parts(model,4,[change])
+                self.assertFalse(exhausted['valid'])
+                self.assertFalse(exhausted['snap']['complete'])
+                self.assertEqual(exhausted['diagnostic']['reason'],'snap_search_limit')
+                dry = self.engine.transform_parts(model,4,[change],dry_run=True)
+                self.assertTrue(dry['valid'],dry)
+                self.assertEqual(dry['changes'][0]['position_ldu'],(20,0,z))
+                self.assertEqual(set(dry['changes'][0]['contacts']),{lower,upper})
+                self.assertEqual(dry['snap']['adjustments'][0]['delta_frame_ldu'],(0,-8,0))
+                self.assertEqual(self.engine.inspect_model(model),before)
+                applied = self.engine.transform_parts(model,4,[change])
+                self.assertTrue(applied['applied'],applied)
+                self.assertEqual(applied['changes'],dry['changes'])
+                self.assertEqual(self.engine.inspect_model(model)['inventory'],before['inventory'])
+                self.engine.undo(model,5)
+                self.assertEqual(self.engine.inspect_model(model),{**before,'revision':6})
+
+    def test_snap_pair_and_reverse_height(self):
+        model = self.engine.create_model()['model_id']
+        self.engine.seed_part(model,0,'3666')
+        choice = self.search(model,1,'3023',(0,-8,0),0)['candidates'][0]
+        self.engine.add_part(model,1,choice['placement_id'])
+        ids = []
+        for revision,x,turn in ((2,20,1),(3,-20,3)):
+            choice = self.search(model,revision,'11477',(x,-8,0),turn)['candidates'][0]
+            ids.append(self.engine.add_part(model,revision,choice['placement_id'])['instance_id'])
+        self.engine.set_model_frame(model,4,ModelFrame('-z','-y','+x'))
+        changes = [PartTransform(instance_id=i,rotate_y_deg=180,snap={}) for i in ids]
+        for revision,delta in ((5,-8),(6,8)):
+            result = self.engine.transform_parts(model,revision,changes)
+            self.assertTrue(result['applied'],result)
+            self.assertEqual(result['revision'],revision+1)
+            self.assertEqual([a['delta_frame_ldu'] for a in result['snap']['adjustments']],[(0,delta,0)]*2)
+
+    def test_snap_plain_plate_and_ambiguous_horizontal_move(self):
+        model = self.engine.create_model()['model_id']
+        self.engine.seed_part(model,0,'3666')
+        choice = self.search(model,1,'3024',(-10,-8,0),0)['candidates'][0]
+        plate = self.engine.add_part(model,1,choice['placement_id'])['instance_id']
+        self.engine.set_model_frame(model,2,ModelFrame('-z','-y','+x'))
+        rotate = PartTransform(instance_id=plate,rotate_y_deg=180,snap={})
+        dry = self.engine.transform_parts(model,3,[rotate],dry_run=True)
+        self.assertTrue(dry['valid'],dry)
+        self.assertEqual(dry['snap']['adjustments'],[])
+        before = self.engine.inspect_model(model)
+        change = PartTransform(instance_id=plate,translate_frame_ldu=(10,0,0),snap={'axes':['right']})
+        result = self.engine.transform_parts(model,3,[change])
+        self.assertFalse(result['valid'],result)
+        self.assertEqual(result['diagnostic']['reason'],'ambiguous_snap')
+        self.assertEqual(result['snap']['alternative_count'],2)
+        self.assertEqual(self.engine.inspect_model(model),before)
+
+    def test_snap_does_not_detach_unselected_part(self):
+        model = self.engine.create_model()['model_id']
+        self.engine.seed_part(model,0,'3666')
+        choice = self.search(model,1,'3024',(-10,-8,0),0)['candidates'][0]
+        plate = self.engine.add_part(model,1,choice['placement_id'])['instance_id']
+        choice = self.search(model,2,'3024',(-10,-16,0),0)['candidates'][0]
+        self.engine.add_part(model,2,choice['placement_id'])
+        self.engine.set_model_frame(model,3,ModelFrame('-z','-y','+x'))
+        before = self.engine.inspect_model(model)
+        change = PartTransform(instance_id=plate,translate_frame_ldu=(20,0,0),snap={'axes':['up']})
+        result = self.engine.transform_parts(model,4,[change])
+        self.assertFalse(result['valid'],result)
+        self.assertEqual(self.engine.inspect_model(model),before)
+
+    def test_snap_rejects_occupied_target(self):
+        model = self.engine.create_model()['model_id']
+        self.engine.seed_part(model,0,'3666')
+        ids = []
+        for revision,x in ((1,-10),(2,10)):
+            choice = self.search(model,revision,'3024',(x,-8,0),0)['candidates'][0]
+            ids.append(self.engine.add_part(model,revision,choice['placement_id'])['instance_id'])
+        self.engine.set_model_frame(model,3,ModelFrame('-z','-y','+x'))
+        before = self.engine.inspect_model(model)
+        change = PartTransform(instance_id=ids[1],translate_frame_ldu=(-20,0,0),
+                               snap={'axes':['up'],'max_distance_ldu':4})
+        result = self.engine.transform_parts(model,4,[change])
+        self.assertFalse(result['valid'],result)
+        self.assertEqual(self.engine.inspect_model(model),before)

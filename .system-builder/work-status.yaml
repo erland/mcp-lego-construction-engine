@@ -344,3 +344,14 @@ steps:
       transform_parts_ci: passed
       verified_commit: 94dab831d545cad87b539f186200cadc479a6282
       workflow_run: 50233704200
+
+
+
+  DEV-047:
+    title: Kopplingsmedveten atomär transformation av befintliga delar
+    status: completed
+    verification:
+      local_multilevel_and_snap_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 3804f276fdaca9212a575d865586c19ba08d94cd
+      workflow_run: 50295674652
