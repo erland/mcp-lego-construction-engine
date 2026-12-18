@@ -212,6 +212,8 @@ class WallTest(unittest.TestCase):
         await call('find_placements', **args, quarter_turns_frame=[0], expect_error='Set the model reference frame')
         await call('find_placements', **args, constraints={'orientation':'transverse'},
                    expect_error='Set the model reference frame')
+        await call('find_placements', **args, preferences={'centered':True},
+                   expect_error='Set the model reference frame')
         old = await call('find_placements', **args)
         old_id = old['candidates'][0]['placement_id']
         before = await call('export_model', **ref, expected_revision=1)
@@ -239,6 +241,24 @@ class WallTest(unittest.TestCase):
         self.assertTrue(filtered['candidates'])
         self.assertIn(candidate['placement_id'], [c['placement_id'] for c in filtered['candidates']])
         self.assertTrue(all(c['position_frame_ldu'] == candidate['position_frame_ldu'] for c in filtered['candidates']))
+        exact = await call('find_placements', **args, position_ldu=candidate['position_ldu'],
+                           rotation_ldraw=candidate['rotation_ldraw'])
+        self.assertIn(candidate['placement_id'], [c['placement_id'] for c in exact['candidates']])
+        preferred = await call('find_placements', **args,
+                               preferences={'orientation':'longitudinal','centered':True,'region':'front'})
+        ranks = [c['preference_rank'] for c in preferred['candidates']]
+        self.assertTrue(ranks)
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertTrue(all(rank[0] == 1 for rank in ranks))  # square plate is still valid
+        self.assertEqual(preferred['search']['checked'],
+                         preferred['search']['verified'] + sum(preferred['rejected'].values()))
+        no_match = await call('find_placements', **args, position_frame_ldu=[2000,2000,2000],
+                              preferences={'region':'front'})
+        self.assertEqual(no_match['diagnostic'], 'all_proposals_filtered')
+        self.assertEqual(no_match['search']['filtered_by']['frame'], no_match['filtered_out'])
+        self.assertTrue(no_match['complete'])
+        await call('find_placements', **args, preferences={'region':'middle'}, expect_error='validation error')
+        await call('find_placements', **args, preferences={'unknown':True}, expect_error='validation error')
         ranged = await call('find_placements', **args, bounds_frame_ldu=[[-100,-100,0],[100,100,100]])
         self.assertTrue(ranged['candidates'])
         self.assertTrue(all(c['position_frame_ldu'][2] >= 0 for c in ranged['candidates']))

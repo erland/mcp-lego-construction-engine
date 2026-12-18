@@ -26,7 +26,7 @@ from .web import Portal
 from .thumbnail import PreviewView, ThumbnailCache
 from .part_preview import part_comparison
 from .model_frame import Axis, FrameFilter, ModelFrame
-from .relative_constraints import RelativeConstraints
+from .relative_constraints import PlacementPreferences, RelativeConstraints
 from .part_transform import PartReplacement, PartTransform, MAX_CHANGES
 
 
@@ -58,7 +58,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'Use the most recent revision for every placement, undo, preview and export. '
-        'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
+        'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
+        'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
+        'For mirrored parts use find_symmetric_placements and add_placement_pair. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
@@ -164,11 +166,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                         position_frame_ldu: PositionLDU | None = None,
                         bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                         quarter_turns_frame: list[int] | None = None,
-                        constraints: RelativeConstraints | None = None) -> dict[str, object]:
-        """Find checked placements in model coordinates.
+                        constraints: RelativeConstraints | None = None,
+                        preferences: PlacementPreferences | None = None) -> dict[str, object]:
+        """Find checked placements; prefer model-frame coordinates after set_model_frame.
 
-        anchor_id requires contact with that existing instance. Filter the new
-        part origin by position_ldu (tolerance per axis) or inclusive bounds_ldu
+        anchor_id must be a mounted instance_id (not a catalog part_id) and requires
+        contact with it. Filter the new part origin by raw LDraw position_ldu (tolerance per axis) or inclusive bounds_ldu
         [min_xyz, max_xyz]. Limit orientation by quarter_turns about Y (0–3)
         or the nine rotation_ldraw values returned for a placement. All filters
         combine. side_studs_only requires a horizontal stud contact.
@@ -186,6 +189,17 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         offset_ldu within tolerance_ldu; features are origin/min/max/center of the
         transformed full LDraw bounds. E.g. moving min minus reference max = 80
         gives four studs of projected clearance in the positive axis direction.
+
+        preferences is optional soft ranking in the defined model frame: orientation
+        (longitudinal/transverse), centered (near right=0), then region
+        (front/back/left/right, toward that direction). Uses transformed full bounds
+        centers and extents; smaller preference_rank is better. These never exclude
+        a geometrically valid pose. The best ranked eligible proposals are checked
+        first, up to 256 mechanical checks and 16384 enumerated proposals with
+        preferences. All hard filters and mechanical checks remain mandatory.
+        Search reports checked, filtered_by and truncation_reasons. complete=false
+        means a budget or result limit was reached; zero results in an incomplete
+        search do not prove that no valid pose exists. Narrow the region or anchor.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -200,7 +214,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
             frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
-                                      anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints, owner=owner())
+                                      anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
+                                      preferences=preferences, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,

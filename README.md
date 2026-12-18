@@ -203,6 +203,42 @@ relation. `complete`, `filtered_out` och mekaniska `checks` behåller sin betyde
 Befintlig rangordning och validator används oförändrat. Spegling med olika ankare
 är ett separat kommande steg.
 
+### Placeringsönskemål och sökdiagnostik
+
+Använd `position_ldu` för råa LDraw-koordinater [x,y,z] och
+`position_frame_ldu` för [höger, upp, framåt] i den uttryckligen satta
+modellramen. `anchor_id` är den monterade instansens ID, inte delnumret.
+Exakta positioner, intervall och `constraints` är fortfarande hårda filter.
+
+När flera placeringar är möjliga kan `preferences` rangordna dem utan att
+kräva att önskemålen uppfylls:
+
+```json
+{"preferences":{"orientation":"longitudinal","centered":true,"region":"front"}}
+```
+
+Ramen måste vara satt. Rangordningen använder den transformerade delens
+gränslåda: önskad långaxel först, därefter avstånd från ramens mittlinje
+(`right=0`) om `centered`, och sist delens centrum längst mot önskad
+`region` (front/back/left/right). Lägre `preference_rank` är bättre,
+jämfört lexikografiskt. En kvadratisk del kan fortfarande väljas även om
+önskad långaxel saknas. Önskemålen prioriterar förslag **före** mekaniska
+kontroller; kopplings- och kollisionskraven ändras inte. Utan önskemål
+behålls den tidigare sökordningen.
+
+Svaret innehåller `search` med `proposals_seen`, `filtered_by` (första
+hårda filtret som avvisade respektive förslag), `checked`, `verified`,
+budgetar och samtliga `truncation_reasons`. `rejected` räknar mekaniskt
+underkända kontroller och `filtered_out` hårt bortfiltrerade förslag.
+Max 256 mekaniska kontroller som tidigare; önskemål får dessutom
+rangordna upp till 16 384 genererade förslag. `complete=false` kan bero
+på `pose_budget`, `proposal_budget` eller `result_limit`. Ett tomt
+resultat med `diagnostic=search_incomplete` är inte bevis för att delen
+är omöjlig att montera. Begränsa sökningen med ett relevant ankare eller
+ett hårt ramintervall och försök igen. `all_proposals_filtered` avser
+hårda filter, `no_verified_placement` avser en avslutad sökning utan
+verifierad placering. Sökningen ändrar inte monterade delar eller revision.
+
 ### Korrigera monterade delar utan att bygga om modellen
 
 Använd `transform_parts(model_id, expected_revision, changes, dry_run=false)`.
