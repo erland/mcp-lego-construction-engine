@@ -3,9 +3,13 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
 
 from app.connect import Pose
 from app.connect.connector import make
+from app.connect.solid import Solid
 
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, ROTATIONS, SNAP
@@ -72,3 +76,55 @@ class StudClearance(unittest.TestCase):
         outside = make('stud', (60, 8, 0), (0, -1, 0))
         self.assertTrue(clears_footprint(outside, info, pose, shape, registry, SNAP.mate_distance))
         self.assertFalse(clears_footprint(outside, info, pose, None, registry, SNAP.mate_distance))
+
+    def test_windscreen_bridges_gap_on_two_outer_sockets(self):
+        # The lower row of the windscreen has four sockets. Only the outer
+        # two are supported; free studs along the side walls are tangent.
+        for window_first in (False, True):
+            with self.subTest(window_first=window_first):
+                engine = Engine(self.mechanics)
+                model = engine.create_model()['model_id']
+                base = engine.seed_part(model, 0, '3031')['instance_id']
+                left = self.search(engine, model, 1, '3710', (-30, -8, 0), 1)
+                left_id = engine.add_part(model, 1, left['candidates'][0]['placement_id'])['instance_id']
+                rest = [('3710', (30, -8, 0), 1), ('57783', (0, -40, -10), 0)]
+                if window_first:
+                    rest.reverse()
+                for rev, (part, position, turn) in enumerate(rest, 2):
+                    result = self.search(engine, model, rev, part, position, turn)
+                    self.assertTrue(result['complete'])
+                    self.assertEqual(len(result['candidates']), 1, result)
+                    candidate = result['candidates'][0]
+                    self.assertEqual(candidate['checks']['formblocks_overlap'], 'verified')
+                    if part == '57783':
+                        expected = {left_id} if window_first else {left_id, right_id}
+                        self.assertEqual(set(candidate['contacts']), expected)
+                    mounted = engine.add_part(model, rev, candidate['placement_id'])['instance_id']
+                    if part == '3710':
+                        right_id = mounted
+                        self.assertIn(base, candidate['contacts'])
+                occupied = self.search(engine, model, 4, '57783', (0, -40, -10), 0)
+                self.assertFalse(occupied['candidates'])
+
+    def test_cylindrical_volume_uses_cell_interiors_not_sampling_points(self):
+        stud = make('stud', (0, 0, 0), (0, -1, 0))
+        other = SimpleNamespace(connectors=())
+        pose = Pose(ROTATIONS[0], (0, 0, 0))
+        registry = self.mechanics.service.registry
+        for origin, expected in (
+                ((6, -2, 0), True),       # right tangent
+                ((-7, -2, 0), True),      # mirrored tangent despite sampling jitter
+                ((5, -2, 5), True),       # inside square, outside cylinder
+                ((4, -2, 4), False),      # centre outside, corner intrudes
+                ((-5, -2, -5), False),    # mirrored corner intrusion
+                ((5.9, -2, 0), False),    # real radial intrusion
+                ((0, 0, 0), True),        # bearing-plane contact only
+                ((0, -5, 0), True),       # stud-tip contact only
+                ((0, -4.5, 0), False),    # partial-height voxel intrusion
+        ):
+            with self.subTest(origin=origin):
+                shape = Solid(np.array(origin, dtype=float), 1.0, np.ones((1, 1, 1), dtype=bool))
+                self.assertEqual(clears_footprint(stud, other, pose, shape, registry,
+                                                  SNAP.mate_distance), expected)
+        coarse = Solid(np.array((10, -2, 0), dtype=float), 2.0, np.ones((1, 1, 1), dtype=bool))
+        self.assertFalse(clears_footprint(stud, other, pose, coarse, registry, SNAP.mate_distance))

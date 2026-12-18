@@ -10,8 +10,8 @@ def clears_footprint(stud, other, pose, shape, registry, mate_distance):
     """Prove an unmatched stud has an empty entry volume in the other part.
 
     The upstream blocker works in the other part's local underside plane.
-    Only refine that same upright stud case. A conservative square around
-    the standard stud, rather than a centre ray, must be free of material.
+    Only refine that same upright stud case. The cylindrical entry volume
+    must be clear of occupied voxel interiors; tangent contact is allowed.
     Never release a compatible socket which the snap engine did not pair.
     """
     if (stud.kind != 'stud' or shape is None or shape.step > 1.0
@@ -27,14 +27,27 @@ def clears_footprint(stud, other, pose, shape, registry, mate_distance):
                 return False
     x, y, z = inverse.point(stud.position)
     height = DATA['stud']['height']
-    radius = STUD_RADIUS + shape.step / 2
-    window = shape.window(np.array((x - radius, y - height, z - radius)),
-                          np.array((x + radius, y, z + radius)))
-    if window is None:
+    # The voxelizer jitters sampling points to avoid ambiguous triangle
+    # crossings. Test the nominal grid cells, not jittered sample positions.
+    # A rectangle is only the broad phase: the radial narrow phase tests
+    # the whole voxel against the open cylindrical stud interior.
+    low = np.array((x - STUD_RADIUS, y - height, z - STUD_RADIUS))
+    high = np.array((x + STUD_RADIUS, y, z + STUD_RADIUS))
+    lo = np.maximum(0, np.floor((low - shape.origin) / shape.step).astype(int))
+    hi = np.minimum(shape.grid.shape,
+                    np.ceil((high - shape.origin) / shape.step).astype(int))
+    if np.any(hi <= lo):
         return True
-    lo, hi = window
-    occupied = np.argwhere(shape.grid[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]])
-    # Exclude the bearing plane itself: material beyond either end of the
-    # stud is not an intrusion into its entry volume.
-    centres = shape.centre(occupied + lo)
-    return not bool(np.any((centres[:, 1] > y - height) & (centres[:, 1] < y)))
+    occupied = np.argwhere(shape.grid[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]) + lo
+    cell_low = shape.origin + occupied * shape.step
+    cell_high = cell_low + shape.step
+
+    # Distance from the stud axis to the closest point of each voxel's
+    # X/Z rectangle, rather than to its centre (which can miss intrusion).
+    axis = np.array((x, z))
+    near = np.maximum(0, np.maximum(cell_low[:, (0, 2)] - axis,
+                                      axis - cell_high[:, (0, 2)]))
+    radial_squared = np.sum(near * near, axis=1)
+    epsilon = 1e-8  # numerical roundoff only, not a physical clearance tolerance
+    axial_overlap = (cell_low[:, 1] < y - epsilon) & (cell_high[:, 1] > y - height + epsilon)
+    return not bool(np.any(axial_overlap & (radial_squared < STUD_RADIUS**2 - epsilon)))

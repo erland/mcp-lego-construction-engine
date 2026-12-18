@@ -358,9 +358,16 @@ steps:
 
   DEV-048:
     title: Geometriskt verifierad frigång för studs vid oregelbundna fotavtryck
-    status: complete
+    status: completed
     verification:
       local_step12_clearance_regression: passed
       full_mcp_postgres_container_ci: passed
       verified_commit: b6d3285285d4f3bb7ae797de949680827c1f6eb0
       workflow_run: 50336426394
+
+  DEV-049:
+    title: Cylindrisk frigångskontroll för studs vid oregelbundna delar
+    status: in_progress
+    verification:
+      local_windscreen_and_stud_clearance_regression: passed
+      full_mcp_postgres_container_ci: pending
