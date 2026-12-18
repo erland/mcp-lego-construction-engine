@@ -26,6 +26,7 @@ from .web import Portal
 from .thumbnail import PreviewView, ThumbnailCache
 from .part_preview import part_comparison
 from .model_frame import Axis, FrameFilter, ModelFrame
+from .relative_constraints import RelativeConstraints
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -159,7 +160,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                         anchor_quarter_turns: list[int] | None = None,
                         position_frame_ldu: PositionLDU | None = None,
                         bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
-                        quarter_turns_frame: list[int] | None = None) -> dict[str, object]:
+                        quarter_turns_frame: list[int] | None = None,
+                        constraints: RelativeConstraints | None = None) -> dict[str, object]:
         """Find checked placements in model coordinates.
 
         anchor_id requires contact with that existing instance. Filter the new
@@ -174,6 +176,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         With set_model_frame, position_frame_ldu and bounds_frame_ldu constrain the
         origin in [right, up, forward] LDU; quarter_turns_frame uses rotations
         relative to the frame-aligned LDraw orientation. They combine with all other filters.
+        constraints adds hard geometric conditions in that frame: orientation longitudinal
+        (longer along forward) or transverse (longer along right), and up to eight
+        relations to existing reference_id instances (not necessarily contact anchors).
+        On axis right/up/forward, moving_feature minus reference_feature must equal
+        offset_ldu within tolerance_ldu; features are origin/min/max/center of the
+        transformed full LDraw bounds. E.g. moving min minus reference max = 80
+        gives four studs of projected clearance in the positive axis direction.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -188,7 +197,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
             frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
-                                      anchor_intent=anchor_intent, frame_filter=frame_filter, owner=owner())
+                                      anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,

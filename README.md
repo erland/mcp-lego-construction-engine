@@ -115,6 +115,45 @@ och accepterar dessutom front/back/right/left/above/below som kamerariktningar.
 Råa LDraw-vyer fungerar oförändrat; semantiska kameravyer byter riktning, inte
 automatisk kamerarullning. Ramen ändrar inte den mekaniska validatorn.
 
+### Strukturerade relativa placeringsvillkor
+
+`find_placements` accepterar `constraints` efter att modellens referensram satts.
+Alla villkor är hårda filter före den mekaniska kontrollbudgeten; tidigare filter
+kan kombineras. `reference_id` är en monterad instans i samma modell och behöver
+inte vara det ankare som den nya delen ska kopplas till. Upp till åtta relationer
+kan anges, längs `right`, `up` eller `forward`. `moving_feature` och
+`reference_feature` väljer `origin`, `min`, `max` eller `center`. Villkoret är
+**rörliga delens koordinat − referensdelens koordinat = offset_ldu** med absolut
+`tolerance_ldu` (standard 0,01 LDU). Positivt avstånd går i axelns positiva riktning.
+
+Exempel: en tvärgående långsmal del med fyra studs fritt avstånd framåt från
+en redan monterad del, och samma mittlinje i sidled:
+
+```json
+{"orientation":"transverse","relations":[
+  {"reference_id":"existing_plate","axis":"forward","moving_feature":"min",
+   "reference_feature":"max","offset_ldu":80,"tolerance_ldu":0.1},
+  {"reference_id":"existing_plate","axis":"right","moving_feature":"center",
+   "reference_feature":"center","offset_ldu":0}
+]}
+```
+
+Använd `origin` på båda sidor för en förskjutning relativt delorigo (t.ex.
+−20 LDU längs `forward` för en stud bakåt). Samma `min` eller `max` med
+nollavstånd ger kantjustering. `orientation` väljer `longitudinal` (längre
+utbredning framåt än åt höger) eller `transverse` (tvärtom); kvadratiska delar
+matchar ingen av dem. För en specifik rotationsriktning använd `quarter_turns_frame`.
+
+Geometrin är den transformerade fullständiga lokala LDraw-gränslådan,
+inklusive utskjutande studs och annan geometri, projicerad på ramens axlar.
+Det är exakt för gränslådan vid axelparallella rotationer, konservativt vid andra
+vinklar; inte en separat beräkning av solid kropp utan studs. Avståndet gäller
+projektion längs vald axel, inte närmaste euklidiska avstånd eller fysisk kontakt.
+Kandidater visar `constraints` med faktisk förskjutning och avvikelse för varje
+relation. `complete`, `filtered_out` och mekaniska `checks` behåller sin betydelse.
+Befintlig rangordning och validator används oförändrat. Spegling med olika ankare
+är ett separat kommande steg.
+
 ## Kör lokalt
 
 Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
