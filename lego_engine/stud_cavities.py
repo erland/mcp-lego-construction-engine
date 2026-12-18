@@ -8,6 +8,7 @@ from app.connect import Pose
 from app.connect.connector import make
 from app.connect.geometry import Footprint
 from app.connect.kinds.stud import DATA, grid_cells
+from .curved_sockets import STUD_RADIUS
 from app.ldraw import Bfc, SubfileRef, parse_text
 from app.library.names import normalise_reference
 
@@ -111,3 +112,66 @@ def clear_bracket_cavity(shape, path, service, info):
             if not mesh.crosses_vertical(x, z, y, bottom + shape.step):
                 grid[tuple(cell)] = False
     return replace(shape, grid=grid)
+
+def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose):
+    """Refine false voxel fill inside source-proven, exactly mated stud cavities.
+
+    Only modify a private copy for this pair, and only cells inside a standard
+    stud entry cylinder at an identified downward-facing socket. Require an
+    unobstructed ray to the exterior at the centre and four inset cell corners.
+    This is not a general exemption for overlap at mating connectors.
+    """
+    if shape is None or shape.step > 1.0:
+        return shape
+    inverse = pose.inverse()
+    studs = [c.placed(other_pose) for c in other.connectors if c.kind == 'stud']
+    seats = []
+    for socket in receiver.connectors:
+        if socket.kind != 'anti_stud' or any(abs(a-b)>1e-8 for a,b in zip(socket.axis,(0,1,0))):
+            continue
+        fixed = socket.placed(pose)
+        for stud in studs:
+            if any(abs(a-b)>1e-6 for a,b in zip(stud.position,fixed.position)):
+                continue
+            if any(abs(a-b)>1e-8 for a,b in zip(inverse.direction(stud.axis),(0,-1,0))):
+                continue
+            mate = service.registry.mate(stud,fixed)
+            if mate is not None and mate.residual < 1e-6:
+                seats.append(socket.position)
+                break
+    if not seats or not shape.grid.any():
+        return shape
+    walker, _ = service.walker()
+    walk = walker.walk(receiver.name)
+    if not walk.found or walk.missing or walk.cycles:
+        return shape
+    mesh = walk.mesh
+    bottom = mesh.bottom()
+    if bottom is None:
+        return shape
+
+    grid = shape.grid.copy()
+    height = DATA['stud']['height']
+    step = shape.step
+    inset = .49 * step
+    probes = ((0,0),(-inset,-inset),(-inset,inset),(inset,-inset),(inset,inset))
+    for x,y,z in seats:
+        low = np.array((x-STUD_RADIUS,y-height,z-STUD_RADIUS))
+        high = np.array((x+STUD_RADIUS,y,z+STUD_RADIUS))
+        lo = np.maximum(0,np.floor((low-shape.origin)/step).astype(int))
+        hi = np.minimum(grid.shape,np.ceil((high-shape.origin)/step).astype(int))
+        if np.any(hi <= lo):
+            continue
+        cells = np.argwhere(grid[lo[0]:hi[0],lo[1]:hi[1],lo[2]:hi[2]])+lo
+        points = shape.origin+(cells+.5)*step
+        radial = (points[:,0]-x)**2+(points[:,2]-z)**2
+        eligible = ((radial < STUD_RADIUS**2) & (points[:,1]-step/2 >= y-height-1e-8)
+                    & (points[:,1]+step/2 <= y+1e-8))
+        # Trace through the whole remaining mesh, not just to the socket
+        # plane: a lower wall or rib must not be erased under a recess.
+        outside = bottom+step
+        for cell,(px,py,pz) in zip(cells[eligible],points[eligible]):
+            if not any(mesh.crosses_vertical(px+dx,pz+dz,py-inset,outside)
+                       for dx,dz in probes):
+                grid[tuple(cell)] = False
+    return shape if np.array_equal(grid,shape.grid) else replace(shape,grid=grid)

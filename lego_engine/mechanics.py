@@ -363,6 +363,18 @@ class Mechanics:
             return solid.meet(b_sol, b_pose, a_sol, a_pose).depth > OVERLAP.tolerance
         return solid.meet(a_sol, a_pose, b_sol, b_pose).depth > OVERLAP.tolerance
 
+    def seated_stud_overlap(self, a, a_pose, b, b_pose):
+        a_sol, b_sol = self.solids.get(a.name), self.solids.get(b.name)
+        if a_sol is None or b_sol is None:
+            return True
+        a_clear = stud_cavities.clear_seated_stud_cavities(a_sol,self.service,a,a_pose,b,b_pose)
+        b_clear = stud_cavities.clear_seated_stud_cavities(b_sol,self.service,b,b_pose,a,a_pose)
+        if a_clear is a_sol and b_clear is b_sol:
+            return True
+        if b_clear.grid.size < a_clear.grid.size:
+            return solid.meet(b_clear,b_pose,a_clear,a_pose).depth > OVERLAP.tolerance
+        return solid.meet(a_clear,a_pose,b_clear,b_pose).depth > OVERLAP.tolerance
+
     def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
@@ -376,7 +388,8 @@ class Mechanics:
                     overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
                     if (overlap is not None and overlap.kind == 'overlap'
                             and self.tyre_overlap(info, pose, piece.info, piece.pose)
-                            and self.bracket_overlap(info, pose, piece.info, piece.pose)):
+                            and self.bracket_overlap(info, pose, piece.info, piece.pose)
+                            and self.seated_stud_overlap(info, pose, piece.info, piece.pose)):
                         return (), 'rejected', (), ()
                     if self.solids.get(info.name) is None or self.solids.get(piece.info.name) is None:
                         collision = 'unknown'
