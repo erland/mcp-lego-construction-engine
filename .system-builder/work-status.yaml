@@ -355,3 +355,12 @@ steps:
       full_mcp_postgres_container_ci: passed
       verified_commit: 3804f276fdaca9212a575d865586c19ba08d94cd
       workflow_run: 50295674652
+
+  DEV-048:
+    title: Geometriskt verifierad frigång för studs vid oregelbundna fotavtryck
+    status: complete
+    verification:
+      local_step12_clearance_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b6d3285285d4f3bb7ae797de949680827c1f6eb0
+      workflow_run: 50336426394

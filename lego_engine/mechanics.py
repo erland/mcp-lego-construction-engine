@@ -21,7 +21,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities
+from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
@@ -384,17 +384,28 @@ class Mechanics:
                 solid.use(previous)
         # Test the actual pose, before the editor snap rounds translations for display.
         options = candidates(info, pose, near, registry=self.service.registry, settings=SNAP)
-        # A proven recess can leave a lower stud under its open entry column.
-        # The rectangular footprint blocker is not a solid collision test.
-        # Do not relax other blocked connectors or unknown solid geometry.
+        # Refine only exact-pose stud footprint blockers after verified solid
+        # collision checks. Preserve all other connector/occupancy checks.
         nearby = {piece.key: piece for piece in near}
         if collision == 'verified':
+            def clears(block):
+                piece = nearby[block.key]
+                if block.side == 'placed':
+                    stud = piece.model_connectors[block.index]
+                    other, other_pose = info, pose
+                    if curved_sockets.clears_lower_stud(info, pose, stud):
+                        return True
+                else:
+                    stud = info.connectors[block.index].placed(pose)
+                    other, other_pose = piece.info, piece.pose
+                return stud_clearance.clears_footprint(
+                    stud, other, other_pose, self.solids.get(other.name),
+                    self.service.registry, SNAP.mate_distance)
+
             options = [replace(option, rejected=False, blocked=())
                        if option.rejected and option.blocked
                        and all(abs(v) <= 1e-6 for v in option.correction)
-                       and all(block.side == 'placed' and curved_sockets.clears_lower_stud(
-                           info, pose, nearby[block.key].model_connectors[block.index])
-                               for block in option.blocked)
+                       and all(clears(block) for block in option.blocked)
                        else option for option in options]
         seat = choose(options, settings=SNAP)
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
@@ -512,3 +523,4 @@ class Mechanics:
                             if pose not in seen:
                                 seen.add(pose)
                                 yield pose
+
