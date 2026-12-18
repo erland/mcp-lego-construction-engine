@@ -337,8 +337,10 @@ steps:
 
   DEV-046:
     title: Atomär korrigering av befintliga delplaceringar
-    status: in_progress
+    status: completed
     verification:
       local_mcp_regression: passed
-      local_postgres: deferred_to_ci
-      transform_parts_ci: pending
+      postgres_ci: passed
+      transform_parts_ci: passed
+      verified_commit: 94dab831d545cad87b539f186200cadc479a6282
+      workflow_run: 50233704200
