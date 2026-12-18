@@ -1,4 +1,4 @@
-"""Recover stud sockets on partial-wall tiles and recessed curved slopes.
+"""Recover stud sockets on partial-wall tiles/wedges and recessed curved slopes.
 
 Use the nominal stud grid and the actual flattened LDraw mesh, including
 mirrored references and patterned subparts. No part-ID profiles.
@@ -84,6 +84,11 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False):
         if outline.whole_cells(GRID['pitch'], GRID['cell_tolerance']) is None:
             return ()
         levels = (outline.bottom,)
+    elif category == 'wedge':
+        # Tapered corners can have partial surrounding walls even when
+        # FormBlocks already identified the regular bottom row. Recover
+        # only missing sockets at the existing lowest mounting plane.
+        levels = (outline.bottom,)
     else:
         # Recessed plate-height mounting planes must actually occur in the
         # mesh; don't search arbitrary heights or offsets.
@@ -102,10 +107,13 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False):
     else:
         centres = tuple(product(grid_centres(outline.x0, outline.x1),
                                 grid_centres(outline.z0, outline.z1)))
+    existing = {c.position for c in info.connectors
+                if c.kind == 'anti_stud' and c.axis[1] > 0.99} if category == 'wedge' else set()
     return tuple(make('anti_stud', (x, y, z), (0, 1, 0), source='cavity:curved_grid')
                  for x, z in centres for y in levels
-                 if supported_socket(mesh, x, y, z, outline.bottom,
-                                     partial=category == 'tile' or tube_only))
+                 if (x, y, z) not in existing
+                 and supported_socket(mesh, x, y, z, outline.bottom,
+                                      partial=category in {'tile', 'wedge'} or tube_only))
 
 
 def clears_lower_stud(info, pose, stud):
