@@ -562,6 +562,7 @@ class HttpAuthTest(unittest.TestCase):
             ('list_parts', {}), ('inspect_model', {}), ('seed_part', {'expected_revision': 1, 'part_id': '3023'}),
             ('find_placements', {'expected_revision': 1, 'part_id': '3023'}),
             ('add_part', {'expected_revision': 1, 'placement_id': 'other'}),
+            ('transform_parts', {'expected_revision':1, 'changes':[{'instance_id':'other','rotate_y_deg':90}]}),
             ('undo', {'expected_revision': 1}), ('export_model', {'expected_revision': 1}),
             ('preview_model', {'expected_revision': 1}),
             ('preview_placements', {'expected_revision': 1, 'placement_ids': [candidate_id]}),

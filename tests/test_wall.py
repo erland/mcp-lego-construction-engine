@@ -47,6 +47,7 @@ class WallTest(unittest.TestCase):
         self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
         await self.exercise_part_preview(call, session, all_parts)
         await self.exercise_model_frame(call, session)
+        await self.exercise_transform_parts(call, session)
         await self.exercise_catalog(call, all_parts)
         await self.exercise_geometric_catalog(call)
         empty = (await call('create_model', allowed_parts=[]))['model_id']
@@ -264,6 +265,98 @@ class WallTest(unittest.TestCase):
         await call('find_placements', **args, constraints={'relations':[{'reference_id':seed['instance_id'],
                    'axis':'right','tolerance_ldu':-1}]}, expect_error='validation error')
         self.assertEqual(await call('inspect_model', **ref), state)
+
+    async def exercise_transform_parts(self, call, session):
+        # Real steering wheel and chair on a test plate, in a rotated frame.
+        ref = {'model_id':(await call('create_model', inventory={'3034':1,'3829c01':1,'4079':1,'3024':2}))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3034', **ref)
+        revision = seed['revision']
+        anchor = seed['instance_id']
+        ids = []
+        for part, position in [('3829c01',[-40,-8,-10]), ('4079',[20,-8,0])]:
+            options = await call('find_placements', expected_revision=revision, part_id=part, anchor_id=anchor,
+                                 position_ldu=position, quarter_turns=[0], **ref)
+            result = await call('add_part', expected_revision=revision, placement_id=options['candidates'][0]['placement_id'], **ref)
+            revision = result['revision']
+            ids.append(result['instance_id'])
+        changes = [{'instance_id':ids[0],'rotate_y_deg':180},
+                   {'instance_id':ids[1],'translate_studs':{'backward':1}}]
+        await call('transform_parts', expected_revision=revision, changes=changes, expect_error='Set the model reference frame', **ref)
+        frame = await call('set_model_frame', expected_revision=revision, forward='-x', up='-y', right='-z',
+                           origin_ldu=[20,0,-20], **ref)
+        revision = frame['revision']
+        before = await call('inspect_model', include_geometry=True, **ref)
+        exported = await call('export_model', expected_revision=revision, **ref)
+        pending = await call('find_placements', expected_revision=revision, part_id='3024', anchor_id=anchor, **ref)
+        old_id = pending['candidates'][0]['placement_id']
+        args = {**ref,'expected_revision':revision}
+        await call('transform_parts', **args, changes=[changes[0],changes[0]], expect_error='distinct instance IDs')
+        await call('transform_parts', **args, changes=[{'instance_id':'missing','rotate_y_deg':90}], expect_error='Unknown transform instance')
+        await call('transform_parts', **args, changes=[{'instance_id':ids[0],'rotate_y_deg':45}], expect_error='validation error')
+        invalid = await call('transform_parts', **args, changes=[changes[0],{'instance_id':ids[1],
+                              'translate_frame_ldu':[0,0,500]}])
+        self.assertFalse(invalid['valid'])
+        self.assertFalse(invalid['applied'])
+        self.assertEqual(invalid['diagnostic']['reason'],'no_free_contact')
+        self.assertEqual(invalid['diagnostic']['instance_id'],ids[1])
+        collision = await call('transform_parts', **args, changes=[{'instance_id':ids[1], 'translate_frame_ldu':[0,0,60]}])
+        self.assertFalse(collision['valid'])
+        self.assertEqual(collision['diagnostic']['reason'],'collision')
+        dry = await call('transform_parts', **args, changes=changes, dry_run=True)
+        self.assertTrue(dry['valid'], dry)
+        self.assertFalse(dry['applied'])
+        self.assertEqual(dry['revision'],revision)
+        self.assertEqual(await call('inspect_model', include_geometry=True, **ref),before)
+        check_preview = await session.call_tool('preview_placements',{**args,'placement_ids':[old_id]})
+        self.assertFalse(check_preview.isError) # rejected/dry run preserve candidates
+        actual = await call('transform_parts', **args, changes=changes)
+        self.assertTrue(actual['valid'])
+        self.assertTrue(actual['applied'])
+        self.assertEqual(actual['revision'],revision+1)
+        self.assertEqual(actual['changes'],dry['changes'])
+        self.assertEqual(actual['changes'][0]['rotation_ldraw'],[-1,0,0,0,1,0,0,0,-1])
+        self.assertEqual(actual['changes'][1]['position_ldu'],[40,-8,0])
+        state = await call('inspect_model', include_geometry=True, **ref)
+        self.assertEqual([p['instance_id'] for p in state['pieces']],[p['instance_id'] for p in before['pieces']])
+        self.assertEqual(state['pieces'][0],before['pieces'][0])
+        self.assertEqual(state['inventory'],before['inventory'])
+        new_export = await call('export_model', expected_revision=revision+1, **ref)
+        self.assertNotEqual(new_export['sha256'],exported['sha256'])
+        self.assertEqual(new_export['bom'],exported['bom'])
+        await call('transform_parts', **args, changes=changes, expect_error='Stale revision')
+        await call('add_part', expected_revision=revision+1, placement_id=old_id, expect_error='Unknown placement', **ref)
+        noop = await call('transform_parts', expected_revision=revision+1, changes=[{'instance_id':ids[0]}], **ref)
+        self.assertTrue(noop['valid'])
+        self.assertFalse(noop['applied'])
+        self.assertEqual(noop['revision'],revision+1)
+        undone = await call('undo', expected_revision=revision+1, **ref)
+        self.assertEqual(undone['undone'],'transform')
+        self.assertEqual(set(undone['instance_ids']),set(ids))
+        self.assertEqual(await call('inspect_model', include_geometry=True, **ref),{**before,'revision':revision+2})
+        self.assertEqual((await call('export_model', expected_revision=revision+2, **ref))['mpd'],exported['mpd'])
+        # A detached dependent piece must not silently follow its selected support.
+        ref = {'model_id':(await call('create_model', inventory={'3020':1,'3024':2}))['model_id']}
+        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        anchor,revision = seed['instance_id'],seed['revision']
+        ids = []
+        for y in (-8,-16):
+            options = await call('find_placements', expected_revision=revision, part_id='3024', anchor_id=anchor,
+                                 position_ldu=[-10,y,10],quarter_turns=[0], **ref)
+            result = await call('add_part', expected_revision=revision,placement_id=options['candidates'][0]['placement_id'],**ref)
+            anchor,revision = result['instance_id'],result['revision']
+            ids.append(anchor)
+        revision = (await call('set_model_frame', expected_revision=revision, forward='-z', up='-y',right='+x',**ref))['revision']
+        before = await call('inspect_model', **ref)
+        detached = await call('transform_parts',expected_revision=revision,
+                              changes=[{'instance_id':ids[0],'translate_studs':{'right':1}}],**ref)
+        self.assertFalse(detached['valid'])
+        self.assertEqual(detached['diagnostic'],{'instance_id':ids[1],'reason':'no_free_contact','selected':False})
+        self.assertEqual(await call('inspect_model', **ref),before)
+        # Both *explicit* individual corrections are validated as one final state.
+        shifted = await call('transform_parts',expected_revision=revision,
+                             changes=[{'instance_id':i,'translate_studs':{'right':1}} for i in ids],**ref)
+        self.assertTrue(shifted['applied'],shifted)
+        self.assertEqual([p['position_ldu'] for p in shifted['changes']],[[10,-8,10],[10,-16,10]])
 
     async def exercise_part_preview(self, call, session, model_id):
         from lego_engine.mechanics import ROTATIONS

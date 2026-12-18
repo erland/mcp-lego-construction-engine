@@ -27,6 +27,7 @@ from .thumbnail import PreviewView, ThumbnailCache
 from .part_preview import part_comparison
 from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import RelativeConstraints
+from .part_transform import PartTransform, MAX_CHANGES
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -59,6 +60,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; use frame coordinates and semantic preview views. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
+        'Use transform_parts (dry_run first if desired) to correct existing parts, then preview_model. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
     ), **settings)
@@ -240,8 +242,25 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.add_part(model_id, expected_revision, placement_id, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
+    def transform_parts(model_id: str, expected_revision: int,
+                        changes: Annotated[list[PartTransform], Field(min_length=1, max_length=MAX_CHANGES)],
+                        dry_run: bool = False) -> dict[str, object]:
+        """Correct selected existing instances together without changing part IDs or stock.
+
+        Set the model frame first. Each change can rotate_y_deg by signed quarter
+        turns about the instance origin, around frame down (+Y in frame-aligned
+        LDraw), and translate_frame_ldu [right, up, forward] or translate_studs
+        {right, left, forward, backward} (20 LDU per horizontal stud).
+        All final poses must pass the existing validator in original build order;
+        other parts never move automatically. dry_run validates without committing.
+        Invalid final geometry returns valid=false with a diagnostic; success
+        commits one revision, invalidates candidates and can be undone as a unit.
+        """
+        return engine.transform_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
     def undo(model_id: str, expected_revision: int) -> dict[str, object]:
-        """Remove the most recently placed part and invalidate older placement IDs."""
+        """Undo the latest transform as a unit, otherwise remove the last mounted part."""
         return engine.undo(model_id, expected_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)

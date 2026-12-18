@@ -334,3 +334,11 @@ steps:
       frame_mirror_ci: passed
       verified_commit: 4e24a0b7f1dd0ca212200de24a81a6a94da5b8d2
       workflow_run: 50232166014
+
+  DEV-046:
+    title: Atomär korrigering av befintliga delplaceringar
+    status: in_progress
+    verification:
+      local_mcp_regression: passed
+      local_postgres: deferred_to_ci
+      transform_parts_ci: pending
