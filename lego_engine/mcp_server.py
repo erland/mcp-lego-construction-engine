@@ -201,20 +201,33 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,
-                                  mirror_axis: Literal['x', 'z'] = 'x',
+                                  mirror_axis: Literal['x', 'z'] | None = None,
                                   anchor_end: Literal['min', 'max'] | None = None,
                                   negative_quarter_turns: list[int] | None = None,
-                                  color: int = 16, limit: int = 8) -> dict[str, object]:
-        """Find a same-part pair mirrored across local X=0 or Z=0 on the anchor.
+                                  color: int = 16, limit: int = 8,
+                                  positive_anchor_id: str | None = None,
+                                  mirror_plane_frame: Literal['right', 'forward'] | None = None,
+                                  negative_constraints: RelativeConstraints | None = None) -> dict[str, object]:
+        """Find a same-part pair mirrored across an explicit plane.
 
-        Both parts must connect to anchor_id. anchor_end ranks toward an end
-        along the other horizontal axis. negative_quarter_turns can constrain
-        the anchor-relative Y rotation on the negative side. Search is read-only.
+        By default mirror_axis x (or z) selects the anchor-local X=0 or Z=0
+        plane and both parts connect to anchor_id. Alternatively set
+        mirror_plane_frame to right (right=0) or forward (forward=0), using
+        set_model_frame first. anchor_id is the negative-side contact anchor;
+        positive_anchor_id is the positive-side anchor (defaults to anchor_id).
+        Do not combine mirror_axis with mirror_plane_frame. anchor_end ranks
+        toward min/max along the other horizontal axis (semantic axis in frame
+        mode). negative_quarter_turns limits the negative-side rotation relative
+        to the anchor or frame-aligned LDraw orientation, respectively.
+        negative_constraints (frame mode only) applies the same hard geometric
+        relations as find_placements to the negative-side candidate before
+        reflection. Both seats are checked together; search is read-only.
         """
         return engine.find_symmetric_placements(
             model_id, expected_revision, part_id, anchor_id, mirror_axis=mirror_axis,
             anchor_end=anchor_end, negative_quarter_turns=negative_quarter_turns,
-            color=color, limit=limit, owner=owner())
+            color=color, limit=limit, positive_anchor_id=positive_anchor_id,
+            mirror_plane_frame=mirror_plane_frame, negative_constraints=negative_constraints, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_placement_pair(model_id: str, expected_revision: int, pair_id: str) -> dict[str, object]:
