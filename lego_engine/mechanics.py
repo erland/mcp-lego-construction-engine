@@ -265,8 +265,13 @@ class Mechanics:
             tube_only = category == 'slope' and bool(underside) and all(
                 c.source.startswith('tube:') for c in underside
             )
-            if not underside or tube_only:
-                sockets = curved_sockets.sockets(self.service, info, category, tube_only=tube_only)
+            # Existing sockets can cover only the lowest mounting plane.
+            # Recover recessed sockets independently of that partial result.
+            recessed_only = category == 'slope' and bool(underside) and not tube_only
+            if not underside or tube_only or recessed_only:
+                sockets = curved_sockets.sockets(
+                    self.service, info, category, tube_only=tube_only,
+                    recessed_only=recessed_only)
                 if sockets:
                     info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
         if (part is not None and info.found and part.category.casefold() == 'bar'
@@ -378,12 +383,24 @@ class Mechanics:
             finally:
                 solid.use(previous)
         # Test the actual pose, before the editor snap rounds translations for display.
-        seat = choose(candidates(info, pose, near, registry=self.service.registry, settings=SNAP), settings=SNAP)
+        options = candidates(info, pose, near, registry=self.service.registry, settings=SNAP)
+        # A proven recess can leave a lower stud under its open entry column.
+        # The rectangular footprint blocker is not a solid collision test.
+        # Do not relax other blocked connectors or unknown solid geometry.
+        nearby = {piece.key: piece for piece in near}
+        if collision == 'verified':
+            options = [replace(option, rejected=False, blocked=())
+                       if option.rejected and option.blocked
+                       and all(abs(v) <= 1e-6 for v in option.correction)
+                       and all(block.side == 'placed' and curved_sockets.clears_lower_stud(
+                           info, pose, nearby[block.key].model_connectors[block.index])
+                               for block in option.blocked)
+                       else option for option in options]
+        seat = choose(options, settings=SNAP)
         if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
             return (), collision, (), ()
         contacts, kinds, hinge_angles, side_contacts = set(), set(), set(), set()
         touches_top_anchor = False
-        nearby = {piece.key: piece for piece in near}
         for pair in seat.pairs:
             if pair.key is None:
                 continue
