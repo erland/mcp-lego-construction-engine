@@ -304,6 +304,14 @@ class HttpAuthTest(unittest.TestCase):
                 path = f'/models/{mine}'
                 home = http.get('/')
                 self.assertIn(f'src="{path}/thumbnail?revision=2"', home.text)
+                colored = engine.create_model(color_inventory=[{'part_id':'3024','color':14,'quantity':2}],
+                                              owner=owner)['model_id']
+                detail = http.get(f'/models/{colored}')
+                self.assertEqual(detail.status_code,200)
+                # The inventory section, not just BOM, includes the physical color.
+                self.assertIn('LDraw-färgkod', detail.text.split('<h2>Inventory</h2>')[1])
+                self.assertIn('<td>3024</td><td>14</td><td>2</td><td>0</td><td>2</td>', detail.text)
+                engine.delete_model(colored,0,owner=owner)
                 self.assertIn("img-src 'self'", home.headers['content-security-policy'])
                 self.assertIn('loading="lazy"', home.text)
                 self.assertNotIn(other, home.text)

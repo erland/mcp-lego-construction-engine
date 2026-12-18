@@ -192,6 +192,26 @@ class Mechanics:
             return None
         return None
 
+    @lru_cache(maxsize=4096)
+    def canonical_part_id(self, part_id):
+        """Resolve explicit catalog aliases/moves for inventory identity, not export poses."""
+        part = self.catalog_part(part_id)
+        if part is None:
+            raise ValueError(f'Unsupported part: {part_id}')
+        current = part.ldraw_id
+        seen = set()
+        while current not in seen:
+            seen.add(current)
+            header = read_header(self.root / 'parts' / f'{current}.dat')
+            if kind_of(header) == KIND_PART:
+                return current
+            if kind_of(header) not in {KIND_ALIAS, KIND_MOVED}:
+                break
+            current = moved_target(header)
+            if not current or not self.native_part(current):
+                break
+        raise ValueError(f'Unresolved canonical part: {part_id}')
+
     @cached_property
     def catalog(self):
         """List canonical metadata once, without resolving meshes or duplicating aliases."""

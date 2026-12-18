@@ -283,9 +283,13 @@ class Portal:
         bom = (self.table(('Delnummer', 'LDraw-färgkod', 'Antal'), model['bom'],
                           ('part_id', 'color', 'quantity')) if model['bom'] else '<p>Inga monterade delar.</p>')
         stock = model['inventory']
+        columns = ('Delnummer', 'Totalt', 'Monterat', 'Återstår')
+        keys = ('part_id', 'total', 'used', 'remaining')
+        if model['inventory_mode'] == 'color':
+            columns = ('Delnummer', 'LDraw-färgkod', *columns[1:])
+            keys = ('part_id', 'color', *keys[1:])
         inventory = ('<p>Obegränsat antal.</p>' if stock is None else
-                     self.table(('Delnummer', 'Totalt', 'Monterat', 'Återstår'), stock,
-                                ('part_id', 'total', 'used', 'remaining')) if stock else '<p>Tomt inventory.</p>')
+                     self.table(columns, stock, keys) if stock else '<p>Tomt inventory.</p>')
         allowed = model['allowed_parts']
         if allowed is not None:
             inventory += '<p>Tillåtna delar: ' + (', '.join(escape(part) for part in allowed) or 'inga') + '</p>'
