@@ -367,7 +367,17 @@ steps:
 
   DEV-049:
     title: Cylindrisk frigångskontroll för studs vid oregelbundna delar
-    status: in_progress
+    status: completed
     verification:
       local_windscreen_and_stud_clearance_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: a2a30df8399011a8dc2ff558b1b99e62d11371e0
+      workflow_run: 50353700371
+
+  DEV-050:
+    title: Atomärt byte av monterade delar och färger
+    status: in_progress
+    verification:
+      local_replacement_regression: passed
+      local_mcp_regression: passed
       full_mcp_postgres_container_ci: pending

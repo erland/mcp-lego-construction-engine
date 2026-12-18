@@ -232,6 +232,32 @@ inte med vid modellkopiering. Efter återställning eller annan mutation fungera
 `undo` som tidigare (tar bort den senast monterade delen). Ingen fullständig
 ändringshistorik eller gemensam rotationspunkt för en delgrupp införs här.
 
+#### Byt bit eller färg utan demontering
+
+Använd `replace_parts(model_id, expected_revision, changes, dry_run=false)`.
+Välj upp till 16 distinkta instans-ID:n. Ange `part_id`, `color` eller båda;
+utelämnade värden behålls. Ingen referensram krävs.
+
+```json
+{"changes":[
+  {"instance_id":"middle_plate","part_id":"3710"},
+  {"instance_id":"top_plate","color":4}
+],"dry_run":true}
+```
+
+Hela bytet är atomärt. Instans-ID, exakt LDraw-pose och byggordning bevaras;
+motorn flyttar inte andra delar. Färgbyte påverkar inte geometrin. Vid byte
+av deltyp återanvänds transformationsvalidatorn, som även kontrollerar
+alla efterföljande delar. Motorn kontrollerar tillåtna delar, färger och
+slutligt lagersaldo; två delar kan byta typ även om det inte finns extra
+exemplar i lager. `insufficient_inventory` anger erforderligt och tillgängligt
+totalantal. En ogiltig begäran lämnar revision och kandidater orörda.
+Giltig tillämpning skapar en revision, rensar gamla kandidater och kan
+återställas med `undo` (`undone: "replacement"`). Ett oförändrat byte skapar
+ingen revision. Kontrollera med `dry_run` och `preview_model`.
+Byte till en del med annan monteringspose behöver en separat åtgärd;
+verktyget söker inte en ny position och intygar inte fysisk demonteringsväg.
+
 #### Kopplingsmedveten korrigering (snap)
 
 Exakta korrigeringar är oförändrade som standard. Vid rotation av en redan

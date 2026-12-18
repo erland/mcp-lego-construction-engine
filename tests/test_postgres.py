@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from lego_engine.engine import Engine
 from lego_engine.model_frame import ModelFrame
-from lego_engine.part_transform import PartTransform
+from lego_engine.part_transform import PartReplacement, PartTransform
 from lego_engine.mechanics import Mechanics
 from lego_engine.postgres import PostgresModels
 
@@ -78,6 +78,29 @@ class PostgresTest(unittest.TestCase):
             self.assertEqual(result['instance_ids'],[item])
             self.assertEqual(restart().inspect_model(model,include_geometry=True,owner=owner),{**before,'revision':5})
 
+    def test_replacement_undo_survives_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)),
+                              storage=PostgresModels.from_env())
+            first = restart()
+            model = first.create_model(inventory={'3020':1,'3023':1,'3710':1},owner=owner)['model_id']
+            base = first.seed_part(model,0,'3020',owner=owner)['instance_id']
+            options = first.find_placements(model,1,'3023',anchor_id=base,owner=owner)['candidates']
+            item = first.add_part(model,1,options[0]['placement_id'],owner=owner)['instance_id']
+            before = first.inspect_model(model,include_geometry=True,owner=owner)
+            changes = [PartReplacement(instance_id=item,part_id='3710',color=4)]
+            result = first.replace_parts(model,2,changes,owner=owner)
+            self.assertTrue(result['applied'],result)
+            second = restart()
+            state = second.inspect_model(model,owner=owner)
+            self.assertEqual(state['revision'],3)
+            self.assertEqual(state['pieces'][1]['part_id'],'3710')
+            self.assertEqual(state['pieces'][1]['color'],4)
+            self.assertEqual(second.undo(model,3,owner=owner)['undone'],'replacement')
+            self.assertEqual(restart().inspect_model(model,include_geometry=True,owner=owner),{**before,'revision':4})
+
     def test_model_restart_and_revision(self):
         owner, other = uuid4().hex, uuid4().hex
         with TemporaryDirectory() as cache:
@@ -130,3 +153,4 @@ class PostgresTest(unittest.TestCase):
             self.assertEqual(added['revision'], 4)
             self.assertEqual(restart().export_model(model, 4, owner=owner),
                              third.export_model(model, 4, owner=owner))
+
