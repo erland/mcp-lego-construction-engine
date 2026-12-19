@@ -366,6 +366,10 @@ class Mechanics:
             return replace(info, connectors=(*info.connectors, profile.connector(kind)))
         return info
 
+    @cached_property
+    def wheel_assembly_seats(self):
+        return city_wheels.assembly_seats(self.root,self.catalog_headers)
+
     @lru_cache(maxsize=256)
     def wheel_profile(self, part_id):
         part = self.catalog_part(part_id)
@@ -378,6 +382,12 @@ class Mechanics:
                 walk = walker.walk(f'{part_id}.dat')
                 if walk.found and not walk.missing and not walk.cycles:
                     profile = city_wheels.mesh_rim_seat(walk.mesh)
+                    if profile is None:
+                        alternatives = {seat for tyre,center in self.wheel_assembly_seats.get(part_id,())
+                                        if (seat := city_wheels.offset_rim_seat(
+                                            source,self.wheel_profile(tyre),center)) is not None}
+                        if len(alternatives) == 1:
+                            profile = alternatives.pop()
             return profile
         return None
 

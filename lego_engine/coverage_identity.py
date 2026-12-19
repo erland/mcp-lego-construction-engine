@@ -158,9 +158,47 @@ def _modern_colour_reference(mechanics, source_id, metadata, obsolete, canonical
                        'ldraw_id':candidate,'source_id':source_id,'colour_siblings':siblings}
 
 
+
+def _wheel_native_reference(mechanics, source_id, metadata, target, canonical):
+    """Correct a legacy moved-number design hint only in coverage.
+
+    Source naming has diameter x width; LDraw uses width x diameter.
+    Require the directly named native variant and the distinct hole profile.
+    Never override an explicit external reference or a conflicting candidate.
+    """
+    if metadata.get('category_name') != 'Wheels and Tyres' or source_id == target:
+        return None
+    headers = mechanics.catalog_headers
+    if mechanics.external_ids.get(('rebrickable',source_id)) or source_id not in headers:
+        return None
+    raw = metadata.get('ldraw_ids', ())
+    if not raw or any(p not in headers or kind_of(headers[p]) != KIND_MOVED
+                      or canonical(headers,p) != target for p in raw):
+        return None
+    source = fullmatch(r'wheel (\d+) x (\d+) with hole (notched|round) for wheels holder pin',
+                       ' '.join(metadata['name'].casefold().split()))
+    if source is None or any(kind_of(headers[p]) != KIND_PART
+                            or headers[p].org_type.casefold() != 'part'
+                            for p in (source_id,target)):
+        return None
+    def profile(part):
+        return fullmatch(r'wheel rim (\d+) x (\d+) with (notched|round) hole',
+                         ' '.join(headers[part].description.casefold().split()))
+    native, old = profile(source_id), profile(target)
+    if (native and old and native.groups() == (source[2],source[1],source[3])
+            and old.groups()[:2] == native.groups()[:2] and old[3] != native[3]):
+        return source_id, {'method':'wheel_variant_native_corroboration',
+                           'ldraw_id':source_id,'source_name':metadata['name'],
+                           'legacy_ldraw_id':target,'legacy_design_candidates':list(raw)}
+    return None
+
+
 def fallback(mechanics, source_id, metadata, status, target, canonical):
     """Return (mechanical target, provenance), or None without changing identity."""
     if status is None and target:
+        wheel = _wheel_native_reference(mechanics,source_id,metadata,target,canonical)
+        if wheel:
+            return wheel
         colour = _colour_target(mechanics, target, canonical)
         if colour and colour != target:
             modern = _modern_colour_reference(mechanics,source_id,metadata,colour,canonical)

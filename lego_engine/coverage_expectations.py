@@ -9,7 +9,7 @@ from re import fullmatch, search
 
 from app.connect.vec import columns, dot, matmul
 
-VERSION = 'ldraw-expected-families-v3'
+VERSION = 'ldraw-expected-families-v4'
 SOURCE = 'LDraw connector primitives and explicit part families'
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 STUDS = frozenset({'stud.dat', 'studa.dat', 'stud2.dat', 'stud2a.dat', 'stud6.dat',
@@ -109,6 +109,10 @@ class SourceExpectations:
         # external interfaces. Do not count individual internal limb pivots
         # against a fixed-pose assembly.
         desc = description.casefold()
+        if fullmatch(r'wheel rim \d+ x \d+ with (?:notched|round) hole',
+                     ' '.join(desc.split())):
+            for family in ('wheel_pin_bore','tyre_seat'):
+                record(family, kind='part_description', reference=root, description=description)
         body_expected = ()
         if search(r'^minifig torso with arms and hands\b', desc):
             body_expected = ('minifig_neck', 'minifig_waist_socket', 'clip')
