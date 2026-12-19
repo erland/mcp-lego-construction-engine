@@ -340,8 +340,15 @@ lager-, kontakt- och kollisionskontroll. Fysiska delar förbrukas först då.
 Utkastet är oberoende och kan återanvändas om lagret räcker.
 MPD-export bevarar gruppens egna byggsteg i separat FILE; inspektion
 visar grupp- och del-ID:n. Undo av senaste gruppmontering återför
-hela gruppens lager. Första versionen: 1–32 delar per grupp, ingen
-nästling eller separat gruppdemontering. Se [delmodellens kontrakt och vägval](docs/submodels.md).
+hela gruppens lager. `transform_submodel` flyttar eller roterar den
+monterade gruppen rigidt med en vald pivot; `preview_submodel_transform`
+visar det validerade resultatet innan ändring. `detach_submodel` tar
+bort hela gruppen och återför dess lager, endast om kvarvarande
+modell fortfarande är mekaniskt sammanhängande. Båda stöder
+`dry_run` och kan ångras med `undo`. Källa/utkast ändras inte vid
+demontering. Ingen automatisk snap av grupp eller flytt av andra
+delar. 1–32 delar per grupp, ingen nästling ännu.
+Se [delmodellens kontrakt och vägval](docs/submodels.md).
 
 #### Identifiera delar och importera en dellista
 

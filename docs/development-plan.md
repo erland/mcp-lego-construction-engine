@@ -192,7 +192,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   lager, rigid sökning och atomär montering med revisioner, mekanisk
   validering, gruppmetadata, undo och hierarkisk MPD-export.
 - **CHANGE-SUBMODEL-EDIT:** flytta/rotera och lossa en monterad grupp
-  som enhet med validering av efterföljande delar och lager.
+  som enhet med validering av efterföljande delar och lager. Exakt
+  rigid korrigering, valbar pivot, dry-run, bildförhandsvisning och
+  atomär återställning; ingen automatisk snap eller kedjedemontering.
 - **CHANGE-SUBMODEL-NESTING:** nästlade grupper samt praktisk verifiering
   av bygginstruktioner genom LEGO Renderer.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande

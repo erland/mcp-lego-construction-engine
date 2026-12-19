@@ -51,16 +51,15 @@ class SnapTransform(BaseModel):
         return distance if distance <= self.max_distance_ldu**2 + 1e-6 else None
 
 
-class PartTransform(BaseModel):
+class RigidTransform(BaseModel):
+    """Common explicit rotation/translation in the semantic model frame."""
     model_config = ConfigDict(extra='forbid')
-    instance_id: str
     rotate_x_deg: QuarterTurn = 0
     rotate_y_deg: QuarterTurn = 0
     rotate_z_deg: QuarterTurn = 0
     pivot_local_ldu: tuple[LDU, LDU, LDU] | None = None
     translate_frame_ldu: tuple[LDU, LDU, LDU] | None = None
     translate_studs: StudShift | None = None
-    snap: SnapTransform | None = None
 
     @model_validator(mode='after')
     def one_translation(self):
@@ -89,6 +88,19 @@ class PartTransform(BaseModel):
         origin = tuple(a-b for a,b in zip(original.point(pivot),rotation.point(pivot)))
         return Pose(rotation.rotation, origin)
 
+    def pose(self, frame, original):
+        shift = self.translate_frame_ldu or (0, 0, 0)
+        if self.translate_studs is not None:
+            s = self.translate_studs
+            shift = (20*(s.right-s.left), 0, 20*(s.forward-s.backward))
+        delta = tuple(sum(axis[i]*value for axis, value in zip(frame.vectors, shift)) for i in range(3))
+        return self.rotated_pose(frame, original).moved(delta)
+
+
+class PartTransform(RigidTransform):
+    instance_id: str
+    snap: SnapTransform | None = None
+
     def resolved(self, frame, original, position):
         """Return a replayable exact request, retaining rotation and pivot."""
         rotated = self.rotated_pose(frame, original)
@@ -103,13 +115,11 @@ class PartTransform(BaseModel):
             result['pivot_local_ldu'] = self.pivot_local_ldu
         return result
 
-    def pose(self, frame, original):
-        shift = self.translate_frame_ldu or (0, 0, 0)
-        if self.translate_studs is not None:
-            s = self.translate_studs
-            shift = (20*(s.right-s.left), 0, 20*(s.forward-s.backward))
-        delta = tuple(sum(axis[i]*value for axis, value in zip(frame.vectors, shift)) for i in range(3))
-        return self.rotated_pose(frame, original).moved(delta)
+
+class SubmodelTransform(RigidTransform):
+    """Rigid exact group correction; no independent component snapping."""
+    pivot_instance_id: str | None = None
+
 
 
 

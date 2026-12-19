@@ -57,6 +57,58 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    behåller grupp-ID och kontrollerar att gruppen förblir sammanhängande
    och förankrad. Källmodellen påverkas inte.
 
+## Flytta, rotera eller lossa monterad grupp
+
+Använd det monterade `submodel_id` från `add_submodel` eller
+`inspect_model`, inte det ursprungliga utkastets modell-ID.
+`transform_submodel` använder samma semantiska ram, kvartsvarv,
+LDU-translation och studförflyttning som `transform_parts`. Standardpivot
+är första gruppmedlemmens origo; välj en annan med
+`transform.pivot_instance_id`. `pivot_local_ldu` är koordinater i den
+valda medlemmens lokala LDraw-ram. En gemensam rigid deltapose används
+för alla medlemmar: T = ny pivotdelpose × invers(gammal pivotdelpose).
+Ingen individuell snap eller automatisk flytt av andra delar.
+
+Exempel:
+
+```json
+{
+  "model_id": "parent-model-id",
+  "expected_revision": 5,
+  "submodel_id": "mounted-group-id",
+  "transform": {
+    "rotate_y_deg": 180,
+    "translate_frame_ldu": [20, 0, 0]
+  },
+  "dry_run": true
+}
+```
+
+`preview_submodel_transform` visar den validerade slutgeometrin med
+gruppen markerad. En ogiltig begäran returnerar diagnostik, inte en
+felaktig bild eller delvis uppdaterad modell.
+Förflyttning behåller grupp-ID, instans-ID, lager, interna relativa
+poser och tidigare verifierade interna kontakter. Den kan få nya
+externa kontakter men måste förbli ansluten till huvudmodellen.
+
+`detach_submodel(model_id, expected_revision, submodel_id, dry_run)`
+tar bort alla gruppmedlemmar tillsammans och återför exakt deras
+fysiska lagerförbrukning. Samma befintliga slutposevalidator spelar
+om monteringsordningen från första påverkade del och kontrollerar
+alla kvarvarande delar och grupper. Om en senare del/grupp blir
+okopplad eller en kollision/okänd geometri upptäcks avvisas hela
+begäran. En oberoende senare del lämnas orörd. Det är inte en
+automatisk kedjedemontering eller ett bevis för fysisk insättnings-
+eller uttagsbana.
+
+Båda operationerna är atomära, stödjer testkörning utan revisionsändring
+och återställs som en enhet med `undo` även efter omstart. Ångring
+återställer exakta tidigare poser, kontakter, gruppmetadata och lager.
+Den befintliga historiken för enskilda transformer/replacements
+förblir bakåtkompatibel. Inget separat utkast skapas vid lossning,
+och källmodellen påverkas inte. Efter lossning kan befintligt
+källutkast monteras igen om det finns kvar, eller lossningen ångras.
+
 ## Lagring och MPD
 
 Gruppmetadata och instansmedlemskap sparas i befintliga modellsnapshots;
@@ -73,8 +125,7 @@ Första versionen stödjer ett monteringslager (inte nästlade
 delmodeller), 1–32 delar per grupp och en rigid slutpose. Källutkast är
 normala modeller och kan återanvändas om det finns lager. Ingen
 kontinuerlig reservbokning, fysisk monteringsbana, LPub3D-layout,
-automatisk identifiering av delmodeller från byggbeskrivningar eller
-separat verktyg för att flytta/lossa en redan monterad hel grupp
-ingår. Befintliga individuella delverktyg fungerar under de beskrivna
-kontrollerna. Nästa steg: grupptransformation och demontering med
-validering, följt av nästlade grupper och praktisk instruktionstestning.
+automatisk identifiering av delmodeller från byggbeskrivningar,
+connectorstyrd snap för hel grupp eller kedjedemontering ingår.
+Befintliga individuella delverktyg fungerar under de beskrivna
+kontrollerna. Nästa steg: nästlade grupper och praktisk instruktionstestning.

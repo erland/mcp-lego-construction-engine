@@ -34,7 +34,7 @@ from .part_preview import part_comparison, catalog_comparison
 from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
 from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import PlacementPreferences, RelativeConstraints
-from .part_transform import PartReplacement, PartTransform, MAX_CHANGES
+from .part_transform import PartReplacement, PartTransform, SubmodelTransform, MAX_CHANGES
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -67,7 +67,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
-        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. '
+        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
@@ -523,6 +523,37 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         return engine.transform_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
+    def transform_submodel(model_id: str, expected_revision: int, submodel_id: str,
+                           transform: SubmodelTransform, dry_run: bool = False) -> dict[str, object]:
+        """Move/rotate every member of a mounted group by one rigid transform.
+
+        Use the mounted submodel_id from add_submodel/inspect_model, not the
+        draft model ID. Set the parent model frame first. Quarter-turn
+        rotations use frame axes; translate_frame_ldu [right,up,forward]
+        or translate_studs uses the same conventions as transform_parts.
+        Default pivot is the first member's origin. pivot_instance_id selects
+        another group member; pivot_local_ldu is in that member's coordinates.
+        No automatic snap or moving other parts. All final contacts and
+        collisions, including dependent later pieces, must validate.
+        dry_run leaves revision unchanged. Undo reverses the whole correction.
+        """
+        return engine.transform_submodel(model_id, expected_revision, submodel_id, transform,
+                                         dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def detach_submodel(model_id: str, expected_revision: int, submodel_id: str,
+                        dry_run: bool = False) -> dict[str, object]:
+        """Remove a mounted group atomically and release its physical stock.
+
+        Reject if any remaining piece or submodel loses its required contact.
+        Does not detach/move dependent parts automatically or modify the
+        original draft. No new draft is created. dry_run validates without
+        modification; undo restores the entire removed group in place.
+        """
+        return engine.detach_submodel(model_id, expected_revision, submodel_id,
+                                      dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
     def replace_parts(model_id: str, expected_revision: int,
                       changes: Annotated[list[PartReplacement], Field(min_length=1, max_length=MAX_CHANGES)],
                       dry_run: bool = False) -> dict[str, object]:
@@ -540,7 +571,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
     @server.tool(structured_output=True, meta=tool_meta)
     def undo(model_id: str, expected_revision: int) -> dict[str, object]:
-        """Undo the latest transform or replacement as a unit, otherwise remove the last mounted part."""
+        """Undo the latest transform, replacement or submodel edit as a unit; otherwise remove the last mounted part or group."""
         return engine.undo(model_id, expected_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
@@ -703,6 +734,42 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                 images = {v:comparison_sheet([r[v] for r in rendered],labels=[n for n,_,_ in valid]) for v in resolved}
             for (n,_,_),scene in zip(valid,scenes):
                 info['alternatives'][n-1]['visual_selection'] = scene[1]
+            info['images'] = [{'view':v,'ldraw_view':r,'image_number':i+1,
+                               'width':struct.unpack_from('>I',images[r],16)[0],
+                               'height':struct.unpack_from('>I',images[r],20)[0]}
+                              for i,(v,r) in enumerate(zip(requested,resolved))]
+        return [TextContent(type='text',text=json.dumps(info)),
+                *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_submodel_transform(model_id: str, expected_revision: int, submodel_id: str,
+                                   transform: SubmodelTransform,
+                                   views: Annotated[list[ModelView], Field(min_length=1,max_length=2)] | None = None
+                                   ) -> list[TextContent | ImageContent]:
+        """Preview a validated rigid group correction with the whole group highlighted.
+
+        Invalid transforms return diagnostics without an image; no changes
+        are committed. The intended transform can then be applied explicitly.
+        """
+        result,snapshot = engine.submodel_transform_preview_snapshot(
+            model_id,expected_revision,submodel_id,transform,owner=owner())
+        info = {'model_id':model_id,'revision':expected_revision,'visual_preview_only':True,
+                'result':result,'images':[]}
+        images = {}
+        if snapshot is not None:
+            reference = snapshot['reference_frame']
+            requested = views or ['isometric']
+            resolved = [resolve_view(v,reference) for v in requested]
+            if len(set(resolved)) != len(resolved):
+                raise ValueError('Provide distinct resolved views')
+            group = set(result['instance_ids'])
+            base = {**snapshot,'pieces':[p for p in snapshot['pieces'] if p['instance_id'] not in group]}
+            members = [p for p in snapshot['pieces'] if p['instance_id'] in group]
+            with thumbnails.lock:
+                scene = select_scene(engine,base,new_pieces=members,dim=True)
+                images = render_scene(scene,resolved,reference)
             info['images'] = [{'view':v,'ldraw_view':r,'image_number':i+1,
                                'width':struct.unpack_from('>I',images[r],16)[0],
                                'height':struct.unpack_from('>I',images[r],20)[0]}

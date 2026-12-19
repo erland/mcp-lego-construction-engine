@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-SUBMODEL-ATTACHMENT
+  recommended: CHANGE-SUBMODEL-EDIT
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -860,13 +860,17 @@ steps:
 
   CHANGE-SUBMODEL-ATTACHMENT:
     title: Delmodellsutkast och atomär montering
-    status: in_progress
+    status: completed
     verification:
       local_submodel_mechanics_and_mcp: passed
       local_regression_140_11_skipped: passed
-      postgres_group_restart: pending_ci
+      postgres_group_restart: passed
       local_renderer_preflight: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: f4bd3e18f298c5058bdc8b3b4c5d8bbdb2a5fca7
+      workflow_run: 50549399002
+      merged_commit: 3878c5169755dfee3de34d6e15f5525f44db9721
+      main_workflow_run: 50549788798
     limitations:
       draft_stock: snapshot_not_reserved
       max_parts_per_group: 32
@@ -875,7 +879,17 @@ steps:
       physical_assembly_path: not_tested
   CHANGE-SUBMODEL-EDIT:
     title: Transformera och lossa monterade delmodeller
-    status: planned
+    status: in_progress
+    verification:
+      local_rigid_transform_detach_undo_and_mcp_preview: passed
+      local_regression_147_12_skipped: passed
+      postgres_group_edit_restart: pending_ci
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      rigid_group_snap: not_added
+      dependent_parts_automatic_removal: not_added
+      detached_draft_creation: not_added
+      physical_assembly_path: not_tested
   CHANGE-SUBMODEL-NESTING:
     title: Nästlade delmodeller och bygginstruktioner
     status: planned

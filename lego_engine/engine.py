@@ -95,7 +95,7 @@ class Model:
     index: SpatialHash = field(default_factory=SpatialHash)
     candidates: dict[str, Piece] = field(default_factory=dict)
     pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
-    transform_undo: list[dict] | None = None
+    transform_undo: list[dict] | dict | None = None
     mold_references: dict = field(default_factory=dict)
     submodels: dict = field(default_factory=dict)
     submodel_candidates: dict = field(default_factory=dict)
@@ -1114,6 +1114,88 @@ class Engine:
             model.pieces, model.index = rebuilt, trial
             return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
+    @staticmethod
+    def _group_members(model, group_id):
+        if group_id not in model.submodels:
+            raise ValueError('Unknown mounted submodel')
+        members = [p for p in model.pieces if p.submodel_id == group_id]
+        if not members:
+            raise ValueError('Mounted submodel has no pieces')
+        return members
+
+    def _group_undo_state(self, model, group_id, kind, members):
+        return {'kind': kind, 'submodel_id': group_id, 'instance_ids': [p.id for p in members],
+                'pieces': self._piece_rows(model.pieces),
+                'submodels': {key: dict(value) for key,value in model.submodels.items()}}
+
+    def transform_submodel(self, model_id, expected_revision, submodel_id, transform, *, dry_run=False, owner=None):
+        """Apply one rigid delta to the mounted group, replaying all affected pieces."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            members = self._group_members(model, submodel_id)
+            if model.reference_frame is None:
+                raise ValueError('Set the model reference frame before transforming submodels')
+            pivot = next((p for p in members if p.id == transform.pivot_instance_id), None)
+            if transform.pivot_instance_id is not None and pivot is None:
+                raise ValueError('Pivot instance must belong to the mounted submodel')
+            pivot = pivot or members[0]
+            target = transform.pose(model.reference_frame, pivot.pose)
+            delta = target.compose(pivot.pose.inverse())
+            poses = {} if target == pivot.pose else {p.id: delta.compose(p.pose) for p in members}
+            result, rebuilt, trial = self._evaluate_transform(model, poses)
+            result.update(submodel_id=submodel_id, pivot_instance_id=pivot.id,
+                          instance_ids=[p.id for p in members])
+            if not result['valid'] or not result['changes']:
+                return result
+            # A rigid correction must keep the group's previously observed
+            # internal contacts, not merely leave one connected component.
+            member_ids = {p.id for p in members}
+            replayed = {p.id:p for p in rebuilt if p.id in member_ids}
+            for p in members:
+                if not (set(p.contacts) & member_ids).issubset(replayed[p.id].contacts):
+                    return {**result, 'valid':False, 'changes':[],
+                            'diagnostic':{'reason':'submodel_internal_contact_changed','instance_id':p.id}}
+            if dry_run:
+                return result
+            model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_transform', members)
+            model.pieces, model.index = rebuilt, trial
+            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+    def detach_submodel(self, model_id, expected_revision, submodel_id, *, dry_run=False, owner=None):
+        """Remove the entire group only when the remaining assembly still validates."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            members = self._group_members(model, submodel_id)
+            removed = frozenset(p.id for p in members)
+            result, rebuilt, trial = self._evaluate_edits(model, {}, removed=removed)
+            result.update(submodel_id=submodel_id, instance_ids=[p.id for p in members],
+                          piece_count=len(members))
+            if not result['valid']:
+                return result
+            # Finite stock is derived from mounted pieces. No stock quantity
+            # is changed directly; deleting a group releases precisely its usage.
+            if self._stock(model) is not None:
+                result['released_inventory'] = [{**self._stock_fields(key), 'quantity': count}
+                    for key,count in sorted(self._usage(model, members).items())]
+            if dry_run:
+                return result
+            model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_detach', members)
+            model.pieces, model.index = rebuilt, trial
+            del model.submodels[submodel_id]
+            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+    def submodel_transform_preview_snapshot(self, model_id, expected_revision, submodel_id, transform, *, owner=None):
+        with self.lock:
+            result = self.transform_submodel(model_id, expected_revision, submodel_id, transform,
+                                             dry_run=True, owner=owner)
+            if not result['valid']:
+                return result, None
+            base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+            rows = {r['instance_id']:r for r in result['changes']}
+            base['pieces'] = [{**p, **{k:r[k] for k in ('position_ldu','rotation_ldraw')}}
+                              if (r:=rows.get(p['instance_id'])) else p for p in base['pieces']]
+            return result, base
+
     def _evaluate_transform(self, model, poses):
         """One shared validator for exact and snapped final poses."""
         by_id = {p.id:p for p in model.pieces}
@@ -1121,10 +1203,10 @@ class Engine:
                  if pose != by_id[instance].pose}
         return self._evaluate_edits(model, edits)
 
-    def _evaluate_edits(self, model, edits, *, replacement=False):
+    def _evaluate_edits(self, model, edits, *, replacement=False, removed=frozenset()):
         result = {**self._geometry_notice(model), 'revision':model.revision, 'valid':True, 'applied':False,
                   'changes':[], 'diagnostic':None}
-        if not edits:
+        if not edits and not removed:
             return result, None, None
 
         # Reuse the unchanged prefix and replay final placements in MPD order.
@@ -1133,7 +1215,11 @@ class Engine:
         trial = SpatialHash()
         rebuilt = []
         recheck = False
-        for order, piece in enumerate(model.pieces):
+        for piece in model.pieces:
+            if piece.id in removed:
+                recheck = True
+                continue
+            order = len(rebuilt)
             updated = edits.get(piece.id, piece)
             pose = updated.pose
             recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
@@ -1255,6 +1341,14 @@ class Engine:
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
+            if isinstance(model.transform_undo, dict):
+                record = model.transform_undo
+                snapshot = {**self._snapshot(model), 'pieces':record['pieces'],
+                            'submodels':record['submodels'], 'transform_undo':None}
+                restored = self._restore(model.owner, model.revision, snapshot)
+                model.pieces, model.index, model.submodels = restored.pieces, restored.index, restored.submodels
+                return {'undone':record['kind'], 'submodel_id':record['submodel_id'],
+                        'instance_ids':record['instance_ids'], **self._changed(model_id, model)}
             if model.transform_undo is not None:
                 snapshot = {**self._snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
                 restored = self._restore(model.owner, model.revision, snapshot)
