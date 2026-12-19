@@ -112,6 +112,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
 def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares=False, expectations=None):
     """Use existing exact Rebrickable and design ID resolution, never guess aliases."""
     from .coverage import analyze_coverage
+    from .coverage_support import support_summary
     from .part_identity import references
 
     inventory = fetch_set_inventory(set_number, database=database, include_spares=include_spares)
@@ -134,6 +135,8 @@ def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares
                    'unique_parts': sum(c['unique_by_status'].values()),
                    **{k: dict(sorted(v.items())) for k, v in c.items()}}
         for category, c in sorted(by_category.items())}
+    for counts in report['rebrickable_categories'].values():
+        counts['support'] = support_summary(counts)
     report['scope'] = 'set_inventory'
     report['set_inventory'] = {k: v for k, v in inventory.items() if k not in ('rows', 'part_metadata')}
     return report

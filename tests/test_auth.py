@@ -219,6 +219,15 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertEqual(report.json()['summary']['quantity'], 5)
                 page = http.get(url)
                 self.assertIn('Deldetaljer', page.text)
+                self.assertIn('not-a-real-id', page.text)
+                self.assertNotIn('ldraw:3023 ×', page.text)
+                self.assertIn('ldraw:3023 ×', http.get(url,params={'support':'all'}).text)
+                self.assertNotIn('3023', http.get(url+'/csv').text)
+                resolved = next(p['part_id'] for p in report.json()['parts'] if p['part_id'])
+                png = http.get(url+'/preview', params={'part':resolved})
+                self.assertEqual(png.status_code,200,png.text[:200] if png.status_code != 200 else '')
+                self.assertEqual(png.headers['content-type'],'image/png')
+                self.assertEqual(http.get(url+'/preview',params={'part':'not-in-report'}).status_code,404)
                 filtered = http.get(url+'/csv', params={'status':'unknown_identity'})
                 self.assertEqual(filtered.status_code, 200)
                 self.assertIn('not-a-real-id', filtered.text)
@@ -228,6 +237,7 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertEqual(http.get(url).status_code, 404)
                 self.assertEqual(http.get(url+'/json').status_code, 404)
                 self.assertEqual(http.get(url+'/csv').status_code, 404)
+                self.assertEqual(http.get(url+'/preview',params={'part':resolved}).status_code,404)
 
     def test_catalog_refresh_requires_portal_identity_and_csrf(self):
         from lego_engine.rebrickable_catalog import CatalogRefresh

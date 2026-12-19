@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: REPAIR-PORTAL-FORM-ORIGIN
+  recommended: CHANGE-COVERAGE-GAP-FOCUS
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -606,14 +606,35 @@ steps:
 
   REPAIR-PORTAL-FORM-ORIGIN:
     title: Native webbläsarformulär och originvalidering
-    status: in_progress
+    status: completed
     verification:
       local_http_auth_csrf: passed
       local_real_set_60383_http: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: e9b2f9c5f25aefb97caa233e028146b81f73f912
+      workflow_run: 50496559253
+      merged_commit: 7a18f96db1bff18e04334027bd78891e6500293f
+      main_workflow_run: 50498283692
     limitations:
       actual_browser: unavailable_local
       user_deployment: not_verified
+
+  CHANGE-COVERAGE-GAP-FOCUS:
+    title: Bristorienterad täckningsanalys i webb och MCP
+    status: in_progress
+    verification:
+      local_coverage_and_filters: passed
+      local_mcp_and_portal_auth_preview: passed
+      local_real_set_60383: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      likely_support: preliminary_detected_families
+      geometric_expected_families: next_step
+      deployed_browser: not_verified
+
+  CHANGE-COVERAGE-EXPECTED-FAMILIES:
+    title: Generell källgrundad identifiering av saknade förväntade kopplingar
+    status: planned
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

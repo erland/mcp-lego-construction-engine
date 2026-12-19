@@ -3,7 +3,8 @@ import json
 
 from .coverage_portal import (MAX_FORM_BYTES, MAX_INPUT_ROWS, MAX_QUANTITY, MAX_REPORT_BYTES,
                               JOB_TIMEOUT_SECONDS, REPORT_TTL_SECONDS, MAX_REPORTS, PAGE_SIZE,
-                              parse_job)
+                              parse_job, filter_parts)
+from .coverage_support import LIMITATION, support_status, support_summary, ranked_categories, SUPPORT_FILTERS
 
 PAGE_BYTES = 32 * 1024
 LIMITS = {'max_active_jobs_per_process': 1, 'timeout_seconds': JOB_TIMEOUT_SECONDS,
@@ -11,9 +12,7 @@ LIMITS = {'max_active_jobs_per_process': 1, 'timeout_seconds': JOB_TIMEOUT_SECON
           'max_report_bytes': MAX_REPORT_BYTES, 'max_page_bytes': PAGE_BYTES,
           'max_page_rows': PAGE_SIZE, 'max_inventory_rows': MAX_INPUT_ROWS,
           'max_inventory_quantity': MAX_QUANTITY}
-LIMITATION = ('Detected connection families do not prove full mechanical support. '
-              'Partial status requires independent expected-family evidence; '
-              'unknown or ambiguous identity is not proof of missing mechanical support.')
+
 
 
 def _size(value):
@@ -38,19 +37,18 @@ def start_analysis(jobs, owner, scope, set_number, inventory, include_spares, ex
 
 
 def _counts(counts):
-    return {k: counts[k] for k in ('unique_parts', 'quantity', 'unique_by_status', 'quantity_by_status')}
+    return {**{k: counts[k] for k in ('unique_parts', 'quantity', 'unique_by_status', 'quantity_by_status')},
+            'support': support_summary(counts)}
 
 
 def _categories(report):
-    for namespace, field in (('LDraw', 'categories'), ('Rebrickable', 'rebrickable_categories')):
-        for name, counts in report.get(field, {}).items():
+    for namespace, field in (('Rebrickable', 'rebrickable_categories'), ('LDraw', 'categories')):
+        for name, counts in ranked_categories(report.get(field, {})):
             yield {'category': namespace + ': ' + name, **_counts(counts)}
 
 
-def _parts(report, status, category):
-    for part in report['parts']:
-        if status and status != part['status']:
-            continue
+def _parts(report, status, category, support='all'):
+    for part in filter_parts(report, status or '', category or '', support):
         ldraw_category = 'LDraw: ' + part['category']
         for row in part['inputs']:
             metadata = row.get('rebrickable_metadata', {})
@@ -60,9 +58,9 @@ def _parts(report, status, category):
                 continue
             essential = {'source': row['source'], 'id': row['id'], 'color': row.get('color'),
                          'quantity': row['quantity'], 'part_id': part['part_id'],
-                         'status': part['status'], 'ldraw_category': ldraw_category,
+                         'status': part['status'], 'support_status': support_status(part['status']), 'ldraw_category': ldraw_category,
                          'source_category': source_category}
-            detail = {**essential, 'description': part.get('description'),
+            detail = {**essential, 'description': part.get('description') or metadata.get('name'),
                       'connections': part['connections'],
                       'missing_expected_connections': part['missing_expected_connections'],
                       'completeness': part['completeness'],
@@ -75,9 +73,14 @@ def _parts(report, status, category):
             yield detail
 
 
-def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit):
-    if view != 'parts' and (status or category):
-        raise ValueError('Filters are only supported for parts view.')
+def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit, support=None):
+    if view not in ('parts', 'gaps') and (status or category or support):
+        raise ValueError('Filters are only supported for parts or gaps view.')
+    if view == 'gaps' and support in ('all', 'likely_supported'):
+        raise ValueError('Use parts view for likely supported parts.')
+    support = support or ('gaps' if view == 'gaps' else 'all')
+    if support not in SUPPORT_FILTERS:
+        raise ValueError('Invalid support filter.')
     job = jobs.get(owner, analysis_id)
     if job is None:
         return {'state': 'not_found'}
@@ -98,9 +101,19 @@ def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit
             'include_spares', 'include_minifig_parts', 'excluded_spare_quantity')}
         result['set_inventory']['catalog_skipped_rows'] = inventory.get('catalog_skipped_rows', 0)
     if view == 'summary':
+        # The primary category system is Rebrickable for sets; avoid counting
+        # the same physical pieces twice across the two taxonomies.
+        field, prefix = ('rebrickable_categories', 'Rebrickable: ') if report.get('rebrickable_categories') else ('categories', 'LDraw: ')
+        result['top_gap_categories'] = [
+            {'category': prefix+name, **{k: support_summary(counts)[k] for k in ('gap_unique_parts','gap_quantity')}}
+            for name, counts in ranked_categories(report[field])[:5] if support_summary(counts)['gap_unique_parts']]
+        from itertools import islice
+        result['gap_preview'] = [
+            {k: row[k] for k in ('source','id','quantity','part_id','status','support_status')}
+            for row in islice(_parts(report, None, None, 'gaps'), 5)]
         return result
-    rows = (_categories(report) if view == 'categories' else _parts(report, status, category))
-    result.update(view=view, offset=offset, rows=[], next_offset=None, total_rows=0,
+    rows = (_categories(report) if view == 'categories' else _parts(report, status, category, support))
+    result.update(view=view, support_filter=support if view != 'categories' else None, offset=offset, rows=[], next_offset=None, total_rows=0,
                   row_unit='category' if view == 'categories' else 'source_inventory_row')
     # Iterate once; retain only a bounded page, not another full report.
     for i, row in enumerate(rows):
@@ -116,9 +129,9 @@ def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit
             if not result['rows']:
                 # Defensive: input IDs and statuses remain available even for a
                 # pathological category/description; skip no source rows.
-                if view == 'parts':
+                if view in ('parts', 'gaps'):
                     result['rows'].append({k: row[k] for k in
-                                           ('source', 'id', 'quantity', 'part_id', 'status')})
+                                           ('source', 'id', 'quantity', 'part_id', 'status', 'support_status')})
                     result['rows'][0]['evidence_omitted'] = True
                 else:
                     raise ValueError('Category row exceeds MCP page limit; use the portal JSON export.')
