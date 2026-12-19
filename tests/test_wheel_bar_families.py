@@ -46,6 +46,46 @@ class WheelBarFamiliesTest(unittest.TestCase):
         engine, model, anchor = self.model('93595')
         self.assertTrue(engine.find_placements(model,1,'21445',anchor_id=anchor)['candidates'])
 
+    def test_offset_rim_seat_and_actual_tyre_mounting(self):
+        m = self.mechanics
+        for wheel in ('6014a','6014b'):
+            with self.subTest(wheel=wheel):
+                profile = m.wheel_profile(wheel)
+                self.assertEqual((profile.radius,profile.half_width,profile.lip_start,profile.center_z),
+                                 (13,14,3,-6))
+                seat, = [c for c in m.info(wheel).connectors if c.kind == 'tyre_seat']
+                self.assertEqual(seat.position,(0,0,-6))
+                engine,model,anchor = self.model(wheel)
+                for tyre in ('6015','87697'):
+                    choices = engine.find_placements(model,1,tyre,anchor_id=anchor)['candidates']
+                    self.assertTrue(choices)
+                    self.assertEqual({c['position_ldu'] for c in choices},{(0,0,-6)})
+                    self.assertEqual(choices[0]['checks']['tyre_seat_contact'],'verified')
+                    self.assertEqual(choices[0]['checks']['formblocks_overlap'],'verified')
+                for tyre in ('56890','11209'):
+                    self.assertFalse(engine.find_placements(model,1,tyre,anchor_id=anchor)['candidates'])
+        for holder in ('4488','21445','18892'):
+            with self.subTest(holder=holder):
+                engine,model,anchor = self.model(holder)
+                wheel = engine.find_placements(model,1,'6014b',anchor_id=anchor)['candidates'][0]
+                self.assertEqual(wheel['checks']['wheel_pin_contact'],'verified')
+                rim = engine.add_part(model,1,wheel['placement_id'])['instance_id']
+                tyre = engine.find_placements(model,2,'87697',anchor_id=rim)['candidates'][0]
+                self.assertEqual(tyre['checks']['tyre_seat_contact'],'verified')
+                self.assertEqual(tyre['checks']['formblocks_overlap'],'verified')
+                pos = tuple(v+1 for v in tyre['position_ldu'])
+                self.assertFalse(engine.diagnose_placement(
+                    model,2,'87697',position_ldu=pos,rotation_ldraw=tyre['rotation_ldraw'])['valid'])
+                engine.add_part(model,2,tyre['placement_id'])
+                self.assertFalse(engine.find_placements(model,3,'87697',anchor_id=rim)['candidates'])
+        engine,model,anchor = self.model('40687')
+        self.assertFalse(engine.find_placements(model,1,'6014b',anchor_id=anchor)['candidates'])
+        self.assertNotIn('wheel_pin_bore',m.capabilities('6014a'))
+        from lego_engine.city_wheels import offset_rim_seat
+        source = m.root / 'parts' / '6014b.dat'
+        self.assertIsNone(offset_rim_seat(source,m.wheel_profile('87697'),-5))
+        self.assertIsNone(offset_rim_seat(source,m.wheel_profile('11209'),-6))
+
     def test_bar_socket_from_geometry_across_categories(self):
         for part in ('31990','11090','23443','84868','30162'):
             with self.subTest(part=part):

@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-NAMED-IDENTITY
+  recommended: CHANGE-COVERAGE-WHEEL-IDENTITY
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -788,13 +788,17 @@ steps:
 
   CHANGE-COVERAGE-NAMED-IDENTITY:
     title: Utökad källbelagd namnidentifiering
-    status: in_progress
+    status: completed
     verification:
       local_named_family_and_print_parent_negatives: passed
       local_set_inventory: passed
       local_coverage_and_exact_identity_regressions_39: passed
       local_real_sets_60320_41741_60312_60383_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: e62788eb1b0eefbfb7acb7c7a907025d39df5bfd
+      workflow_run: 50528365871
+      merged_commit: b09161399020c875e24f74ba77960955d0ba8128
+      main_workflow_run: 50528725149
     limitations:
       exact_identity: unchanged
       ambiguous_mould_variants: unchanged
@@ -802,7 +806,19 @@ steps:
 
   CHANGE-COVERAGE-WHEEL-IDENTITY:
     title: Hjulvarianter och hjulfästen
-    status: planned
+    status: in_progress
+    verification:
+      local_offset_rim_tyre_and_holder_placements: passed
+      local_wheel_identity_and_coverage_negatives: passed
+      local_regressions_46: passed
+      local_real_sets_60320_41741_60312_60383_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      reinforced_holder_geometry: missing_in_pinned_ldraw
+      round_hole_wheel_pin_bore: not_verified
+      other_tyre_profiles: not_verified
+      exact_inventory_identity: unchanged
+      physical_fit: not_verified
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen

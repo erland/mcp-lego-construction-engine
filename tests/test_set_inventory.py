@@ -356,6 +356,37 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(report['summary']['geometry_proxy_quantity'],6)
         self.assertEqual(report['summary']['quantity'],7)
 
+    def test_wheel_native_variant_corroborates_legacy_moved_design_only(self):
+        from lego_engine.mechanics import Mechanics
+        from lego_engine.part_identity import references
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        self.write_fixture(part_categories=[(1,'Wheels and Tyres')],
+            parts=[('6014b','Wheel 11 x 12 with Hole Notched for Wheels Holder Pin',1,'Plastic')],
+            inventory_parts=[(2,'6014b',1,4,'False')],inventory_minifigs=[],inventory_sets=[],
+            elements=[('100','6014b',1,'6014')],part_relationships=[])
+        import_catalog(self.root,self.database)
+        report = analyze_set_coverage(mechanics,'42',database=self.database)
+        part = report['parts'][0]
+        self.assertEqual(part['part_id'],'6014b')
+        self.assertEqual(part['status'],'connections_detected')
+        self.assertEqual(part['connections'],['tyre_seat','wheel_pin_bore'])
+        self.assertEqual(part['inputs'][0]['ldraw_candidates'],['6014'])
+        self.assertEqual(part['mechanical_reference']['method'],'wheel_variant_native_corroboration')
+        self.assertEqual(part['mechanical_reference']['legacy_ldraw_id'],'6014a')
+        self.assertFalse(references(mechanics,'rebrickable','6014b'))
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE parts SET name='Wheel 11 x 12 with Hole Round for Wheels Holder Pin' WHERE part_num='6014b'")
+        report = analyze_set_coverage(mechanics,'42',database=self.database)
+        self.assertEqual(report['parts'][0]['part_id'],'6014a')
+        self.assertEqual(report['parts'][0]['status'],'partial')
+        self.assertNotIn('mechanical_reference',report['parts'][0])
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE parts SET name='Wheel 11 x 12 with Hole Notched for Wheels Holder Pin' WHERE part_num='6014b'")
+            db.execute("INSERT INTO elements VALUES ('101','6014b',1,'93595')")
+        report = analyze_set_coverage(mechanics,'42',database=self.database)
+        self.assertEqual(report['parts'][0]['status'],'ambiguous_identity')
+        self.assertNotIn('mechanical_reference',report['parts'][0])
+
     def test_plain_lower_body_colour_reference_preserves_exact_source(self):
         from lego_engine.mechanics import Mechanics
         mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')

@@ -20,6 +20,14 @@ För `Bar`-delar med clips där FormBlocks saknar en koppling kompletteras den f
 
 Hjul med den gemensamma LDraw-fälgkroppen `s/93593s01.dat` (6.4 × 11) använder befintlig `wheel_pin_bore`: även 93593, 93594, 93595, mönstrade varianter och 30838 kan monteras utan del-ID-undantag. 21445 (1×2 plate med hjulpinne), 4600, 4488, 24055 och 39767 har redan verifierade hjulpinnar. Den exakta förstärkta varianten 66897 saknas i det pinnade LDraw-biblioteket. 21445 är ett närbesläktat alternativ, inte en automatisk alias eller exakt ersättning. Den nya fälgprofilen verifierar hjulmontering, inte däckpassning för denna fälgfamilj.
 
+För offsetfälgar kan tvådelade officiella LDraw-hjul/däck-shortcuts och
+matchande cylindriska band belägga däckets monteringsplan utanför fälgens origo.
+Befintlig däckprofil och kollisionskontroll används. 6014b med 87697 eller
+6015 och äldre kompatibla hjulhållare är verifierade; 6014a har samma däckprofil
+men inget verifierat hjulpinnshål. Vid setanalys kan den direkt namngivna
+skårade fälgvarianten korrigera ett äldre flyttat design-ID som mekanisk
+referens, inte som exakt inventarie-ID. Se [hjulvarianter](docs/coverage-wheel-identity.md).
+
 `bar_socket` kompletterar FormBlocks för `Bar`, `Minifig Accessory` och `Antenna`: inverterade slutna cylinderreferenser måste ha 3.2 mm diameter, fri öppning, cylindrisk insida i flera tvärsnitt och en verifierad botten. En stång måste sitta helt i hylsan vid sitt ena ändläge; upptagna lägen och kollisioner avvisas via samma slutposekontroll. Paddelhuvud 31990, stånghylsor 11090, 23443 och 84868 omfattas av samma geometriregel. Det är inte en generell regel för alla hål och genomgående hål omfattas inte av den. Fysisk passform är oprövad.
 
 

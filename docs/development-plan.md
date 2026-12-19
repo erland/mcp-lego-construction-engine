@@ -176,6 +176,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   tryckparent; bevara exakt identitet och alla konflikter.
 - **CHANGE-COVERAGE-WHEEL-IDENTITY:** undersök hjulvarianter och
   hjulfästen från 60320/41741, återanvänd verifierad mekanik där möjligt.
+  Belägg offsetfälgens däckprofil från officiella stela sammansättningar
+  och geometri; identifiera endast källbelagd skårad variant i Coverage.
+  Förstärkta gjutformer utan LDraw-geometri förblir olösta.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

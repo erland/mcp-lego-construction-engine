@@ -12,6 +12,8 @@ from app.connect.kinds import Freedom, Kind, Mate, axial_mate
 from app.connect.vec import add, apply, column, distance, dot, length, scale, sub
 from app.ldraw import Bfc, SubfileRef, parse_text
 from app.library.names import normalise_reference
+from app.library.categories import category_of
+from app.library.index import KIND_PART, kind_of
 
 PIN = 'wheel_pin'
 BORE = 'wheel_pin_bore'
@@ -126,10 +128,11 @@ class RadialSeat:
     channel_end: float = 0
     sides: int = 0
     bore_bands: tuple = ()
+    center_z: float = 0
 
     def connector(self, kind):
         # The snap engine stores this profile with the connector through placement.
-        return make(kind, (0, 0, 0), Z, length=2 * self.half_width,
+        return make(kind, (0, 0, self.center_z), Z, length=2 * self.half_width,
                     source=f'{self.radius}:{self.lip_start}')
 
 
@@ -268,6 +271,65 @@ def radial_seat(path, is_tyre):
                         and (-low, radius, -end, neck, facet_count) in surfaces):
                     return RadialSeat(radius, high, low, neck, end, min(sides, segments, facet_count))
     return compound_tyre_seat(surfaces) if is_tyre else None
+
+
+
+def assembly_seats(root, catalog_headers):
+    """Index only official, rigid two-part wheel/tyre shortcuts."""
+    result = defaultdict(list)
+    for part_id, header in catalog_headers.items():
+        if (kind_of(header) != KIND_PART or header.org_type.casefold() != 'shortcut'
+                or not fullmatch(r'Wheel Rim .+ with Tyre .+', header.description)):
+            continue
+        path = root / 'parts' / f'{part_id}.dat'
+        try:
+            lines = [line.split(maxsplit=14) for line in path.read_text(
+                encoding='utf-8-sig',errors='replace').splitlines()
+                if line.strip() and line.split()[0] in ('1','2','3','4','5')]
+        except OSError:
+            continue
+        if len(lines) != 2 or any(len(line) != 15 or line[0] != '1' for line in lines):
+            continue
+        try:
+            poses = [tuple(float(v) for v in line[2:14]) for line in lines]
+        except ValueError:
+            continue
+        if any(p[:2] != (0,0) or p[3:] != (1,0,0,0,1,0,0,0,1)
+               for p in poses):
+            continue
+        names = [line[14].casefold().removesuffix('.dat') for line in lines]
+        if any(not fullmatch(r'[a-z0-9][a-z0-9_-]*',name)
+               or name not in catalog_headers for name in names):
+            continue
+        headers = [catalog_headers[name] for name in names]
+        if (any(kind_of(h) != KIND_PART or h.org_type.casefold() != 'part' for h in headers)
+                or [category_of(h).casefold() for h in headers] != ['wheel','tyre']):
+            continue
+        result[names[0]].append((names[1],poses[1][2]-poses[0][2]))
+    return result
+
+
+def offset_rim_seat(path, tyre, center):
+    """Corroborate a non-origin seat from an explicit two-part assembly.
+
+    A source assembly alone is not enough. Require equal outer radius bands
+    running inward from both tyre ends, with at least one full bead reaching
+    the proven tyre shoulder. Discontinuous second beads remain subject to
+    the unchanged final mesh collision check.
+    """
+    if not center or tyre is None or tyre.channel_radius is None or tyre.center_z:
+        return None
+    bands = radial_surfaces(path, inverted=False)
+    radius, half, lip = tyre.radius, tyre.half_width, tyre.lip_start
+    left, right = center-half, center+half
+    for a, ra, b, rb, n in bands:
+        if not (a == left and ra == rb == radius and left < b <= center-lip):
+            continue
+        for c, rc, d, rd, m in bands:
+            if (d == right and rc == rd == radius and center+lip <= c < right
+                    and n == m and (b == center-lip or c == center+lip)):
+                return RadialSeat(radius,half,lip,center_z=center)
+    return None
 
 
 def compound_tyre_seat(surfaces):
