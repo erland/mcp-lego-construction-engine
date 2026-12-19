@@ -3,7 +3,7 @@
 Do not use these candidates for inventory import or substitute rendered parts.
 Exact external/design evidence is preserved; no identity is substituted.
 """
-from re import fullmatch, search
+from re import fullmatch, search, sub
 
 from .rigid_assemblies import components
 
@@ -19,6 +19,56 @@ def _family_dimensions(name):
     return (family[0], dimensions.groups()) if family and dimensions else None
 
 
+
+def _named_family(name):
+    """Corroborate further same-number parts using full family descriptors.
+
+    Keep all three panel/frame dimensions and distinguishing features. Only
+    normalize documented vocabulary differences; never infer a missing size,
+    stud style or holder count. This is coverage evidence, not exact identity.
+    """
+    name = ' '.join(sub(r'[\[\](),]', ' ', name.casefold()).split())
+    name = sub(r'\bwith\b', '', name)
+    name = ' '.join(name.split())
+    head = fullmatch(r'minifig head (?:plain )?(blocked hollow|hollow|solid) stud', name)
+    if head:
+        return ('minifig_head', head[1])
+    panel = fullmatch(r'panel (\d+\s*x\s*\d+\s*x\s*\d+)(?: (.*))?', name)
+    if panel:
+        features = panel[2] or ''
+        # The catalog descriptions differ in order and in whether they
+        # explicitly mention "thin" for the central divider.
+        features = features.replace('thin central divider', 'central divider')
+        features = tuple(sorted(w for w in features.split() if w != 'and'))
+        return ('panel', tuple(sub(r'\s', '', panel[1]).split('x')), features)
+    frame = fullmatch(r'(door|window) frame (\d+\s*x\s*\d+\s*x\s*\d+)(?: type (\d+))?', name)
+    if not frame:
+        # LDraw places Frame after the dimensions.
+        frame = fullmatch(r'(door|window) (\d+\s*x\s*\d+\s*x\s*\d+) frame(?: type (\d+))?', name)
+    if frame:
+        return ('frame', frame[1], tuple(sub(r'\s', '', frame[2]).split('x')), frame[3])
+    bin_name = fullmatch(r'(?:trash can|(?:container (\d+\s*x\s*\d+) )?rubbish bin) (\d+) cover holders', name)
+    if bin_name:
+        return ('bin_cover_holders', bin_name[2],
+                sub(r'\s', '', bin_name[1]) if bin_name[1] else None)
+    return None
+
+
+def _matching_named_family(source_name, target_name):
+    source, target = _named_family(source_name), _named_family(target_name)
+    if source is None or target is None:
+        return False
+    if source[0] == target[0] == 'frame':
+        # A source-only type label is not an exact LDraw variant identity.
+        # It can corroborate an otherwise matching same-number frame; two
+        # explicit conflicting types must remain unresolved.
+        return source[:-1] == target[:-1] and (
+            source[-1] == target[-1] or target[-1] is None)
+    if source[0] == target[0] == 'bin_cover_holders':
+        return source[1] == target[1] and (source[2] is None or source[2] == target[2])
+    return source == target
+
+
 def _native_candidate(mechanics, identifier, name, canonical):
     header = mechanics.catalog_headers.get(identifier)
     if header is None or kind_of(header) not in {KIND_PART, KIND_ALIAS, KIND_MOVED}:
@@ -31,6 +81,11 @@ def _native_candidate(mechanics, identifier, name, canonical):
         return None
     signature = _family_dimensions(name)
     if signature and signature == _family_dimensions(target_header.description):
+        return target
+    # New named-family fallbacks require the native part itself, not a
+    # moved or obsolete reference (historical numbering may be swapped).
+    if (identifier == target and target_header.org_type.casefold() == 'part'
+            and _matching_named_family(name, target_header.description)):
         return target
     return None
 

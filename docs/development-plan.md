@@ -171,6 +171,11 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
 - **CHANGE-COVERAGE-RIGID-CATEGORIES:** aktivera Cone, Dish, Fence, Plane,
   Rock och Tail med befintliga kontakter och kollisionskontroll. Underlag
   från 41741 och 60320; inga nya kopplingsregler.
+- **CHANGE-COVERAGE-NAMED-IDENTITY:** utöka källbelagd samma-nummer-
+  evidens för paneler, ramar, behållare och standardhuvuden med direkt
+  tryckparent; bevara exakt identitet och alla konflikter.
+- **CHANGE-COVERAGE-WHEEL-IDENTITY:** undersök hjulvarianter och
+  hjulfästen från 60320/41741, återanvänd verifierad mekanik där möjligt.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-RIGID-CATEGORIES
+  recommended: CHANGE-COVERAGE-NAMED-IDENTITY
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -769,17 +769,40 @@ steps:
 
   CHANGE-COVERAGE-RIGID-CATEGORIES:
     title: Sex befintliga stela LDraw-kategorier
-    status: in_progress
+    status: completed
     verification:
       local_category_placements_and_negatives: passed
       local_coverage_inventory_wheel_bar_regressions_36: passed
       local_real_sets_60320_41741_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b59945e9a4db443a013d1ee42ea5a5eae4e5266e
+      workflow_run: 50527391358
+      merged_commit: 8c8d8d08bdf583b6d247f432566d572d0dd2ceb3
+      main_workflow_run: 50527872712
+      main_ci: passed
     limitations:
       category_admission_only: true
       all_category_variants: not_verified
       new_connector_families: not_added
       physical_fit: not_verified
+
+  CHANGE-COVERAGE-NAMED-IDENTITY:
+    title: Utökad källbelagd namnidentifiering
+    status: in_progress
+    verification:
+      local_named_family_and_print_parent_negatives: passed
+      local_set_inventory: passed
+      local_coverage_and_exact_identity_regressions_39: passed
+      local_real_sets_60320_41741_60312_60383_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_identity: unchanged
+      ambiguous_mould_variants: unchanged
+      physical_fit: not_verified
+
+  CHANGE-COVERAGE-WHEEL-IDENTITY:
+    title: Hjulvarianter och hjulfästen
+    status: planned
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen
