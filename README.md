@@ -214,8 +214,17 @@ expanderade antal. Saknade inventarier, cykler och för stora resultat avvisas.
 CSV-exporten saknar API:ets explicita LDraw-korsreferenser. Exakta lokala
 Rebrickable-nyckelord och design-ID för exakt del och färg från elements.csv via befintlig
 design-ID-resolver används som spårbar evidens. Identiska Rebrickable- och
-LDraw-nummer räcker inte ensamma; alternativa delar/tryck/gjutvarianter
-ersätts inte automatiskt. Flera skilda kanoniska kandidater förblir tvetydiga.
+LDraw-nummer räcker inte ensamma. Vid saknad exakt identitet får
+setanalysen använda en mekanisk referens, med spårbar
+`mechanical_reference`: samma nummer med matchande namnfamilj och
+dimensioner för brickor, plattor och tiles; entydig direkt tryckrelation
+(`P`) från part_relationships.csv till en identifierad grunddel; eller en
+explicit LDraw-färgreferens med exakt en oförflyttad komponent.
+Detta är inte exakt delidentitet, modellimport eller en visuell ersättning.
+Tryckvarianter behåller egna käll-ID:n och separata delgrupper. Befintliga
+tvetydigheter, gjutforms- och alternativa delrelationer löses inte genom
+att välja en stödd geometri. Webb, MCP och exporter visar evidensen;
+summeringen anger antal bitar bedömda via mekaniska referenser.
 Rebrickable-kategorier redovisas separat (även vid okänd LDraw-identitet).
 Detekterade kopplingar är inte bevis för full fysisk passning.
 

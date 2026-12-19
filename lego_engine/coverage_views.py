@@ -98,7 +98,9 @@ def render_result(report, key, status='', category='', number=1, support=None):
         '<tbody>' + status_rows + '</tbody></table></div>'
         '<p>Sannolikt stöd är en preliminär uppskattning: minst en stödd kopplingsfamilj och ingen känd brist. '
         'Det är inte bevis för komplett mekaniskt stöd. Delvis stöd kräver källbelagda förväntningar. Automatiska LDraw-regler är inte uttömmande. '
-        'Okänt stöd är inte konstaterat saknat stöd.</p>')
+        'Okänt stöd är inte konstaterat saknat stöd. Mekaniska referenser är inte verifierad exakt delidentitet.</p>')
+    if summary.get('geometry_proxy_quantity'):
+        counts += f'<p>{summary["geometry_proxy_quantity"]} bitar bedömda via mekanisk referens, utan verifierad exakt delidentitet.</p>'
     metadata = (f'<p><strong>LDraw:</strong> {h(report["ldraw_latest_part_update"])} · '
                 f'<strong>FormBlocks:</strong> {h(report["formblocks_commit"])} · '
                 f'<strong>Elementmappning:</strong> {h(report["element_mapping_version"])}</p>')
@@ -135,11 +137,13 @@ def render_result(report, key, status='', category='', number=1, support=None):
         group = support_status(part['status'])
         links = []
         if part['part_id']:
-            links.append(f'<a href="{h(url+"/preview?"+urlencode({"part":part["part_id"]}))}">Visa LDraw-del</a>')
+            links.append(f'<a href="{h(url+"/preview?"+urlencode({"part":part["part_id"]}))}">{"Visa mekanisk referens" if part.get("mechanical_reference") else "Visa LDraw-del"}</a>')
         for row in part['inputs'][:3]:
             if row['source'] == 'rebrickable':
                 links.append(f'<a rel="noreferrer" href="https://rebrickable.com/parts/{quote(row["id"], safe="")}/">{h(row["id"])}</a>')
         source = ' · '.join(links)
+        if part.get('mechanical_reference'):
+            source += '<p>Mekanisk referens – exakt delidentitet ej verifierad</p>'
         cats = sorted(set(category_keys(part)))
         detail_rows.append(
             f'<tr><td><strong>{h(part["part_id"] or "—")}</strong><p>{h(ids[:200])}</p>{source}'

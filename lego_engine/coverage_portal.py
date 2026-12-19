@@ -201,7 +201,7 @@ def csv_export(parts):
     writer = csv.writer(output)
     writer.writerow(['part_id', 'description', 'ldraw_category', 'quantity', 'status',
                      'connections', 'missing_expected_connections', 'inputs_json', 'support_status', 'completeness',
-                     'expected_connections', 'expectation_source', 'automatic_expectations_json'])
+                     'expected_connections', 'expectation_source', 'automatic_expectations_json', 'mechanical_reference_json'])
     def cell(value):
         if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
             return "'" + value
@@ -212,7 +212,8 @@ def csv_export(parts):
             part['status'], ', '.join(part['connections']), ', '.join(part['missing_expected_connections']),
             json.dumps(part['inputs'], ensure_ascii=False), support_status(part['status']),
             part.get('completeness', 'not_verified'), ', '.join(part.get('expected_connections', [])),
-            part.get('expectation_source', ''), json.dumps(part.get('automatic_expectations', {}), ensure_ascii=False))])
+            part.get('expectation_source', ''), json.dumps(part.get('automatic_expectations', {}), ensure_ascii=False),
+            json.dumps(part.get('mechanical_reference', {}), ensure_ascii=False))])
     return output.getvalue()
 
 
