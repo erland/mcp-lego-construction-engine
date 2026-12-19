@@ -126,6 +126,7 @@ snapshot direkt från den officiella CDN:n:
 ```bash
 python -m lego_engine.rebrickable_catalog --source-dir /path/to/csv --database /path/to/catalog.sqlite3
 python -m lego_engine.rebrickable_catalog --download --database /path/to/catalog.sqlite3
+python -m lego_engine.rebrickable_catalog --cached --database /path/to/catalog.sqlite3
 python scripts/analyze-coverage.py --ldraw /path/to/ldraw --set 60383 --rebrickable-catalog /path/to/catalog.sqlite3
 ```
 
@@ -136,15 +137,17 @@ blockerar inte modellbyggande eller MCP-servern. Vid senare deployments
 `engine-data:/data`. Ingen automatisk hämtning vid analys. Om
 hämtningen misslyckas fortsätter servern att fungera; setanalys är
 otillgänglig tills katalogen installerats. Nästa start försöker igen
-om snapshot saknas. Sätt `REBRICKABLE_AUTO_INIT=false` för installationer
+om snapshot saknas, med sparade CSV-filer i första hand. Sätt `REBRICKABLE_AUTO_INIT=false` för installationer
 som inte ska göra automatisk hämtning (t.ex. CI).
 
 I den inloggade webbportalen finns länken **Rebrickable-katalog** från
 modellöversikten. Där visas senaste importtid, eventuell pågående eller
-misslyckad uppdatering och knappen **Uppdatera katalog**. Den startar
-hämtning i bakgrunden. Alla tillåtna webbkonton får uppdatera den gemensamma
-installationskatalogen. En uppdatering åt gången och fem minuters paus efter
-avslutat försök begränsar belastningen. Ladda om statussidan för aktuellt läge.
+misslyckad uppdatering och eventuella överhoppade rader per tabell.
+**Uppdatera katalog** hämtar en ny komplett uppsättning i bakgrunden.
+**Importera om sparade CSV-filer** kör endast validering/import av den
+senaste kompletta nedladdningen, även efter en misslyckad import. Alla tillåtna webbkonton får uppdatera den gemensamma
+installationskatalogen. En uppdatering eller import åt gången och fem minuters paus före en ny
+nedladdning begränsar belastningen. Lokal omimport kräver ingen nedladdning. Ladda om statussidan för aktuellt läge.
 Katalogen är fortfarande tillgänglig under uppdatering, och misslyckad import
 ersätter inte föregående snapshot. Ingen periodisk hämtning som standard.
 
@@ -157,9 +160,24 @@ python -m lego_engine.rebrickable_catalog --download
 
 Standarddatabas i containern är `/data/rebrickable/catalog.sqlite3`.
 Lokalt kan `REBRICKABLE_CATALOG_PATH` eller CLI-argument användas.
-De nedladdade råfilerna är temporära; den validerade SQLite-snapshoten
-bevaras. Rapporten innehåller importtid, filernas SHA-256 och valda
-inventeringsversioner.
+De tolv råfilerna sparas tillsammans under `/data/rebrickable/csv-current/`
+(en atomiskt publicerad kataloglänk), även om importen misslyckas.
+En avbruten nedladdning ersätter inte tidigare sparade råfiler.
+Efter en ny komplett nedladdning rensas föregående råfilsbatch.
+Kör `python -m lego_engine.rebrickable_catalog --cached` i containern för
+omimport utan nätanrop. Ingen Compose-ändring behövs.
+
+Felaktiga enskilda rader (format, databasvillkor eller saknade referenser
+i de validerade inventeringsrelationerna) hoppas över och redovisas per
+tabell och feltyp med antal i loggen och snapshotens metadata.
+Katalogen är användbar för övriga set; ett set eller en minifigur vars
+valda inventarium identifierats som ofullständigt avvisas med diagnostik
+vid setanalys. Om en kasserad rad saknar identifierbart inventarie-ID går
+det inte att fastställa berört set; det globala antalet överhoppade rader
+visas därför för även lyckade analyser. Saknad eller oläsbar fil,
+inkompatibla kolumner eller helt oanvändbara kärntabeller stoppar
+importen och den tidigare SQLite-snapshoten bevaras. Rapporten innehåller
+importtid, filernas SHA-256, radantal och valda inventeringsversioner.
 
 Kort setnummer normaliseras till `60383-1`; ange suffix för annan variant.
 Senaste inventeringsversionen väljs per set/minifigur. Minifigurer och

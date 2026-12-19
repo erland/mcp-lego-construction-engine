@@ -90,6 +90,8 @@ def render_result(report, key, status='', category='', number=1):
         metadata += (f'<p>Rebrickable-import: {h(inv["catalog_imported_at"])} · '
                      f'Angivet katalogantal: {inv["catalog_num_parts"]} · '
                      f'Exkluderade reservdelar: {inv["excluded_spare_quantity"]}</p>')
+        if inv.get('catalog_skipped_rows'):
+            metadata += f'<p>Katalogimporten hoppade över {int(inv["catalog_skipped_rows"])} rader globalt.</p>'
     source_categories = report.get('rebrickable_categories', {})
     grouping = ('<section class="panel"><h2>Statusöversikt</h2><div class="table-wrap">'
                 '<table><thead><tr><th>Status</th><th>Deltyper</th><th>Antal</th></tr></thead>'

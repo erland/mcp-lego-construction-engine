@@ -96,6 +96,7 @@ def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit
         result['set_inventory'] = {k: inventory[k] for k in (
             'set_number', 'set_name', 'catalog_num_parts', 'source_url', 'catalog_imported_at',
             'include_spares', 'include_minifig_parts', 'excluded_spare_quantity')}
+        result['set_inventory']['catalog_skipped_rows'] = inventory.get('catalog_skipped_rows', 0)
     if view == 'summary':
         return result
     rows = (_categories(report) if view == 'categories' else _parts(report, status, category))

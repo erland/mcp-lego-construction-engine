@@ -257,6 +257,13 @@ class Portal:
             metadata = None
         if metadata:
             description = f'<p>Senaste import: <time>{escape(metadata["imported_at"])}</time></p>'
+            skipped = metadata.get('skipped_rows', 0)
+            if skipped:
+                description += f'<p role="status">Importerad med {int(skipped)} överhoppade rader.</p><ul>'
+                for name, info in metadata['files'].items():
+                    if info.get('skipped_rows'):
+                        description += f'<li>{escape(name)}: {int(info["skipped_rows"])} överhoppade</li>'
+                description += '</ul><p>Set med identifierade inventeringsfel avvisas vid analys.</p>'
         else:
             description = '<p>Ingen användbar katalog har importerats ännu.</p>'
         if state['running']:
@@ -266,11 +273,16 @@ class Portal:
         if not state['running'] and not state['can_refresh']:
             description += '<p>En ny uppdatering kan startas tidigast fem minuter efter föregående försök.</p>'
         disabled = '' if state['can_refresh'] else ' disabled'
+        cached = state.get('cached_files', False)
+        description += ('<p>Nedladdade CSV-filer finns sparade.</p>' if cached
+                        else '<p>Ingen komplett nedladdning sparad.</p>')
+        cached_disabled = '' if cached and not state['running'] else ' disabled'
         csrf = self.csrf(request.cookies[SESSION_COOKIE])
         content = (f'<section class="panel">{description}'
                    f'<form class="actions" method="post" action="/catalog/refresh">'
                    f'<input type="hidden" name="csrf" value="{csrf}">'
-                   f'<button type="submit"{disabled}>Uppdatera katalog</button>'
+                   f'<button type="submit" name="action" value="download"{disabled}>Uppdatera katalog</button>'
+                   f'<button type="submit" name="action" value="cached"{cached_disabled}>Importera om sparade CSV-filer</button>'
                    '<a href="/catalog">Ladda om status</a></form></section>'
                    '<p><a href="/">Till modellöversikten</a></p>')
         return page('Rebrickable-katalog', content, self.account(request, identity[1]))
@@ -278,9 +290,16 @@ class Portal:
     async def refresh_catalog(self, request: Request):
         if await self.identity(request) is None:
             return PlainTextResponse('Authentication required', 401, headers=HEADERS)
-        if await self.read_form(request) is None:
+        form = await self.read_form(request)
+        if form is None:
             return PlainTextResponse('Invalid request', 403, headers=HEADERS)
-        self.catalog_refresh.start()
+        action = form.get('action', ['download'])
+        if action == ['cached']:
+            self.catalog_refresh.start(cached_only=True)
+        elif action == ['download']:
+            self.catalog_refresh.start()
+        else:
+            return PlainTextResponse('Invalid action', 400, headers=HEADERS)
         return RedirectResponse('/catalog', status_code=303, headers=HEADERS)
 
     async def coverage(self, request: Request):
