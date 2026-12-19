@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: REPAIR-REBRICKABLE-IMPORT
+  recommended: REPAIR-PORTAL-FORM-ORIGIN
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -588,17 +588,32 @@ steps:
 
   REPAIR-REBRICKABLE-IMPORT:
     title: Persistenta CSV-filer och feltolerant import
-    status: in_progress
+    status: completed
     verification:
       local_catalog_fixture_and_reimport: passed
       local_coverage_mcp_portal_regressions: passed
       local_portal_auth_csrf: passed
       local_real_csv_import: passed
       local_real_csv_with_injected_orphan: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 4fa94f2f5c1c47e203c479d63f34418bc2d1f252
+      workflow_run: 50493167721
+      merged_commit: d71050bf84c0251e988a5e02b6125c993f14c427
+      main_workflow_run: 50493578198
     limitations:
       live_cdn_snapshot: not_verified
       unidentifiable_bad_rows: global_warning
+
+  REPAIR-PORTAL-FORM-ORIGIN:
+    title: Native webbläsarformulär och originvalidering
+    status: in_progress
+    verification:
+      local_http_auth_csrf: passed
+      local_real_set_60383_http: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      actual_browser: unavailable_local
+      user_deployment: not_verified
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
