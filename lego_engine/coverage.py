@@ -86,6 +86,53 @@ def _describe(mechanics, part_id, expectations, source_expectations):
     return {**result, 'status': 'connections_detected' if detected else 'no_supported_connections'}
 
 
+def _variant_consensus(mechanics, source_id, candidates, expectations, source_expectations):
+    """Report a common verified stud interface without selecting any mould.
+
+    Restrict to explicitly source-keyword-linked canonical alternatives, with
+    matching complete detected standard-stud profiles and bounding extents.
+    Unresolved/unsupported/conflicting alternatives retain unknown identity.
+    """
+    targets = {_canonical_geometry(mechanics.catalog_headers,p) for p in candidates}
+    explicit = {_canonical_geometry(mechanics.catalog_headers,p)
+                for p in mechanics.external_ids.get(('rebrickable',source_id), ())}
+    if None in targets or not 2 <= len(targets) <= 8 or targets != explicit:
+        return None
+    profiles, bounds, categories = set(), set(), set()
+    descriptions = []
+    for p in sorted(targets):
+        header = mechanics.catalog_headers[p]
+        if kind_of(header) != KIND_PART or header.org_type.casefold() != 'part':
+            return None
+        detail = _describe(mechanics,p,expectations,source_expectations)
+        if detail['status'] != 'connections_detected':
+            return None
+        info = mechanics.info(p)
+        if info.missing or any(c.kind not in {'stud','anti_stud'} for c in info.connectors):
+            return None
+        profiles.add(tuple(sorted((c.kind,c.position,c.axis,c.ref or (),c.length)
+                                   for c in info.connectors)))
+        bounds.add(info.shape.bounds)
+        categories.add(detail['category'])
+        descriptions.append(detail)
+    if len(profiles)!=1 or len(bounds)!=1 or len(categories)!=1:
+        return None
+    shared = descriptions[0]['connections']
+    if not shared or any(d['connections']!=shared for d in descriptions):
+        return None
+    # Deliberately omit a chosen part_id, and keep each candidate's evidence.
+    evidence = {'method':'mechanical_variant_consensus','original_identity_status':'ambiguous_identity',
+                'ldraw_ids':sorted(targets),'candidate_connections':[
+                    {'part_id':d['part_id'],'description':d['description'],'connections':d['connections'],
+                     'expected_connections':d.get('expected_connections',[])}
+                    for d in descriptions],
+                'connector_profile':[{'kind':k,'position':pos,'axis':axis,'ref':ref,'length':span}
+                                     for k,pos,axis,ref,span in next(iter(profiles))]}
+    return {'part_id':None,'category':descriptions[0]['category'],'catalog_kind':'variant_consensus',
+            'connections':shared,'missing_expected_connections':[],'completeness':'not_verified',
+            'status':'connections_detected'}, evidence
+
+
 def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_metadata=None):
     """Analyze explicit source IDs or all canonical LDraw Part headers (rows=None).
 
@@ -118,10 +165,17 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                            if row.source == 'rebrickable' else None)
         status, candidates, part_id = _identity(mechanics, row,
                                                 source_metadata['ldraw_ids'] if source_metadata else ())
+        consensus = (_variant_consensus(mechanics,row.id.strip().casefold(),candidates,
+                         expectations,source_expectations)
+                     if source_metadata is not None and status=='ambiguous_identity' else None)
         mechanical_reference = (fallback(mechanics, row.id.strip().casefold(), source_metadata,
                                          status, part_id, _canonical_geometry)
                                 if source_metadata is not None else None)
-        if mechanical_reference:
+        if consensus:
+            consensus_result,evidence = consensus
+            consensus_result['description'] = source_metadata.get('name','')
+            mechanical_reference = (None,evidence)
+        elif mechanical_reference:
             part_id, evidence = mechanical_reference
             evidence = {**evidence, 'original_identity_status': status or 'resolved'}
             status = None
@@ -130,7 +184,7 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         key = (('geometry_proxy', row.id.strip().casefold()) if mechanical_reference else
                ('part', part_id) if part_id is not None else (row.source, row.id.strip().casefold()))
         if key not in grouped:
-            grouped[key] = ({'part_id': None, 'category': 'Unknown', 'status': status,
+            grouped[key] = (consensus_result if consensus else {'part_id': None, 'category': 'Unknown', 'status': status,
                              'connections': [], 'missing_expected_connections': [],
                              'completeness': 'not_verified'} if status else
                             _describe(mechanics, part_id, expectations, source_expectations))

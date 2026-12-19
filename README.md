@@ -99,7 +99,7 @@ med källbelagd nedåtgående studtub får det verkliga nedsänkta monteringspla
 om instick, bärande ytor och radiell kontakt verifieras. Långa hjälmar som
 kolliderar med valt huvud avvisas fortfarande. Uttryckligen angivna små
 accessoarpinhål i huvudbonader redovisas som saknad kopplingsfamilj;
-minifigurens hals på överkroppssidan och sammansättningar stöds inte här.
+hals och stela sammansättningar hanteras genom de separata kroppsfamiljerna.
 Ingen komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
@@ -234,7 +234,15 @@ explicit LDraw-färgreferens med exakt en oförflyttad komponent.
 Detta är inte exakt delidentitet, modellimport eller en visuell ersättning.
 Tryckvarianter behåller egna käll-ID:n och separata delgrupper. Befintliga
 tvetydigheter, gjutforms- och alternativa delrelationer löses inte genom
-att välja en stödd geometri. Webb, MCP och exporter visar evidensen;
+att välja en stödd geometri. När alla explicita gjutformsalternativ har
+samma verifierade standardstudprofil och ytterdimensioner kan setanalysen
+redovisa sannolikt mekaniskt stöd utan att välja någon exakt variant.
+För standardminifigurens höft och ben kan ett källbelagt gemensamt design-ID
+och en explicit färgsyskonreferens ge en modern stående mekanisk referens
+i stället för en föråldrad färgreferens. Båda reglerna gäller endast
+täckningsanalys; exakt modellimport och export förändras inte. Se
+[variantidentifiering](docs/coverage-variant-identity.md).
+Webb, MCP och exporter visar evidensen;
 summeringen anger antal bitar bedömda via mekaniska referenser.
 Rebrickable-kategorier redovisas separat (även vid okänd LDraw-identitet).
 Detekterade kopplingar är inte bevis för full fysisk passning.

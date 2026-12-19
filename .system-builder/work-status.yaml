@@ -730,19 +730,42 @@ steps:
 
   CHANGE-COVERAGE-MINIFIG-BODY:
     title: Minifigurernas mekaniska kopplingsfamiljer
-    status: in_progress
+    status: completed
     verification:
       local_full_rigid_figure_and_angled_accessory_placement: passed
       local_body_contact_negatives_and_coverage: passed
       local_mcp_smoke_and_coverage_identity_wheel_headwear_assembly_regressions: passed
       local_real_sets_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 7bd7716c77948c5be7b99a73ab0ca7649265adf1
+      workflow_run: 50521752655
+      merged_commit: 97d9483ffc2b11e53053d43086da58976910df28
+      main_workflow_run: 50522105347
     limitations:
       individual_limb_wrist_shoulder_pivots: not_supported
       arbitrary_articulated_poses: not_supported
       obsolete_legs_exact_identity: unresolved
       all_minifig_variants: not_verified
       physical_fit: not_verified
+
+  CHANGE-COVERAGE-VARIANT-IDENTITY:
+    title: Mekanisk täckning för källbelagda gjutforms- och färgvarianter
+    status: in_progress
+    verification:
+      local_elongated_stud_placement_and_variant_consensus: passed
+      local_colour_sibling_and_exact_inventory_negatives: passed
+      local_coverage_portal_mcp_csv_and_catalog_regressions: passed
+      local_real_sets_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_variant_identity: not_resolved
+      profile_consensus: standard_stud_only
+      colour_proxy: standard_plain_lower_body_only
+      physical_fit: not_verified
+
+  CHANGE-COVERAGE-HEADWEAR-PIN:
+    title: Små källbelagda accessoarfästen
+    status: planned
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

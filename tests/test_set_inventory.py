@@ -300,8 +300,50 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
             self.assertEqual(p['status'], 'connections_detected')
             self.assertEqual(row['mechanical_reference']['method'], method)
             self.assertEqual(len(p['inputs']), 1)
-        self.assertEqual(by_id['3665'][0]['status'], 'ambiguous_identity')
+        self.assertEqual(by_id['3665'][0]['status'], 'connections_detected')
+        self.assertIsNone(by_id['3665'][0]['part_id'])
+        self.assertEqual(by_id['3665'][1]['mechanical_reference']['method'],'mechanical_variant_consensus')
+        from lego_engine.coverage_views import render_result
+        from lego_engine.coverage_mcp import _parts
+        from lego_engine.coverage_portal import filter_parts, csv_export
+        ui = render_result(report,'test',support='all')
+        self.assertIn('Gemensam verifierad kopplingsprofil',ui)
+        self.assertIn('3665a, 3665b',ui)
+        row = next(r for r in _parts(report,None,None) if r['id']=='3665')
+        self.assertIsNone(row['part_id'])
+        self.assertEqual(row['original_identity_status'],'ambiguous_identity')
+        self.assertEqual(row['mechanical_reference']['ldraw_ids'],['3665a','3665b'])
+        self.assertNotIn(by_id['3665'][0],filter_parts(report,support='gaps'))
+        self.assertIn('mechanical_variant_consensus',csv_export([by_id['3665'][0]]))
         self.assertEqual(by_id['mold'][0]['status'], 'unknown_identity')
         self.assertEqual(by_id['print-conflict'][0]['status'], 'unknown_identity')
         self.assertEqual(report['summary']['quantity'], 7)
-        self.assertEqual(report['summary']['geometry_proxy_quantity'], 4)
+        self.assertEqual(report['summary']['geometry_proxy_quantity'], 5)
+
+    def test_plain_lower_body_colour_reference_preserves_exact_source(self):
+        from lego_engine.mechanics import Mechanics
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        self.write_fixture(colors=[(0,'Black','000000','False'),(272,'Dark Blue','000080','False')],
+            part_categories=[(1,'Minifig Lower Body')],
+            parts=[('970c05','Hips and Dark Blue Legs',1,'Plastic'),
+                   ('970c03','Hips and Black Legs',1,'Plastic'),
+                   ('printed','Hips and Black Legs with Pattern',1,'Plastic'),
+                   ('short','Hips and Black Medium Legs',1,'Plastic')],
+            inventory_parts=[(2,'970c05',272,1,'False')],inventory_minifigs=[],inventory_sets=[],
+            elements=[('100','970c05',272,'73200'),('101','970c03',0,'73200'),
+                      ('102','printed',0,'73200'),('103','short',0,'73200')],part_relationships=[])
+        import_catalog(self.root,self.database)
+        report=analyze_set_coverage(mechanics,'42',database=self.database)
+        part=report['parts'][0]; ref=part['mechanical_reference']
+        self.assertEqual(part['part_id'],'73200b-f1')
+        self.assertEqual(part['status'],'connections_detected')
+        self.assertEqual(ref['method'],'plain_colour_variant_design')
+        self.assertEqual(ref['obsolete_ldraw_id'],'3815c01')
+        self.assertEqual([x['id'] for x in ref['colour_siblings']],['970c03'])
+        self.assertEqual(ref['colour_siblings'][0]['pose_candidates'],['73200b-f1','73200b-f2'])
+        self.assertEqual(part['inputs'][0]['id'],'970c05')
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE elements SET design_id='12345' WHERE part_num='970c03'")
+        report=analyze_set_coverage(mechanics,'42',database=self.database)
+        self.assertEqual(report['parts'][0]['part_id'],'3815c01')
+        self.assertEqual(report['parts'][0]['status'],'unsupported_category')

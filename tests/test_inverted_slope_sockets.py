@@ -67,5 +67,32 @@ class InvertedSlopeSocketTest(unittest.TestCase):
         r = analyze_coverage(m,[{'source':'rebrickable','id':'3665','quantity':4}],
                              rebrickable_metadata={'3665':{'name':'Brick Sloped Inverted 45 2 x 1',
                                  'ldraw_ids':['3665a','3665b']}})
-        self.assertEqual(r['parts'][0]['status'],'ambiguous_identity')
+        self.assertEqual(r['parts'][0]['status'],'connections_detected')
+        self.assertIsNone(r['parts'][0]['part_id'])
+        self.assertEqual(r['parts'][0]['mechanical_reference']['original_identity_status'],'ambiguous_identity')
+        self.assertEqual(r['parts'][0]['mechanical_reference']['ldraw_ids'],['3665a','3665b'])
+        # The exact model inventory still rejects ambiguity.
+        from lego_engine.part_identity import resolve_inventory
+        inventory=resolve_inventory(Engine(m),[{'source':'rebrickable','id':'3665','quantity':4,'color':1}])
+        self.assertFalse(inventory['complete'])
+        self.assertEqual(inventory['rows'][0]['status'],'ambiguous_id')
+        # A conflicting reference or expected family must not be hidden.
+        for metadata,expectations in (
+                ({'ldraw_ids':['3665a','3665b','3004']},{}),
+                ({'ldraw_ids':['3665a','3665b']},{'3665a':{'source':'test','connections':['clip']}})):
+            conflict=analyze_coverage(m,[{'source':'rebrickable','id':'3665','quantity':4}],
+                rebrickable_metadata={'3665':metadata},expectations=expectations)
+            self.assertEqual(conflict['parts'][0]['status'],'ambiguous_identity')
+        # Both top studs now have exactly the same placement profile.
+        for part in ('3665a','3665b','3665'):
+            self.assertEqual({c.position for c in m.info(part).connectors if c.kind=='stud'},
+                             {(0,0,0),(0,0,-20)})
+            e=Engine(m);model=e.create_model()['model_id']
+            anchor=e.seed_part(model,0,part)['instance_id']
+            r2=e.find_placements(model,1,'3024',anchor_id=anchor,
+                placement_filter=PlacementFilter(position_ldu=(0,-8,-20),quarter_turns=[0]))
+            self.assertEqual(len(r2['candidates']),1,r2)
+            self.assertFalse(e.diagnose_placement(model,1,'3024',
+                position_ldu=(0,-7,-20))['valid'])
+            e.add_part(model,1,r2['candidates'][0]['placement_id'])
         self.assertEqual(r['summary']['quantity'],4)

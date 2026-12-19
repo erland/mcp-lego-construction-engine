@@ -1,11 +1,13 @@
 """Conservative geometry-only fallbacks for Rebrickable set coverage.
 
 Do not use these candidates for inventory import or substitute rendered parts.
-Exact external/design evidence (including ambiguity) always wins.
+Exact external/design evidence is preserved; no identity is substituted.
 """
 from re import fullmatch, search
 
-from app.library.index import KIND_PART, KIND_ALIAS, KIND_MOVED, KIND_PHYSICAL_COLOUR, kind_of
+from .rigid_assemblies import components
+
+from app.library.index import KIND_PART, KIND_ALIAS, KIND_MOVED, KIND_PHYSICAL_COLOUR, KIND_OBSOLETE, kind_of
 
 
 def _family_dimensions(name):
@@ -57,11 +59,59 @@ def _colour_target(mechanics, part_id, canonical):
         return None
 
 
+def _modern_colour_reference(mechanics, source_id, metadata, obsolete, canonical):
+    """Only coverage; use explicit source-keyword links for plain colour siblings."""
+    old_header = mechanics.catalog_headers[obsolete]
+    if (kind_of(old_header) != KIND_OBSOLETE
+            or not fullmatch(r'~minifig hips and legs \(obsolete\)',old_header.description.casefold())):
+        return None
+    if metadata.get('category_name') != 'Minifig Lower Body' or len(metadata.get('design_ids', ())) != 1:
+        return None
+    candidates = {}
+    for sibling in metadata.get('colour_siblings', ()):
+        if not set(sibling['shared_design_ids']) & set(metadata.get('design_ids', ())):
+            continue
+        raw = mechanics.external_ids.get(('rebrickable',sibling['id']), ())
+        if not raw:
+            continue
+        targets = {canonical(mechanics.catalog_headers,p) for p in raw}
+        if None in targets or len(targets) > 8:
+            return None
+        standing = []
+        leaf_signatures = set()
+        walker,_ = mechanics.service.walker()
+        for candidate in sorted(targets):
+            header = mechanics.catalog_headers[candidate]
+            # Parenthesized pose label, not a mould variant. Each explicit
+            # pose must contain the same physical leaves.
+            if (kind_of(header) != KIND_PART or header.org_type.casefold() != 'shortcut'
+                    or not fullmatch(r'minifig hips and legs \((standing|sitting)\)',header.description.casefold())):
+                return None
+            leaves = components(mechanics.root,walker,candidate+'.dat')
+            if not leaves:
+                return None
+            leaf_signatures.add(tuple(sorted(name for name,_ in leaves)))
+            if header.description.casefold().endswith('(standing)'):
+                standing.append(candidate)
+        if len(standing) != 1 or len(leaf_signatures) != 1:
+            return None
+        candidates.setdefault(standing[0],[]).append({**sibling,'pose_candidates':sorted(targets)})
+    if len(candidates) != 1:
+        return None
+    candidate, siblings = next(iter(candidates.items()))
+    return candidate, {'method':'plain_colour_variant_design','obsolete_ldraw_id':obsolete,
+                       'ldraw_id':candidate,'source_id':source_id,'colour_siblings':siblings}
+
+
 def fallback(mechanics, source_id, metadata, status, target, canonical):
     """Return (mechanical target, provenance), or None without changing identity."""
     if status is None and target:
         colour = _colour_target(mechanics, target, canonical)
         if colour and colour != target:
+            modern = _modern_colour_reference(mechanics,source_id,metadata,colour,canonical)
+            if modern:
+                candidate, evidence = modern
+                return candidate, {**evidence,'source_ldraw_id':target}
             return colour, {'method': 'physical_colour_shortcut', 'source_ldraw_id': target,
                             'ldraw_id': colour}
         return None

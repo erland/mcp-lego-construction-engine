@@ -165,6 +165,11 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   med externa kopplingar utan att exponera interna fästen.
 - **CHANGE-COVERAGE-MINIFIG-BODY:** höfter, överkropp, fötter, händer
   och tillbehör; verifiera mekaniska familjer före aktivering.
+- **CHANGE-COVERAGE-VARIANT-IDENTITY:** källbelagd gemensam studprofil för
+  samtliga explicita gjutformsalternativ och neutral mekanisk färgvariant
+  för standardben, utan att välja exakt identitet. Verifiera förlängda studs.
+- **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
+  hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys

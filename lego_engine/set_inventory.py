@@ -6,6 +6,7 @@ from re import fullmatch
 import sqlite3
 
 from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
+from .coverage_colour_variants import add_colour_variant_evidence
 
 MAX_ROWS = 100000
 MAX_QUANTITY = 1000000
@@ -97,6 +98,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
                     raise SetInventoryError(f'Empty constituent inventory: {number}')
 
             expand(set_number, 1, ())
+            add_colour_variant_evidence(db, metadata)
             # Read decoration relationships in the same immutable snapshot.
             # One scan also works with already deployed unindexed catalogs.
             for child, parent, name in db.execute(
