@@ -328,6 +328,21 @@ Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
 Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
 JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
 
+#### Bygg och montera delmodeller
+
+`create_submodel(model_id, expected_revision, name)` skapar ett separat
+utkast med en kopia av huvudmodellens kvarvarande lager, inte en reservation.
+Bygg utkastet med ordinarie MCP-verktyg och dess eget modell-ID/revision.
+`find_submodel_placements` söker en rigid placering i huvudmodellen med
+båda modellernas revisioner och ankarinstanser. `preview_placements`
+visar hela gruppen och `add_submodel` monterar den atomärt efter
+lager-, kontakt- och kollisionskontroll. Fysiska delar förbrukas först då.
+Utkastet är oberoende och kan återanvändas om lagret räcker.
+MPD-export bevarar gruppens egna byggsteg i separat FILE; inspektion
+visar grupp- och del-ID:n. Undo av senaste gruppmontering återför
+hela gruppens lager. Första versionen: 1–32 delar per grupp, ingen
+nästling eller separat gruppdemontering. Se [delmodellens kontrakt och vägval](docs/submodels.md).
+
 #### Identifiera delar och importera en dellista
 
 `resolve_inventory(rows=[...])` är ett läsverktyg utan modell-ID. Angivna ID:n

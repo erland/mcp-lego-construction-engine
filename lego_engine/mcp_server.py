@@ -67,7 +67,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
-        'Use the most recent revision for every placement, undo, preview and export. '
+        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
@@ -282,6 +282,63 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                 'image_number':1, 'width':struct.unpack_from('>I',data,16)[0],
                 'height':struct.unpack_from('>I',data,20)[0]}
         return [TextContent(type='text', text=json.dumps(info)), Image(data=data, format='png').to_image_content()]
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def create_submodel(model_id: str, expected_revision: int, name: str | None = None) -> dict[str, object]:
+        """Create a separate draft with the parent model's remaining stock.
+
+        Build it with ordinary seed_part/find_placements/add_part calls using
+        the returned model ID and its own revision. Stock is a snapshot, not
+        reserved: the parent inventory is checked again when mounting.
+        This does not change the parent revision. Drafts remain independent.
+        """
+        return engine.create_submodel(model_id, expected_revision, name, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def find_submodel_placements(model_id: str, expected_revision: int, submodel_id: str,
+                                 submodel_revision: int, anchor_id: str,
+                                 source_anchor_id: str | None = None,
+                                 limit: Annotated[int, Field(ge=1,le=16)] = 8,
+                                 position_ldu: PositionLDU | None = None,
+                                 position_tolerance_ldu: float = 0.001,
+                                 bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                                 quarter_turns: list[int] | None = None,
+                                 rotation_ldraw: RotationLDraw | None = None,
+                                 position_frame_ldu: PositionLDU | None = None,
+                                 bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                                 quarter_turns_frame: list[int] | None = None) -> dict[str, object]:
+        """Search rigid placements of an entire built draft (1–32 parts).
+
+        model_id and anchor_id identify the parent model and mounted part;
+        submodel_id and submodel_revision identify the independent draft.
+        Optional source_anchor_id restricts contact to a specific draft part.
+        Position/rotation filters apply to the draft's local origin transformed
+        into parent LDraw coordinates, not to an individual piece. Semantic
+        frame filters use the parent model reference frame. All rigid
+        poses are checked for parent collision, internal/external contacts and
+        remaining inventory. No automatic nesting. Incomplete searches do
+        not prove there is no placement. Preview with preview_placements.
+        """
+        placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
+                                            bounds_ldu, quarter_turns, rotation_ldraw)
+        frame_filter = None
+        if any(v is not None for v in (position_frame_ldu, bounds_frame_ldu, quarter_turns_frame)):
+            frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
+        return engine.find_submodel_placements(model_id, expected_revision, submodel_id,
+            submodel_revision, anchor_id, source_anchor_id=source_anchor_id,
+            placement_filter=placement_filter, frame_filter=frame_filter, limit=limit, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def add_submodel(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:
+        """Mount a rigid copy of the validated draft in one parent revision.
+
+        Both revisions and inventory are rechecked. All parts retain individual
+        instance IDs, with a shared submodel group for inspection, undo and MPD.
+        The source draft remains unchanged. Undo removes the entire attachment.
+        """
+        return engine.add_submodel(model_id, expected_revision, placement_id, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16, include_change_summary: bool = False) -> dict[str, object]:
@@ -570,14 +627,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                            highlight_new_parts: bool = True,
                            dim_existing_parts: bool = True,
                            selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
-        """Compare up to four previously validated placement IDs or pair IDs before mounting.
+        """Compare up to four previously validated single, pair or submodel placement IDs before mounting.
 
         Each ID is a separate alternative applied to the same current model revision.
         Return one numbered PNG contact sheet per requested view (default isometric,
         at most two). Tiles share camera, scale and crop; their numbers match metadata.
         New geometry is highlighted pink and existing geometry muted gray by default;
         disable either option to see original colours. Use add_part or add_placement_pair
-        with the selected ID after inspection. No model or revision is changed.
+        or add_submodel with the selected ID after inspection. No model or revision is changed.
         """
         base, alternatives = engine.placement_preview_snapshot(
             model_id, expected_revision, placement_ids, owner=owner())

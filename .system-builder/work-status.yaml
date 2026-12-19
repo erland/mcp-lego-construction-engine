@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-MOLD-BUILD-INVENTORY
+  recommended: CHANGE-SUBMODEL-ATTACHMENT
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -841,18 +841,44 @@ steps:
       exact_identity: unchanged
   CHANGE-MOLD-BUILD-INVENTORY:
     title: Valbara gjutformsreferenser för modellbyggande
-    status: in_progress
+    status: completed
     verification:
       local_mold_inventory_and_mcp_roundtrip: passed
       local_symmetric_and_diagnostics: passed
       local_regression_131_9_skipped: passed
-      postgres_restart_test: pending_ci
+      postgres_restart_test: passed
       local_real_catalog_five_reference_ids: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: f8f862893a836918367c0f371d5a361d1a3f661f
+      workflow_run: 50548115082
+      merged_commit: 96203664f39a6144927d6d8aa551da2f4095e557
+      main_workflow_run: 50548568212
     limitations:
       physical_fit: not_verified
       renderer_inventory_from_mpd: geometry_ids
       automatic_set_color_inventory_import: not_added
+
+  CHANGE-SUBMODEL-ATTACHMENT:
+    title: Delmodellsutkast och atomär montering
+    status: in_progress
+    verification:
+      local_submodel_mechanics_and_mcp: passed
+      local_regression_140_11_skipped: passed
+      postgres_group_restart: pending_ci
+      local_renderer_preflight: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      draft_stock: snapshot_not_reserved
+      max_parts_per_group: 32
+      nested_submodels: deferred
+      group_transform_and_detach: deferred
+      physical_assembly_path: not_tested
+  CHANGE-SUBMODEL-EDIT:
+    title: Transformera och lossa monterade delmodeller
+    status: planned
+  CHANGE-SUBMODEL-NESTING:
+    title: Nästlade delmodeller och bygginstruktioner
+    status: planned
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen

@@ -188,6 +188,13 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   Opt-in via resolve_inventory/create_model, fryst modellbunden referens
   och validering genom befintliga familjer. Automatisk färgöversättning
   från komplett Rebrickable-set hanteras inte i detta steg.
+- **CHANGE-SUBMODEL-ATTACHMENT:** separata byggutkast med kvarvarande
+  lager, rigid sökning och atomär montering med revisioner, mekanisk
+  validering, gruppmetadata, undo och hierarkisk MPD-export.
+- **CHANGE-SUBMODEL-EDIT:** flytta/rotera och lossa en monterad grupp
+  som enhet med validering av efterföljande delar och lager.
+- **CHANGE-SUBMODEL-NESTING:** nästlade grupper samt praktisk verifiering
+  av bygginstruktioner genom LEGO Renderer.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

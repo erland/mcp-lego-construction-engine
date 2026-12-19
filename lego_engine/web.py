@@ -473,6 +473,11 @@ class Portal:
             inventory += ('<p>Approximativ gjutformsgeometri. Fysisk passform är inte verifierad. '
                           'MPD använder referensgeometrin, dellistan behåller original-ID.</p>'
                           + self.table(('Originaldel', 'LDraw-referens'), rows, ('part_id','ldraw_id')))
+        groups = ''
+        if model.get('submodels'):
+            groups = ('<section class="panel"><h2>Monterade delmodeller</h2>'
+                      + self.table(('Namn','Delar','Revision av källa'),model['submodels'],
+                                   ('name','piece_count','source_revision')) + '</section>')
         viewer = ''
         if model['piece_count']:
             viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
@@ -491,7 +496,7 @@ class Portal:
                    f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
                    f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
                    '<button type="submit">Spara namn</button></div></form></section>'
-                   f'<section class="panel"><h2>Dellista</h2>{bom}</section>'
+                   f'{groups}<section class="panel"><h2>Dellista</h2>{bom}</section>'
                    f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer))
 

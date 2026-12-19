@@ -61,7 +61,7 @@ jobs:
             TYRE_PROFILES_MPD="$RUNNER_TEMP/tyre-profiles.mpd" \
             HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" WIDE_WHEELS_MPD="$RUNNER_TEMP/wide-wheels.mpd" BRACKET_MPD="$RUNNER_TEMP/bracket.mpd" \
             WING_MPD="$RUNNER_TEMP/wing.mpd" ARCH_MPD="$RUNNER_TEMP/arch.mpd" ACCESSORY_MPD="$RUNNER_TEMP/accessory.mpd" \
-            CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" VEHICLE_BODY_MPD="$RUNNER_TEMP/vehicle-body.mpd" PART_IDS_MPD="$RUNNER_TEMP/part-ids.mpd" HEAVY_WHEELS_MPD="$RUNNER_TEMP/heavy-wheels.mpd" \
+            CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" VEHICLE_BODY_MPD="$RUNNER_TEMP/vehicle-body.mpd" PART_IDS_MPD="$RUNNER_TEMP/part-ids.mpd" HEAVY_WHEELS_MPD="$RUNNER_TEMP/heavy-wheels.mpd" SUBMODEL_MPD="$RUNNER_TEMP/submodel.mpd" \
             python -m unittest discover -s tests -v
       - name: Verify persistent models and OAuth on PostgreSQL
         env:
@@ -108,6 +108,7 @@ jobs:
           python lego-renderer/renderer/inspect_upload.py ldraw < vehicle-body.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < part-ids.mpd
           python lego-renderer/renderer/inspect_upload.py ldraw < heavy-wheels.mpd
+          python lego-renderer/renderer/inspect_upload.py ldraw < submodel.mpd
       - name: Build and verify the Coolify image
         shell: bash
         run: |
