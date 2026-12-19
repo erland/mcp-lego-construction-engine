@@ -107,6 +107,15 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False):
     else:
         centres = tuple(product(grid_centres(outline.x0, outline.x1),
                                 grid_centres(outline.z0, outline.z1)))
+        if category == 'slope' and not centres:
+            # Inverted/tapered slopes may have a non-grid bottom outline:
+            # e.g. the sloped wall intersects the footprint sampling band
+            # between nominal stud edges. Use the actual upper stud lattice
+            # as *candidate* X/Z positions, not as evidence of a socket.
+            # The same entry, roof, bearing and surrounding-wall tests below
+            # still have to pass at every real mounting plane independently.
+            centres = sorted({(c.position[0], c.position[2]) for c in info.connectors
+                              if c.kind == 'stud' and c.axis[1] < -0.99})
     existing = {c.position for c in info.connectors
                 if c.kind == 'anti_stud' and c.axis[1] > 0.99} if category == 'wedge' else set()
     return tuple(make('anti_stud', (x, y, z), (0, 1, 0), source='cavity:curved_grid')

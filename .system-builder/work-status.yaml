@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-058
+  recommended: REPAIR-52501
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -475,8 +475,19 @@ steps:
       local_thumbnail_regression: passed
       local_visual_feedback_mcp_and_transparency: passed
       local_http_auth_and_ownership: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 35bb8ce637a64409908caeea4bba10f9ce1417ca
+      workflow_run: 50444280682
       practical_phase_1_build_trial: pending_after_deployment
+
+  REPAIR-52501:
+    title: Geometriskt verifierade underfästen vid avsmalnande undersideskontur
+    status: in_progress
+    verification:
+      local_52501_and_5119_positive_negative: passed
+      local_visual_mcp_connector_markers: passed
+      local_multilevel_wedge_and_stud_cavity_regressions: passed
+      full_mcp_postgres_container_ci: pending
 
   DEV-059:
     title: Atomära byggsteg
