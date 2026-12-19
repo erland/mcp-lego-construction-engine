@@ -83,6 +83,8 @@ BORE_PROFILES = {
         ((0, 0, -12.5), (0, 0, -2.419)),
         ((0, 0, 12.5), (0, 0, 2.419)),
     ),
+    # Shared 6.4 x 11 rim body: rear face at +8, retaining lip at -3.
+    '93593s01.dat': (((0, 0, 8), (0, 0, -3)),),
     '4624s01.dat': (((0, 0, 8), (0, 0, -2)),),
     'wpinhol2.dat': (((0, -1, 0), (0, 0, 0)),),
 }
@@ -90,7 +92,7 @@ BORE_PROFILES = {
 
 class WheelBore(Kind):
     name = BORE
-    version = '2'
+    version = '3'
 
     def claims(self, file_name):
         return file_name in BORE_PROFILES

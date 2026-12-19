@@ -884,6 +884,7 @@ class Engine:
                 'pin_contact': 'verified' if 'pin' in connection_types else 'not_applicable',
                 'wheel_pin_contact': 'verified' if 'wheel_pin' in connection_types else 'not_applicable',
                 'tyre_seat_contact': 'verified' if 'tyre_seat' in connection_types else 'not_applicable',
+                'bar_socket_contact': 'verified' if 'bar_socket' in connection_types else 'not_applicable',
                 'clip_contact': 'verified' if 'clip' in connection_types else 'not_applicable',
                 'hinge_click_contact': 'verified' if 'hinge' in connection_types else 'not_applicable',
                 'formblocks_overlap': 'verified' if connection_types else 'not_applicable',

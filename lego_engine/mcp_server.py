@@ -70,7 +70,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
-        'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips and click hinges.'
+        'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips, blind 3.2 mm bar sockets and click hinges.'
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
@@ -144,7 +144,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
         All filters combine before pagination. required_connections requires all
         named capabilities (e.g. top_stud, underside_stud_socket, side_stud or
-        wheel_pin_bore). min/max_size_ldu constrain the full geometry extents
+        wheel_pin_bore, bar_socket). min/max_size_ldu constrain the full geometry extents
         [X, Y, Z], including studs (20 LDU per stud pitch); X/Z may swap unless
         allow_horizontal_rotation is false. Returned size_ldu is always local
         LDraw orientation. minimum_quantity excludes insufficient remaining
