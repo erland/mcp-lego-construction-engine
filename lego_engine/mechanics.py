@@ -21,7 +21,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities, stud_clearance
+from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
@@ -104,8 +104,8 @@ def linear_connection(moving, anchor):
         return 'axle'
     if shaft.kind in PIN_KINDS and bore.kind == 'pin_hole':
         return 'pin'
-    if shaft.kind == 'bar' and bore.kind == 'clip':
-        return 'clip'
+    if shaft.kind == 'bar' and bore.kind in {'clip', bar_sockets.SOCKET}:
+        return bore.kind
     return None
 
 
@@ -126,7 +126,7 @@ class Mechanics:
         self.library = LibraryService(cache, folder=library_root)
         self.root = self.library.require().root
         registry = Registry(dict(load().kinds))
-        for kind in (city_wheels.WheelPin(), city_wheels.WheelBore(), city_wheels.TyreSeat(), city_wheels.TyreBore()):
+        for kind in (city_wheels.WheelPin(), city_wheels.WheelBore(), city_wheels.TyreSeat(), city_wheels.TyreBore(), bar_sockets.BarSocket()):
             registry.register(kind)
         self.service = ConnectService(self.library, cache, registry=registry)
         self.solids = solid.for_library(self.library, cache)
@@ -255,7 +255,7 @@ class Mechanics:
             c.kind == city_wheels.PIN for c in info.connectors
         ):
             return ()
-        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip'}}
+        shafts = {c.kind for c in info.connectors if c.length > 0 and c.kind in AXLE_RECEPTACLES | SHAFT_KINDS | {'clip', bar_sockets.SOCKET}}
         hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
                   and c.ref is not None
                   and (c.kind == click_hinges.SINGLE or click_hinges.click_angles(self.root, c.source))}
@@ -313,6 +313,10 @@ class Mechanics:
             extra = claw_clips.connectors(self.service, info)
             if extra:
                 info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
+        if part is not None and info.found and part.category.casefold() in {'bar', 'minifig accessory', 'antenna'}:
+            sockets = tuple(bar_sockets.connectors(self.root / 'parts' / f'{part_id}.dat', self.service, info))
+            if sockets:
+                info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
         if part is not None and part.category.casefold() == 'wheel' and info.found:
             source = self.root / 'parts' / f'{part_id}.dat'
             bores = city_wheels.wide_bores(source)
@@ -523,6 +527,10 @@ class Mechanics:
                 kinds.add(wheel)
                 pair_kind = wheel
             elif kind := linear_connection(moving, anchor):
+                if kind == bar_sockets.SOCKET:
+                    mate = self.service.registry.mate(moving, anchor)
+                    if mate is None or mate.residual >= 1e-6:
+                        continue
                 kinds.add(kind)
                 pair_kind = kind
             elif (angle := click_hinges.seated_angle(self.root, moving, anchor)) is not None:

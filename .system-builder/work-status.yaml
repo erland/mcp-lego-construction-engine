@@ -482,12 +482,24 @@ steps:
 
   REPAIR-52501:
     title: Geometriskt verifierade underfästen vid avsmalnande undersideskontur
-    status: in_progress
+    status: completed
     verification:
       local_52501_and_5119_positive_negative: passed
       local_visual_mcp_connector_markers: passed
       local_multilevel_wedge_and_stud_cavity_regressions: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: d17f6b8b371a0c25ef3e0b3e7e28837c733a2681
+      workflow_run: 50445660612
+
+  REPAIR-WHEEL-BAR-FAMILIES:
+    title: Gemensam fälgkropp och geometriskt verifierade stånghylsor
+    status: in_progress
+    verification:
+      local_wheel_and_bar_regressions: passed
       full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_66897_geometry: unavailable_in_pinned_ldraw
+      rim_family_tyre_seat: not_verified
 
   DEV-059:
     title: Atomära byggsteg

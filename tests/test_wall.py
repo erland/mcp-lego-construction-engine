@@ -186,6 +186,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_targeted_60312(call, session)
         await self.exercise_relative_regions(call)
         await self.exercise_city_wheels(call)
+        await self.exercise_wheel_bar_families(call)
         await self.exercise_symmetric_clearance(call, session)
         await self.exercise_frame_mirror(call)
         await self.exercise_inventory_counts(call)
@@ -206,6 +207,23 @@ class WallTest(unittest.TestCase):
         await self.exercise_claw_clips(call)
         await self.exercise_doors_windows(call)
         await self.exercise_side_studs(call)
+
+    async def exercise_wheel_bar_families(self, call):
+        for seed, moving, category, capability, check in (
+            ('21445','93595','Wheel','wheel_pin_bore','wheel_pin_contact'),
+            ('30374','31990','Minifig Accessory','bar_socket','bar_socket_contact'),
+        ):
+            ref = {'model_id': (await call('create_model', allowed_parts=[seed,moving]))['model_id']}
+            rows = (await call('list_parts', category=category, required_connections=[capability], **ref))['result']
+            self.assertEqual([r['part_id'] for r in rows], [moving])
+            anchor = (await call('seed_part', expected_revision=0, part_id=seed, **ref))['instance_id']
+            options = (await call('find_placements', expected_revision=1, part_id=moving,
+                                  anchor_id=anchor, **ref))['candidates']
+            self.assertTrue(options)
+            self.assertEqual(options[0]['checks'][check], 'verified')
+            await call('add_part', expected_revision=1, placement_id=options[0]['placement_id'], **ref)
+            export = await call('export_model', expected_revision=2, **ref)
+            self.assertIn(f'{moving}.dat', export['mpd'])
 
     async def exercise_placement_diagnostics(self, call):
         ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
