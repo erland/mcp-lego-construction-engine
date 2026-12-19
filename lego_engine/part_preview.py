@@ -4,6 +4,7 @@ from math import isfinite
 import numpy as np
 from app.mesh.scene import TO_SCENE
 from app.connect import Pose
+from app.connect.vec import dot, determinant
 
 from .mechanics import ROTATIONS
 from .preview import preview_snapshot, mesh_bounds, PreviewUnavailable
@@ -12,9 +13,23 @@ from .thumbnail import (COMPARISON_WIDTH, COMPARISON_HEIGHT, camera_axes,
 
 MAX_CONNECTORS = 128
 
-def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False):
-    if not 1 <= len(turns) <= 4 or len(set(turns)) != len(turns) or any(t not in range(4) for t in turns):
-        raise ValueError('Provide one to four distinct quarter_turns from 0 to 3')
+def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False, rotations=None):
+    if rotations is None:
+        if not 1 <= len(turns) <= 4 or len(set(turns)) != len(turns) or any(t not in range(4) for t in turns):
+            raise ValueError('Provide one to four distinct quarter_turns from 0 to 3')
+        matrices = [ROTATIONS[turn] for turn in turns]
+        labels = turns
+    else:
+        matrices = [tuple(r) for r in rotations]
+        if not 1 <= len(matrices) <= 4 or len(set(matrices)) != len(matrices):
+            raise ValueError('Provide one to four distinct rotations')
+        for matrix in matrices:
+            axes = [matrix[i:i+3] for i in range(0,9,3)]
+            if (len(matrix)!=9 or not all(map(isfinite,matrix))
+                    or any(abs(dot(a,b)-(i==j))>1e-6 for i,a in enumerate(axes) for j,b in enumerate(axes))
+                    or abs(determinant(matrix)-1)>1e-6):
+                raise ValueError('Rotation must be a proper orthonormal matrix')
+        labels = list(range(1,len(matrices)+1))
     if not 1 <= len(views) <= 2 or len(set(views)) != len(views):
         raise ValueError('Provide one or two distinct views')
     mechanics = engine.mechanics
@@ -40,23 +55,24 @@ def part_comparison(engine, part_id, color, turns, views, *, show_connectors=Fal
                 'marker_legend': 'cyan x-ray connector centres, including occluded connectors',
                 'visual_preview_only': True}
     meshes = [preview_snapshot(engine, {'pieces':[{'ldraw_id':part.ldraw_id, 'color':color,
-                'position_ldu':(0,0,0), 'rotation_ldraw':ROTATIONS[turn]}]}) for turn in turns]
+                'position_ldu':(0,0,0), 'rotation_ldraw':matrix}]}) for matrix in matrices]
     frame = mesh_bounds(meshes)
-    cols = min(2, len(turns))
+    cols = min(2, len(matrices))
     metadata['orientations'] = [
-        {'quarter_turns':turn, 'row':i//cols+1, 'column':i%cols+1,
-         'rotation_ldraw':ROTATIONS[turn]}
-        for i,turn in enumerate(turns)]
+        {'quarter_turns':ROTATIONS.index(matrix) if matrix in ROTATIONS else None,
+         'row':i//cols+1, 'column':i%cols+1, 'rotation_ldraw':matrix,
+         **({'number':i+1} if rotations is not None else {})}
+        for i,matrix in enumerate(matrices)]
     images = {}
     for view in views:
         tiles = []
-        for turn, mesh in zip(turns, meshes):
-            pose = Pose.from_ldraw((0,0,0), ROTATIONS[turn])
+        for matrix, mesh in zip(matrices, meshes):
+            pose = Pose.from_ldraw((0,0,0), matrix)
             markers = [TO_SCENE @ np.array(pose.point(c.position)) for c in connectors]
             pixels = thumbnail_pixels(mesh, view, COMPARISON_WIDTH-PANEL_WIDTH, COMPARISON_HEIGHT,
                                        frame_bounds=frame, markers_scene=markers)
-            tiles.append(np.concatenate([pixels, axis_panel(view, ROTATIONS[turn])], axis=1))
-        images[view] = comparison_sheet(tiles, labels=turns)
+            tiles.append(np.concatenate([pixels, axis_panel(view, matrix)], axis=1))
+        images[view] = comparison_sheet(tiles, labels=labels)
     return metadata, images
 
 

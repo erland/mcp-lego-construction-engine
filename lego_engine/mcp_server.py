@@ -24,7 +24,9 @@ from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
-from .thumbnail import PreviewView, ThumbnailCache
+from .thumbnail import PreviewView, ThumbnailCache, comparison_sheet
+from .visual_feedback import VisualSelection, select_scene, render_scene
+from .preview import mesh_bounds
 from .part_preview import part_comparison, catalog_comparison
 from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
 from .model_frame import Axis, FrameFilter, ModelFrame
@@ -63,7 +65,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
-        'For mirrored parts use find_symmetric_placements and add_placement_pair. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
+        'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
@@ -206,9 +208,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return [TextContent(type='text', text=json.dumps(info)), Image(data=data, format='png').to_image_content()]
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16) -> dict[str, object]:
-        """Place the first part at the model origin."""
-        return engine.seed_part(model_id, expected_revision, part_id, color, owner=owner())
+    def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16, include_change_summary: bool = False) -> dict[str, object]:
+        """Place the first part at the model origin; include_change_summary returns actual IDs, poses and contacts."""
+        return engine.seed_part(model_id, expected_revision, part_id, color, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_placements(model_id: str, expected_revision: int, part_id: str, color: int = 16,
@@ -349,14 +351,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
             mirror_plane_frame=mirror_plane_frame, negative_constraints=negative_constraints, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def add_placement_pair(model_id: str, expected_revision: int, pair_id: str) -> dict[str, object]:
-        """Apply both placements from a symmetric pair at the expected revision."""
-        return engine.add_placement_pair(model_id, expected_revision, pair_id, owner=owner())
+    def add_placement_pair(model_id: str, expected_revision: int, pair_id: str, include_change_summary: bool = False) -> dict[str, object]:
+        """Apply both placements from a symmetric pair at the expected revision; include_change_summary returns actual IDs, poses and contacts."""
+        return engine.add_placement_pair(model_id, expected_revision, pair_id, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def add_part(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:
-        """Apply one of the returned placement IDs at the expected revision."""
-        return engine.add_part(model_id, expected_revision, placement_id, owner=owner())
+    def add_part(model_id: str, expected_revision: int, placement_id: str, include_change_summary: bool = False) -> dict[str, object]:
+        """Apply one of the returned placement IDs at the expected revision; include_change_summary returns actual IDs, poses and contacts."""
+        return engine.add_part(model_id, expected_revision, placement_id, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,
@@ -409,9 +411,18 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         return engine.undo(model_id, expected_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def inspect_model(model_id: str, include_geometry: bool = False) -> dict[str, object]:
-        """Inspect the assembly and finite inventory. Optionally include local/model bounds and top studs."""
-        return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner())
+    def inspect_model(model_id: str, include_geometry: bool = False, expected_revision: int | None = None,
+                      instance_ids: Annotated[list[str], Field(min_length=1,max_length=64)] | None = None,
+                      bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                      limit: Annotated[int,Field(ge=1,le=128)] | None = None,
+                      offset: Annotated[int,Field(ge=0)] = 0) -> dict[str, object]:
+        """Inspect assembly/inventory. Optional instance or world bounds filter and bounded pagination.
+        Bounds select whole instances intersecting the LDraw region; selection reports match count,
+        unknown bounds and whether more rows remain. Unfiltered legacy response is unchanged.
+        """
+        return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
+                                    expected_revision=expected_revision,instance_ids=instance_ids,
+                                    bounds_ldu=bounds_ldu,limit=limit,offset=offset)
 
     DIRECTION_LEGEND = {'R':'right (red)', 'U':'up (green)', 'F':'forward (blue)'}
 
@@ -426,7 +437,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
     def preview_model(model_id: str, expected_revision: int,
-                      view: ModelView = 'isometric') -> list[TextContent | ImageContent]:
+                      view: ModelView = 'isometric',
+                      views: Annotated[list[ModelView], Field(min_length=1,max_length=2)] | None = None,
+                      selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
         """Return a real PNG image of the specified model revision for visual inspection.
 
         The image is a lightweight preview of actual LDraw geometry, not a physical
@@ -435,13 +448,33 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         to LDraw coordinates, or front/back/right/left/above/below with a reference
         frame. A defined frame adds a projected R/U/F direction legend. The image is normally 640x400, or smaller for complex
         geometry. Hidden parts may require another view or inspect_model. Does not
-        mutate the model or use a paid rendering service.
+        mutate the model or use a paid rendering service. Supply views for up to
+        two images. selection can highlight up to 16 selected/recent instances with
+        numbered x-ray labels, hide up to 64 instances visually, select whole parts
+        intersecting focus_bounds_ldu, and show known connectors on highlighted parts.
         """
         subject = owner()
         snapshot = engine.inspect_model(model_id, owner=subject)
         if snapshot['revision'] != expected_revision:
             raise ValueError(f'Stale revision: current revision is {snapshot["revision"]}')
         frame_data = snapshot.get('reference_frame')
+        if views is not None or selection is not None:
+            requested = views or [view]
+            resolved_views = [resolve_view(v,frame_data) for v in requested]
+            if len(set(resolved_views)) != len(resolved_views):
+                raise ValueError('Provide distinct resolved views')
+            with thumbnails.lock:
+                scene = select_scene(engine,snapshot,**(selection or VisualSelection()).options())
+                images = render_scene(scene,resolved_views,frame_data)
+            info = {'model_id':model_id,'revision':expected_revision,'visual_preview_only':True,
+                    'reference_frame':frame_data,**scene[1],
+                    **({'direction_legend':DIRECTION_LEGEND} if frame_data else {}),
+                    'images':[{'view':v,'ldraw_view':r,'image_number':i+1,
+                               'width':struct.unpack_from('>I',images[r],16)[0],
+                               'height':struct.unpack_from('>I',images[r],20)[0]}
+                              for i,(v,r) in enumerate(zip(requested,resolved_views))]}
+            return [TextContent(type='text',text=json.dumps(info)),
+                    *[Image(data=data,format='png').to_image_content() for data in images.values()]]
         resolved = resolve_view(view, frame_data)
         data = thumbnails.get(engine, model_id, expected_revision, subject, resolved, detailed=True, model_directions=True)
         width, height = struct.unpack_from('>2I', data, 16)
@@ -459,7 +492,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                            placement_ids: Annotated[list[str], Field(min_length=1, max_length=4)],
                            views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
                            highlight_new_parts: bool = True,
-                           dim_existing_parts: bool = True) -> list[TextContent | ImageContent]:
+                           dim_existing_parts: bool = True,
+                           selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
         """Compare up to four previously validated placement IDs or pair IDs before mounting.
 
         Each ID is a separate alternative applied to the same current model revision.
@@ -474,9 +508,21 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         requested = views or ['isometric']
         frame_data = base.get('reference_frame')
         resolved = [resolve_view(view, frame_data) for view in requested]
-        images, frame = thumbnails.compare(engine, base, alternatives, resolved,
-                                           highlight_new_parts=highlight_new_parts,
-                                           dim_existing_parts=dim_existing_parts)
+        if selection is None:
+            images, frame = thumbnails.compare(engine, base, alternatives, resolved,
+                                               highlight_new_parts=highlight_new_parts,
+                                               dim_existing_parts=dim_existing_parts)
+        else:
+            if len(set(resolved)) != len(resolved):
+                raise ValueError('Provide distinct resolved views')
+            with thumbnails.lock:
+                scenes = [select_scene(engine,base,**selection.options(),dim=dim_existing_parts,
+                        new_pieces=[{**p,'_highlight':highlight_new_parts} for p in a['pieces']]) for a in alternatives]
+                frame = mesh_bounds([scene[0] for scene in scenes])
+                rendered = [render_scene(scene,resolved,frame_data,shared=frame,comparison=True) for scene in scenes]
+                images = {v:comparison_sheet([r[v] for r in rendered]) for v in resolved}
+            for a,scene in zip(alternatives,scenes):
+                a['visual_selection'] = scene[1]
         columns = min(2, len(alternatives))
         info = {'model_id': model_id, 'revision': expected_revision,
                 'highlight_new_parts': highlight_new_parts, 'dim_existing_parts': dim_existing_parts,
@@ -494,15 +540,58 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
+    def preview_transforms(model_id: str, expected_revision: int,
+                           alternatives: Annotated[list[Annotated[list[PartTransform],Field(min_length=1,max_length=MAX_CHANGES)]],
+                                                   Field(min_length=1,max_length=4)],
+                           views: Annotated[list[ModelView],Field(min_length=1,max_length=2)] | None = None
+                           ) -> list[TextContent | ImageContent]:
+        """Compare up to four independent dry-run transform requests. Only validated
+        final poses are rendered; invalid/ambiguous alternatives retain diagnostics.
+        Images share framing and labels use the original alternative number. Changed
+        instances are highlighted; no revision, inventory or candidate is changed.
+        """
+        base, results = engine.transform_preview_snapshot(model_id,expected_revision,alternatives,owner=owner())
+        reference = base['reference_frame']
+        requested = views or ['isometric']
+        resolved = [resolve_view(v,reference) for v in requested]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError('Provide distinct resolved views')
+        valid = [(i+1,result,snapshot) for i,(result,snapshot) in enumerate(results) if snapshot is not None]
+        info = {'model_id':model_id,'revision':expected_revision,'visual_preview_only':True,
+                'alternatives':[{'number':i+1,**result,'rendered':snapshot is not None}
+                                for i,(result,snapshot) in enumerate(results)],'images':[]}
+        images = {}
+        if valid:
+            with thumbnails.lock:
+                scenes = [select_scene(engine,snapshot,highlight_ids=[r['instance_id'] for r in result['changes']])
+                          for _,result,snapshot in valid]
+                frame = mesh_bounds([s[0] for s in scenes])
+                rendered = [render_scene(s,resolved,reference,shared=frame,comparison=True) for s in scenes]
+                images = {v:comparison_sheet([r[v] for r in rendered],labels=[n for n,_,_ in valid]) for v in resolved}
+            for (n,_,_),scene in zip(valid,scenes):
+                info['alternatives'][n-1]['visual_selection'] = scene[1]
+            info['images'] = [{'view':v,'ldraw_view':r,'image_number':i+1,
+                               'width':struct.unpack_from('>I',images[r],16)[0],
+                               'height':struct.unpack_from('>I',images[r],20)[0]}
+                              for i,(v,r) in enumerate(zip(requested,resolved))]
+        return [TextContent(type='text',text=json.dumps(info)),
+                *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
     def preview_part(part_id: str, color: int = 16,
                      quarter_turns: Annotated[list[Annotated[int, Field(strict=True, ge=0, le=3)]],
                                               Field(min_length=1, max_length=4)] | None = None,
                      views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
-                     show_connectors: bool = False) -> list[TextContent | ImageContent]:
+                     show_connectors: bool = False,
+                     rotations_ldraw: Annotated[list[RotationLDraw],Field(min_length=1,max_length=4)] | None = None
+                     ) -> list[TextContent | ImageContent]:
         """Inspect one catalog part at its origin, without changing any model.
 
         Compare up to four Y-axis rotations (default 0, 1, 2, 3), labelled by
-        actual quarter_turns used by find_placements. Each sheet shows one view
+        actual quarter_turns used by find_placements. Alternatively provide up to four
+        rotations_ldraw matrices (numbered 1–4), including horizontal rotations. Each sheet shows one view
         with shared scale, real LDraw colours and a rotated local +X/+Y/+Z triad
         (red/green/blue). Optional cyan markers show known connector centres as
         an x-ray overlay, not visible-only geometry. No model or inventory needed.
@@ -510,10 +599,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         physical fit. Use preview_placements to inspect a specific candidate.
         """
         owner()  # require MCP authentication; catalog geometry is not model-private
+        if rotations_ldraw is not None and quarter_turns is not None:
+            raise ValueError('Choose quarter_turns or rotations_ldraw, not both')
         with thumbnails.lock:
             info, images = part_comparison(engine, part_id, color,
                                            quarter_turns or [0,1,2,3], views or ['isometric'],
-                                           show_connectors=show_connectors)
+                                           show_connectors=show_connectors, rotations=rotations_ldraw)
         info['images'] = [{'view':view, 'image_number':i+1, 'width':struct.unpack_from('>I',data,16)[0],
                            'height':struct.unpack_from('>I',data,20)[0]}
                           for i,(view,data) in enumerate(images.items())]

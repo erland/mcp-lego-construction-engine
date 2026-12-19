@@ -1,4 +1,4 @@
-"""Small, bounded, opaque PNG previews from the same mesh as the WebGL viewer."""
+"""Small, bounded PNG previews from the same mesh as the WebGL viewer."""
 from collections import OrderedDict
 from itertools import product
 from threading import Lock
@@ -43,10 +43,15 @@ def png(rgb):
             + chunk(b'IEND', b''))
 
 
-def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_threshold=None):
+def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_threshold=None, alpha=None):
     """Orthographic screen-space triangles, nearest (largest Z) wins per pixel."""
     image = np.full((height * width, 3), BACKGROUND, dtype=np.uint8)
     depth = np.full(height * width, -np.inf, dtype=np.float32)
+    translucent = alpha is not None and np.any(alpha < 255)
+    if translucent:
+        transparent_depth = np.full(height * width, -np.inf, dtype=np.float32)
+        transparent_rgb = np.zeros_like(image)
+        transparent_alpha = np.zeros(height * width, dtype=np.uint8)
     lo = np.maximum(np.floor(triangles[:, :, :2].min(axis=1)).astype(int), 0)
     hi = np.minimum(np.ceil(triangles[:, :, :2].max(axis=1)).astype(int), [width-1, height-1])
     sizes = np.maximum(hi - lo + 1, 0)
@@ -76,10 +81,25 @@ def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_thres
             inside = valid & (u >= 0) & (v >= 0) & (u+v <= 1)
             inds = y[inside]*width + x[inside]
             z = (a[inside, 2] + u[inside]*ab[inside, 2] + v[inside]*ac[inside, 2]).astype(np.float32)
-            np.maximum.at(depth, inds, z)
-            nearest = z == depth[inds]
-            image[inds[nearest]] = colors[local[inside][nearest]]
+            triangles_at_pixel = local[inside]
+            opaque = alpha[triangles_at_pixel] == 255 if translucent else np.ones(len(inds), dtype=bool)
+            np.maximum.at(depth, inds[opaque], z[opaque])
+            nearest = opaque & (z == depth[inds])
+            image[inds[nearest]] = colors[triangles_at_pixel[nearest]]
+            if translucent:
+                transparent = ~opaque & (alpha[triangles_at_pixel] > 0)
+                np.maximum.at(transparent_depth, inds[transparent], z[transparent])
+                nearest = transparent & (z == transparent_depth[inds])
+                transparent_rgb[inds[nearest]] = colors[triangles_at_pixel[nearest]]
+                transparent_alpha[inds[nearest]] = alpha[triangles_at_pixel[nearest]]
         start = stop
+    if translucent:
+        # Composite only the nearest transparent surface in front of opaque
+        # geometry. No refraction, multiple transparent layers or physical glass.
+        visible = transparent_depth > depth
+        amount = transparent_alpha[visible, None].astype(np.float32)/255
+        image[visible] = np.rint(transparent_rgb[visible]*amount + image[visible]*(1-amount)).astype(np.uint8)
+        depth[visible] = transparent_depth[visible]
     image = image.reshape(height, width, 3)
     if depth_edge_threshold is not None:
         # Distinguish same-colour surfaces at different depths (e.g. studs seen
@@ -110,7 +130,7 @@ def camera_axes(view):
 
 
 def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *,
-                     frame_bounds=None, markers_scene=None):
+                     frame_bounds=None, markers_scene=None, numbered_scene=None):
     _, count, *bounds = HEADER.unpack_from(data)
     vertices = np.frombuffer(data, dtype=VERTEX, offset=HEADER.size, count=count)
     frame = bounds if frame_bounds is None else frame_bounds
@@ -136,7 +156,8 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
     colors = np.clip(vertices['color'][::3, :3]*shade[:, None], 0, 255).astype(np.uint8)
     # Orthographic views may otherwise hide same-colour studs in a flat colour.
     edge_threshold = max(.65, 3/scale) if view not in ('isometric', 'opposite') else None
-    image = rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold)
+    image = rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold,
+                      alpha=vertices['color'][::3, 3])
     if markers_scene is not None and len(markers_scene):
         xy = (((np.asarray(markers_scene) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
         # X-ray view of connector centres: intentionally not depth tested.
@@ -150,6 +171,9 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
             tile = image[y0:y1, x0:x1]
             tile[distance <= 16] = (20, 45, 54)
             tile[distance <= 7] = (20, 245, 230)
+    if numbered_scene:
+        xy = (((np.asarray(numbered_scene) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
+        draw_instance_numbers(image, xy)
     return image
 
 
@@ -158,7 +182,33 @@ COMPARISON_WIDTH, COMPARISON_HEIGHT, LABEL_HEIGHT = 480, 300, 24
 HIGHLIGHT_RGB = (255, 80, 175)
 DIM_RGB = (173, 180, 185)
 DIGITS = ('111 101 101 101 111', '010 110 010 010 111', '111 001 111 100 111',
-          '111 001 111 001 111', '101 101 111 001 001')
+          '111 001 111 001 111', '101 101 111 001 001', '111 100 111 001 111',
+          '111 100 111 101 111', '111 001 010 010 010', '111 101 111 101 111', '111 101 111 001 111')
+
+
+def draw_instance_numbers(image, positions):
+    """Bounded numbered x-ray callouts, packed into non-overlapping label boxes."""
+    height, width = image.shape[:2]
+    occupied = []
+    labels = []
+    for number, (x, y) in enumerate(np.rint(positions).astype(int), 1):
+        x, y = int(np.clip(x, 0, width-1)), int(np.clip(y, 0, height-1))
+        # Search a fixed grid of label boxes; nearest free location wins.
+        options = [(a,b) for a in range(2,width-24,27) for b in range(2,height-18,21)
+                   if (a,b) not in occupied and all((a+12-px)**2+(b+9-py)**2>=32**2 for px,py in positions)]
+        if not options:
+            options = [(a,b) for a in range(2,width-24,27) for b in range(2,height-18,21) if (a,b) not in occupied]
+        a,b = min(options, key=lambda p:(p[0]+12-x)**2+(p[1]+9-y)**2)
+        occupied.append((a,b))
+        labels.append((number,x,y,a,b))
+    for _,x,y,a,b in labels:
+        _line(image,np.array([x,y]),np.array([a+12,b+9]),(35,47,56))
+    for number,_,_,a,b in labels:
+        image[b:b+18,a:a+24] = (35,47,56)
+        for i,digit in enumerate(str(number)):
+            glyph = np.array([[c == '1' for c in row] for row in DIGITS[int(digit)].split()])
+            glyph = np.repeat(np.repeat(glyph,2,axis=0),2,axis=1)
+            image[b+4:b+14,a+5+i*8:a+11+i*8][glyph] = (255,255,255)
 
 
 AXIS_COLORS = ((185, 42, 48), (22, 126, 67), (36, 82, 190))
@@ -206,11 +256,11 @@ def axis_panel(view, rotation, *, glyphs=AXIS_GLYPHS, height=COMPARISON_HEIGHT):
 FRAME_GLYPHS = ('110 101 110 101 101', '101 101 101 101 111', '111 100 110 100 100')  # R/U/F
 
 
-def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None):
+def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None, markers_scene=None, numbered_scene=None):
     if frame is None:
-        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds)
+        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene)
     matrix = np.array(frame.vectors).T.flatten()
-    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds)
+    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene)
     return np.concatenate([pixels, axis_panel(view, matrix, glyphs=FRAME_GLYPHS, height=height)], axis=1)
 
 
