@@ -99,38 +99,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
 
             expand(set_number, 1, ())
             add_colour_variant_evidence(db, metadata)
-            # Read decoration relationships in the same immutable snapshot.
-            # One scan also works with already deployed unindexed catalogs.
-            for child, parent, name in db.execute(
-                "SELECT r.child_part_num,r.parent_part_num,p.name FROM part_relationships r "
-                "LEFT JOIN parts p ON p.part_num=r.parent_part_num WHERE r.rel_type='P' "
-                "ORDER BY r.child_part_num,r.parent_part_num"
-            ):
-                details = metadata.get(child.casefold())
-                if details is not None:
-                    parents = details.setdefault('print_parents', [])
-                    entry = {'id': parent.casefold(), 'name': name}
-                    if entry not in parents:
-                        parents.append(entry)
-            # M is a direct mould relation, not an exact alias. Preserve the
-            # original direction, and attach both directions to source rows.
-            for child, parent, child_name, child_cat, parent_name, parent_cat in db.execute(
-                "SELECT r.child_part_num,r.parent_part_num,c.name,c.part_cat_id,p.name,p.part_cat_id "
-                "FROM part_relationships r LEFT JOIN parts c ON c.part_num=r.child_part_num "
-                "LEFT JOIN parts p ON p.part_num=r.parent_part_num WHERE r.rel_type='M' "
-                "ORDER BY r.child_part_num,r.parent_part_num"
-            ):
-                for source, other, name, category, direction in (
-                    (child,parent,parent_name,parent_cat,'child_to_parent'),
-                    (parent,child,child_name,child_cat,'parent_to_child'),
-                ):
-                    details = metadata.get(source.casefold())
-                    if details is not None and name and category == details['part_cat_id']:
-                        relations = details.setdefault('mold_relations', [])
-                        entry = {'id': other.casefold(), 'name': name, 'part_cat_id': category,
-                                 'direction': direction}
-                        if entry not in relations:
-                            relations.append(entry)
+            add_part_relationships(db, metadata)
     except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
         raise SetInventoryError('Local Rebrickable catalog unavailable or invalid; import CSV files first') from exc
     return {'set_number': set_number, 'set_name': set_info[0], 'catalog_num_parts': set_info[1],
@@ -142,6 +111,41 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
             'rows': [{'source': 'rebrickable', 'id': p, 'quantity': quantities[p]} for p in sorted(quantities)],
             'part_metadata': {p: metadata[p] for p in sorted(metadata)}}
 
+
+
+def add_part_relationships(db, metadata):
+    # Read decoration relationships in the same immutable snapshot.
+    # One scan also works with already deployed unindexed catalogs.
+    for child, parent, name in db.execute(
+        "SELECT r.child_part_num,r.parent_part_num,p.name FROM part_relationships r "
+        "LEFT JOIN parts p ON p.part_num=r.parent_part_num WHERE r.rel_type='P' "
+        "ORDER BY r.child_part_num,r.parent_part_num"
+    ):
+        details = metadata.get(child.casefold())
+        if details is not None:
+            parents = details.setdefault('print_parents', [])
+            entry = {'id': parent.casefold(), 'name': name}
+            if entry not in parents:
+                parents.append(entry)
+    # M is a direct mould relation, not an exact alias. Preserve the
+    # original direction, and attach both directions to source rows.
+    for child, parent, child_name, child_cat, parent_name, parent_cat in db.execute(
+        "SELECT r.child_part_num,r.parent_part_num,c.name,c.part_cat_id,p.name,p.part_cat_id "
+        "FROM part_relationships r LEFT JOIN parts c ON c.part_num=r.child_part_num "
+        "LEFT JOIN parts p ON p.part_num=r.parent_part_num WHERE r.rel_type='M' "
+        "ORDER BY r.child_part_num,r.parent_part_num"
+    ):
+        for source, other, name, category, direction in (
+            (child,parent,parent_name,parent_cat,'child_to_parent'),
+            (parent,child,child_name,child_cat,'parent_to_child'),
+        ):
+            details = metadata.get(source.casefold())
+            if details is not None and name and category == details['part_cat_id']:
+                relations = details.setdefault('mold_relations', [])
+                entry = {'id': other.casefold(), 'name': name, 'part_cat_id': category,
+                         'direction': direction}
+                if entry not in relations:
+                    relations.append(entry)
 
 def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares=False, expectations=None):
     """Use exact identity evidence first, then conservative coverage-only geometry fallbacks."""

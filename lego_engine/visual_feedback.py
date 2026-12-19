@@ -41,7 +41,7 @@ def intersects(a,b):
 
 
 def piece_bounds(engine, piece):
-    info = engine.mechanics.info(piece['part_id'])
+    info = engine.mechanics.info(piece.get('ldraw_id', piece['part_id']))
     pose = Pose.from_ldraw(piece['position_ldu'],piece['rotation_ldraw'])
     return placed_box(pose,info.shape.bounds) if info.shape.bounds is not None else None
 
@@ -103,7 +103,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         if not targets:
             raise ValueError('Select highlighted instances to show known connectors')
         for p in targets:
-            info=engine.mechanics.info(p['part_id'])
+            info=engine.mechanics.info(p.get('ldraw_id', p['part_id']))
             pose=Pose.from_ldraw(p['position_ldu'],p['rotation_ldraw'])
             if not info.found or not info.connectors:
                 unknown_connectors.append(p['instance_id'])
@@ -118,6 +118,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
                             highlight_ids=highlight_ids+[p['instance_id'] for p in additions if p.get('_highlight',True)])
     meta = {'labels':labels,'hidden_instance_ids':hide_ids,'focus_bounds_ldu':bounds,
             'visible_count':len(visible),'unknown_bounds':unknown,
+            **({'geometry_approximate':True} if any(p.get('geometry_approximate') for p in visible) else {}),
             'candidate_markers':[{'instance_id':p['instance_id'],'candidate_piece_number':i+1,
                                   'part_id':p['part_id']} for i,p in enumerate(additions)],'connector_markers':connectors,
             'connector_markers_truncated':total>len(connectors),'unknown_connector_instances':unknown_connectors,

@@ -66,7 +66,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
-        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. Use preview_catalog_parts for a numbered visual catalog page. '
+        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
@@ -165,7 +165,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     def create_model(allowed_parts: list[str] | None = None,
                      inventory: dict[str, InventoryQuantity] | None = None,
                      name: str | None = None,
-                     color_inventory: list[ColorInventoryEntry] | None = None) -> dict[str, object]:
+                     color_inventory: list[ColorInventoryEntry] | None = None,
+                     allow_mold_references: bool = False) -> dict[str, object]:
         """Create a model with an optional allowlist and finite inventory.
 
         inventory maps exact supported part IDs to available quantities across
@@ -175,10 +176,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         (not 16/24). Quantities are per canonical part/color; duplicate canonical
         entries (including aliases) are rejected. Missing combinations have zero
         stock. Do not mix the two inventory formats. Omit both for unlimited counts.
-        Set name to identify the model in the web portal.
+        Set name to identify the model in the web portal. With allow_mold_references=true,
+        missing rebrickable:<id> rows in color_inventory may use a unique server-
+        validated direct mould geometry; physical ID and stock stay separate.
+        This is approximate geometry, not verified interchangeability.
         """
         return engine.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
-                                   name=name, owner=owner())
+                                   name=name, owner=owner(), allow_mold_references=allow_mold_references,
+                                   catalog_database=catalog_refresh.database)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def set_model_frame(model_id: str, expected_revision: int, forward: Axis, up: Axis,
@@ -233,7 +238,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
     def resolve_inventory(rows: Annotated[list[InventoryReference],
-                                         Field(min_length=1, max_length=MAX_IMPORT_ROWS)]) -> dict[str, object]:
+                                         Field(min_length=1, max_length=MAX_IMPORT_ROWS)],
+                          allow_mold_references: bool = False) -> dict[str, object]:
         """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
 
         Provide source, id (string), quantity and optional physical LDraw color.
@@ -241,10 +247,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         other sources require explicit color. Unknown, ambiguous, unsupported,
         conflicting and duplicate combinations are reported individually. Do not
         guess a match. Only complete=true returns a color_inventory array ready
-        for create_model. No model is created or modified.
+        for create_model. With allow_mold_references=true, unknown Rebrickable IDs
+        can resolve as resolved_approximate through a direct CSV mould relation;
+        use the returned allow_mold_references flag and color_inventory at creation.
+        No model is created or modified.
         """
         owner()
-        return resolve_inventory_rows(engine, rows)
+        return resolve_inventory_rows(engine, rows, allow_mold_references=allow_mold_references,
+                                      database=catalog_refresh.database)
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -651,7 +661,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                               Field(min_length=1, max_length=4)] | None = None,
                      views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
                      show_connectors: bool = False,
-                     rotations_ldraw: Annotated[list[RotationLDraw],Field(min_length=1,max_length=4)] | None = None
+                     rotations_ldraw: Annotated[list[RotationLDraw],Field(min_length=1,max_length=4)] | None = None,
+                     model_id: str | None = None
                      ) -> list[TextContent | ImageContent]:
         """Inspect one catalog part at its origin, without changing any model.
 
@@ -660,17 +671,27 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         rotations_ldraw matrices (numbered 1–4), including horizontal rotations. Each sheet shows one view
         with shared scale, real LDraw colours and a rotated local +X/+Y/+Z triad
         (red/green/blue). Optional cyan markers show known connector centres as
-        an x-ray overlay, not visible-only geometry. No model or inventory needed.
+        an x-ray overlay, not visible-only geometry. No model or inventory needed
+        for exact catalog IDs. Supply model_id for a model-scoped approximate
+        Rebrickable part; the image and connectors describe its reference.
         Missing connector metadata is reported, not inferred; this does not prove
         physical fit. Use preview_placements to inspect a specific candidate.
         """
-        owner()  # require MCP authentication; catalog geometry is not model-private
+        subject = owner()
+        geometry_id, evidence = part_id, {}
+        if model_id is not None:
+            with engine.lock:
+                model = engine._model(model_id, owner=subject)
+                geometry_id = engine._geometry_id(model, part_id)
+                evidence = engine._reference_fields(model, part_id)
         if rotations_ldraw is not None and quarter_turns is not None:
             raise ValueError('Choose quarter_turns or rotations_ldraw, not both')
         with thumbnails.lock:
-            info, images = part_comparison(engine, part_id, color,
+            info, images = part_comparison(engine, geometry_id, color,
                                            quarter_turns or [0,1,2,3], views or ['isometric'],
                                            show_connectors=show_connectors, rotations=rotations_ldraw)
+        if evidence:
+            info.update(evidence, part_id=part_id, description=evidence['mechanical_reference']['source_name'])
         info['images'] = [{'view':view, 'image_number':i+1, 'width':struct.unpack_from('>I',data,16)[0],
                            'height':struct.unpack_from('>I',data,20)[0]}
                           for i,(view,data) in enumerate(images.items())]

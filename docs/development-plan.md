@@ -185,6 +185,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
 - **CHANGE-MOLD-BUILD-INVENTORY:** valbart approximativt modellinventarium
   med originalets fysiska ID, separat geometrireferens, kvantiteter och
   exportproveniens; återanvänd ordinarie placerings- och kollisionskontroll.
+  Opt-in via resolve_inventory/create_model, fryst modellbunden referens
+  och validering genom befintliga familjer. Automatisk färgöversättning
+  från komplett Rebrickable-set hanteras inte i detta steg.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

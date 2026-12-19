@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-MOLD-REFERENCE
+  recommended: CHANGE-MOLD-BUILD-INVENTORY
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -826,19 +826,33 @@ steps:
 
   CHANGE-COVERAGE-MOLD-REFERENCE:
     title: Approximativ geometri från direkta gjutformsrelationer
-    status: in_progress
+    status: completed
     verification:
       local_set_inventory_18: passed
       local_coverage_and_exact_identity_regressions_23: passed
       local_real_sets_60320_41741_60312_60383_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b15949b7aee0962b241c0165984f235dc7cf61a2
+      workflow_run: 50547073473
+      merged_commit: 1ec7d885c2b8c0d02ebce9526eac05d37b5f0cea
+      main_workflow_run: 50547393312
     limitations:
       physical_fit: not_verified
       exact_identity: unchanged
-      model_inventory_and_building: deferred
   CHANGE-MOLD-BUILD-INVENTORY:
     title: Valbara gjutformsreferenser för modellbyggande
-    status: planned
+    status: in_progress
+    verification:
+      local_mold_inventory_and_mcp_roundtrip: passed
+      local_symmetric_and_diagnostics: passed
+      local_regression_131_9_skipped: passed
+      postgres_restart_test: pending_ci
+      local_real_catalog_five_reference_ids: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      physical_fit: not_verified
+      renderer_inventory_from_mpd: geometry_ids
+      automatic_set_color_inventory_import: not_added
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen

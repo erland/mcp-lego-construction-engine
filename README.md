@@ -90,8 +90,9 @@ Vid setanalys kan en direkt Rebrickable-gjutformsrelation (`M`) ge en
 unik tillgänglig LDraw-referens när originalets geometri saknas.
 Approximationen redovisas separat, med original-ID och evidens, och
 inkluderas fortfarande bland bitar att undersöka. Den kombinerade andelen
-visas separat. Ingen fysisk passform eller exakt identitet garanteras;
-modellinventarium och placering ändras inte. Se [gjutformsreferenser](docs/coverage-mold-reference.md).
+visas separat. Ingen fysisk passform eller exakt identitet garanteras.
+Modellbyggande kan separat välja approximativa referenser med
+`allow_mold_references`. Se [gjutformsreferenser](docs/coverage-mold-reference.md).
 Analysen härleder automatiskt förväntade kopplingsfamiljer ur explicita
 LDraw-primitiver (inklusive orientering och dimensioner) och smala,
 namngivna familjer (t.ex. vanliga brickor/plattor och gångjärnshalvor).
@@ -363,6 +364,22 @@ fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
 `resolved` returneras en färdig `color_inventory` för `create_model`.
 Vid fel returneras null i stället för en partiell import. Ingen modell
 skapas eller ändras av uppslagningen.
+
+**Valfritt approximativt gjutformsstöd.** Anropa `resolve_inventory` med
+`allow_mold_references: true` för att tillåta direkta Rebrickable M-relationer
+när originalets geometri saknas. Rader med status `resolved_approximate`
+kan då ingå i en komplett import. Använd svarets `color_inventory` och
+`allow_mold_references` i `create_model`. Exempelvis kan
+`rebrickable:67688` använda 4488 som LDraw-geometri. Använd det returnerade
+original-ID:t vid placering, inte 4488. Den lokala katalogen kontrolleras
+på nytt vid skapande, och referensen sparas med modellen. Exakta delar
+och andra gjutvarianter har fortsatt separat lager per färg. Webb/MCP
+visar referensen; MPD använder den tillgängliga .dat-filen och ett
+provenienskommando för varje approximerad del. Motorns BOM behåller
+original-ID; en fristående MPD-läsares dellista kan visa referensnumret.
+Fysisk passform är inte verifierad. `preview_part` kan ta modell-ID för
+att visa den modellbundna referensen. Utan uttryckligt val ändras inte
+exakt inventarieupplösning. Se [modellbyggande med gjutformsreferenser](docs/mold-build-inventory.md).
 
 **Källor och begränsningar (2026-12-19):** [LDraws delnummerstandard](https://www.ldraw.org/part-number-spec.html)
 skiljer design- och Element ID; LDraw har ingen generell färgspecifik

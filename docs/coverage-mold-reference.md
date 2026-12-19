@@ -32,8 +32,7 @@ inte verifierat identiska eller fysiskt utbytbara delar.
 
 ## Avgränsning
 
-Detta steg gäller rapportering för setanalys. Exakt inventarieupplösning,
-modellskapande, placering och BOM är oförändrade. Nästa steg är ett
-valbart byggläge som bibehåller den verkliga delidentiteten och kvantiteten
-separat från den ungefärliga geometrin. Gjutformsrelationen i sig bevisar
+Detta steg gäller rapportering för setanalys. Det efterföljande
+[valbara byggläget](mold-build-inventory.md) bibehåller den verkliga
+delidentiteten och kvantiteten separat från den ungefärliga geometrin. Gjutformsrelationen i sig bevisar
 varken geometrisk likhet, kopplingspositioner eller fysisk passning.
