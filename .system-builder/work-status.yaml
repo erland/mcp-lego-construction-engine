@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-065
+  recommended: DEV-066
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -552,13 +552,17 @@ steps:
 
   DEV-065:
     title: Coverage i webbportalen
-    status: in_progress
+    status: completed
     verification:
       local_coverage_portal_jobs_and_worker: passed
       local_http_auth_csrf_filter_export_ownership: passed
       local_real_set_60383: passed
       local_coverage_identity_catalog_regressions: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 750767cd9a36b94eccaf80a5c99789038bd54b40
+      workflow_run: 50483850355
+      merged_commit: e0ade8ecbd0af8b701ff9a362eea556b082be568
+      main_workflow_run: 50484176802
     limitations:
       full_catalog_actual_runtime: not_benchmarked_dev067
       reports: ephemeral_bounded
@@ -566,7 +570,17 @@ steps:
 
   DEV-066:
     title: Coverage via MCP
-    status: planned
+    status: in_progress
+    verification:
+      local_mcp_stdio_set_and_paging: passed
+      local_real_set_60383_via_stdio: passed
+      local_http_oauth_and_shared_portal_ownership: passed
+      local_coverage_identity_catalog_regressions: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      reports: ephemeral_bounded
+      broad_catalog_baseline: dev067
+      deployed_connector: not_verified
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

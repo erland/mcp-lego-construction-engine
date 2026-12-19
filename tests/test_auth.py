@@ -584,6 +584,39 @@ class HttpAuthTest(unittest.TestCase):
         bob_access = token(login(BOB)['code']).json()['access_token']
         available = mcp('tools/list', access=alice_access).json()['result']['tools']
         self.assertEqual(available[0]['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+        from time import monotonic, sleep
+        for name in ('start_coverage_analysis', 'get_coverage_analysis'):
+            definition = next(t for t in available if t['name'] == name)
+            self.assertTrue(definition['annotations']['readOnlyHint'])
+            self.assertEqual(definition['_meta']['securitySchemes'][0]['scopes'], [SCOPE])
+            self.assertEqual(mcp('tools/call', {'name': name, 'arguments': {}}).status_code, 401)
+        started = tool(alice_access, 'start_coverage_analysis', scope='inventory', inventory=[
+            {'source':'ldraw', 'id':'3023', 'quantity':3},
+            {'source':'rebrickable', 'id':'not-a-real-id', 'quantity':2}])['structuredContent']
+        self.assertEqual(started['state'], 'running')
+        key = started['analysis_id']
+        self.assertEqual(tool(bob_access, 'get_coverage_analysis', analysis_id=key)['structuredContent'],
+                         {'state':'not_found'})
+        deadline = monotonic() + 30
+        while monotonic() < deadline:
+            coverage = tool(alice_access, 'get_coverage_analysis', analysis_id=key)['structuredContent']
+            if coverage['state'] != 'running':
+                break
+            sleep(.1)
+        self.assertEqual(coverage['state'], 'complete', coverage)
+        self.assertEqual(coverage['summary']['quantity'], 5)
+        detail = tool(alice_access, 'get_coverage_analysis', analysis_id=key, view='parts',
+                      status='unknown_identity')['structuredContent']
+        self.assertEqual([(r['id'], r['quantity']) for r in detail['rows']], [('not-a-real-id', 2)])
+        # Browser identity and bearer identity share the same owner-bound job.
+        state = query(http.get('/login'))['state']
+        self.assertEqual(http.get(CALLBACK, params={'code': ALICE, 'state': state}).status_code, 303)
+        portal_report = http.get('/coverage/' + key + '/json')
+        self.assertEqual(portal_report.status_code, 200)
+        self.assertEqual({k: portal_report.json()['summary'][k] for k in coverage['summary']}, coverage['summary'])
+        state = query(http.get('/login'))['state']
+        self.assertEqual(http.get(CALLBACK, params={'code': BOB, 'state': state}).status_code, 303)
+        self.assertEqual(http.get('/coverage/' + key + '/json').status_code, 404)
         preview_tool = next(t for t in available if t['name'] == 'preview_model')
         self.assertTrue(preview_tool['annotations']['readOnlyHint'])
         self.assertEqual(preview_tool['_meta']['securitySchemes'][0]['scopes'], [SCOPE])

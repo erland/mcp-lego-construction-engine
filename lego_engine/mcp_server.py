@@ -25,6 +25,8 @@ from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
 from .rebrickable_catalog import CatalogRefresh
+from .coverage_portal import CoverageJobs, MAX_INPUT_ROWS, PAGE_SIZE
+from .coverage_mcp import start_analysis, get_analysis
 from .thumbnail import PreviewView, ThumbnailCache, comparison_sheet
 from .visual_feedback import VisualSelection, select_scene, render_scene
 from .preview import mesh_bounds
@@ -42,6 +44,8 @@ InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh=None) -> FastMCP:
     thumbnails = ThumbnailCache()
+    catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
+    coverage_jobs = CoverageJobs(engine.mechanics.root, catalog_refresh.database)
     settings = {}
     tool_meta = None
     if oauth is not None:
@@ -71,11 +75,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
+        'For catalog or set coverage, start_coverage_analysis and poll get_coverage_analysis; inspect paginated source rows and do not infer full support from detected connections. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips, blind 3.2 mm bar sockets and click hinges.'
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
-        portal = Portal(engine, oauth, thumbnails, catalog_refresh=catalog_refresh)
+        portal = Portal(engine, oauth, thumbnails, catalog_refresh=catalog_refresh, coverage_jobs=coverage_jobs)
         server.custom_route(CALLBACK, methods=['GET'])(portal.callback)
         server.custom_route('/', methods=['GET'])(portal.home)
         server.custom_route('/login', methods=['GET'])(portal.login)
@@ -101,6 +106,57 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         if token is None or token.resource != oauth.config.resource or not token.subject:
             raise ValueError('Authentication required')
         return token.subject
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=False, openWorldHint=False))
+    def start_coverage_analysis(
+        scope: Literal['set', 'inventory', 'catalog'],
+        set_number: str | None = None,
+        inventory: Annotated[list[InventoryReference], Field(min_length=1, max_length=MAX_INPUT_ROWS)] | None = None,
+        include_spares: bool = False,
+        expectations: dict[str, dict[str, str | list[str]]] | None = None,
+    ) -> dict[str, object]:
+        """Start a read-only background Coverage analysis without creating a model.
+
+        Set scope uses the local Rebrickable CSV snapshot (no API calls).
+        Inventory scope takes explicit source/id/quantity rows; catalog scope
+        analyzes canonical LDraw parts. Expectations are optional independent
+        evidence keyed by canonical LDraw ID: {connections: [...], source: "..."}.
+        Poll get_coverage_analysis using analysis_id. Busy means another analysis
+        is running; retry later. Limits are shared with the web portal.
+        """
+        return start_analysis(coverage_jobs, owner() or 'local', scope, set_number,
+                              [row.model_dump() for row in inventory] if inventory is not None else None,
+                              include_spares, expectations)
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def get_coverage_analysis(
+        analysis_id: Annotated[str, Field(min_length=1, max_length=80)],
+        view: Literal['summary', 'categories', 'parts'] = 'summary',
+        status: Literal['connections_detected', 'partial', 'no_supported_connections',
+                        'unsupported_category', 'unresolved_geometry', 'missing_ldraw_reference',
+                        'unknown_identity', 'ambiguous_identity'] | None = None,
+        category: Annotated[str, Field(max_length=250)] | None = None,
+        offset: Annotated[int, Field(strict=True, ge=0)] = 0,
+        limit: Annotated[int, Field(strict=True, ge=1, le=PAGE_SIZE)] = 25,
+    ) -> dict[str, object]:
+        """Poll your own Coverage job or retrieve compact, paginated results.
+
+        Summary counts canonical/grouped part types and physical quantity.
+        Categories returns LDraw and (for sets) Rebrickable category counts.
+        Parts returns individual source inventory rows, exact IDs, canonical
+        IDs if resolved, status and connection evidence. Filter parts by status
+        and exact prefixed category from categories view (e.g. LDraw: Plate).
+        Advance using next_offset until null; page size may be reduced by the
+        byte limit. Full evidence is available through portal JSON export or CLI.
+        Not_found also covers expired reports or IDs belonging to another user.
+        Detected connections are not proof of complete mechanical support.
+        """
+        return get_analysis(coverage_jobs, owner() or 'local', analysis_id, view,
+                            status, category, offset, limit)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def create_model(allowed_parts: list[str] | None = None,

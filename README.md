@@ -94,7 +94,23 @@ vid serveromstart). Resultat och export är synliga enbart för den
 inloggade användare som startade analysen; ladda om statussidan medan den
 körs. Inventarium max 256 rader och totalt en miljon delar. Hela katalogen
 kan ta lång tid: använd CLI om tids- eller storleksgränsen nås.
-MCP-exponering tillkommer i nästa steg.
+MCP erbjuder samma analysjobb genom två read-only-verktyg:
+- `start_coverage_analysis(scope="set", set_number="60383")` (eller
+  `scope="inventory"` med `inventory`, eller `scope="catalog"`).
+- `get_coverage_analysis(analysis_id=..., view="summary")`: polla tills
+  `state="complete"`; välj därefter `view="categories"` eller `view="parts"`.
+  Filtrera delrader med `status` och/eller exakt kategorinyckel från
+  kategorivyn, exempelvis `Rebrickable: Plates`. Följ `next_offset` tills
+  det är null; max 50 rader och cirka 32 KiB strukturerat JSON per sida.
+
+MCP:s delrader visar varje ursprunglig inventarierad separat, med dess
+exakta käll-ID, antal, eventuell kanonisk LDraw-identitet och status.
+Summeringen räknar däremot grupperade deltyper; Rebrickable-kategorier
+räknar källtyper. Vid ovanligt stor enskild evidens markeras
+`evidence_omitted`; komplett rapport finns i portalens JSON-export eller CLI.
+Samma ägare och serverprocess delar jobb mellan MCP och portalen.
+`busy` betyder att en analys redan pågår; `not_found` täcker även utgångna
+och andra användares rapporter. Inga modeller skapas eller ändras.
 
 #### Analysera direkt från ett LEGO-setnummer
 
@@ -164,7 +180,7 @@ Data och databas distribueras inte i Git eller containerimage. Privat
 installation ansvarar för att aktuell användning följer Rebrickables
 villkor; rätt till vidarepublicering har inte fastställts. Övrig Coverage,
 `--inventory`, modellbyggande och serverstart fungerar utan katalog.
-Webbportalens setanalys kräver en tillgänglig snapshot; MCP-exponering tillkommer.
+Setanalys via webbportal och MCP kräver en tillgänglig snapshot.
 
 
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.

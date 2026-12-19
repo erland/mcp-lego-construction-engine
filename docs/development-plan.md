@@ -132,7 +132,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   Undvik full kataloggenomgång i vanliga webbanrop. JSON hela rapporten,
   CSV filtrerade delrader. Inga nya mekaniska regler.
 - **DEV-066 – MCP:** tunt read-only gränssnitt till samma analys, kompakt
-  summering, paginerade detaljer och explicita begränsningar.
+  summering, paginerade kategorier och exakta källrader, statusfilter och
+  explicita begränsningar. Samma ägarbundna bakgrundsjobb som portalen;
+  inga nya mekaniska regler eller nätanrop.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys
