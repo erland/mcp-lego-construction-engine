@@ -89,6 +89,9 @@ Manuella förväntningar kombineras med automatiska (union); evidensen
 redovisas per familj och regelversionen i rapportens proveniens.
 Saknade förväntade familjer redovisas, men även om samtliga hittas är
 positioner, antal kopplingar och fysisk passning inte verifierade.
+Inverterade slopes kan även få generellt härledda undersidesfästen i djupa
+bottenkaviteter med stoppringar/ribbor, verifierade genom befintlig
+placerings- och kollisionskontroll. Detta löser inte tvetydig gjutformsidentitet.
 Ingen komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.

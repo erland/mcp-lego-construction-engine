@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-GEOMETRY-IDENTITY
+  recommended: CHANGE-COVERAGE-INVERTED-SLOPES
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -655,12 +655,16 @@ steps:
 
   CHANGE-COVERAGE-GEOMETRY-IDENTITY:
     title: Källgrundade mekaniska referenser i setanalys
-    status: in_progress
+    status: completed
     verification:
       local_set_identity_regressions: passed
       local_coverage_portal_mcp: passed
       local_real_sets_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: d6d7a5d8589ec22c3c4413b6a81367fa22ecb144
+      workflow_run: 50513852734
+      merged_commit: d9d35d161a8b97a22b36773aa5477a570886c7e7
+      main_workflow_run: 50515949635
     limitations:
       geometry_proxy: not_exact_identity_or_model_import
       mold_variants: remain_ambiguous
@@ -668,7 +672,17 @@ steps:
 
   CHANGE-COVERAGE-INVERTED-SLOPES:
     title: Inverterade slopes och stoppringar
-    status: planned
+    status: in_progress
+    verification:
+      local_inverted_slope_placement_and_negative_tests: passed
+      local_existing_slope_stud_coverage_regressions: passed
+      local_inverted_family_55_entries_25_new_sockets: passed
+      local_real_sets_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_mold_3665: remains_ambiguous
+      physical_clutch_force: not_verified
+      full_connector_completeness: not_verified
 
   CHANGE-COVERAGE-MINIFIG-HEAD:
     title: Minifigurhuvuden och huvudbonader
