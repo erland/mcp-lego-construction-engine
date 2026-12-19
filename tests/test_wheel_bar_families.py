@@ -47,7 +47,7 @@ class WheelBarFamiliesTest(unittest.TestCase):
         self.assertTrue(engine.find_placements(model,1,'21445',anchor_id=anchor)['candidates'])
 
     def test_bar_socket_from_geometry_across_categories(self):
-        for part in ('31990','11090','23443','84868'):
+        for part in ('31990','11090','23443','84868','30162'):
             with self.subTest(part=part):
                 self.assertIn('bar_socket',self.mechanics.capabilities(part))
                 engine, model, anchor = self.model('30374')

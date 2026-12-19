@@ -212,6 +212,7 @@ class WallTest(unittest.TestCase):
         for seed, moving, category, capability, check in (
             ('21445','93595','Wheel','wheel_pin_bore','wheel_pin_contact'),
             ('30374','31990','Minifig Accessory','bar_socket','bar_socket_contact'),
+            ('30374','30162','Minifig Accessory','bar_socket','bar_socket_contact'),
         ):
             ref = {'model_id': (await call('create_model', allowed_parts=[seed,moving]))['model_id']}
             rows = (await call('list_parts', category=category, required_connections=[capability], **ref))['result']
@@ -1778,7 +1779,7 @@ class WallTest(unittest.TestCase):
             self.assertIn(connection, next(row['connections'] for row in rows if row['part_id'] == part))
         # Unsupported flexible assemblies and parts without a known connection
         # must neither enter the catalogue nor be usable through a restricted list.
-        for part in ('76384', '60169', '88704', '30162'):
+        for part in ('76384', '60169', '88704'):
             rows = (await call('list_parts', model_id=all_parts, category='Minifig Accessory', query=part))['result']
             self.assertNotIn(part, [r['part_id'] for r in rows])
             await call('create_model', expect_error='Unsupported parts', allowed_parts=[part])
