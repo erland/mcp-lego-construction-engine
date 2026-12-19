@@ -39,6 +39,45 @@ LDraw-kategorierna `Support`, `Cylinder`, `Exhaust` och `Plant` använder samma 
 
 En frivillig inventeringskontroll för sex referensset (60312, 60383, 60453, 60283, 60287 och 60369) finns i `tests/fixtures/reference-inventories.json`, med källor och avgränsning. Kör från projektroten med samma PYTHONPATH som testsviten: `python scripts/audit-reference-inventories.py --ldraw /path/to/ldraw`. Den rapporterar källtrogna del-ID:n, identifierade kopplingsgränssnitt och kvarstående poster; det är inte en provbyggnad av seten, och klistermärkesposter ingår där de finns i inventeringsunderlaget.
 
+### Part Coverage Analysis (lokal diagnostik)
+
+`lego_engine.coverage.analyze_coverage` är en gemensam read-only analysfunktion
+utan modell. Kör med samma PYTHONPATH som testsviten:
+
+```bash
+python scripts/analyze-coverage.py --ldraw /path/to/ldraw --inventory inventory.json
+# Långkörning, manuellt (inte ordinarie CI):
+python scripts/analyze-coverage.py --ldraw /path/to/ldraw --catalog > coverage.json
+```
+
+Inventariet är en JSON-lista, exempelvis
+`[{"source":"ldraw","id":"3023","quantity":4}]`.
+Källan är explicit (ldraw/design/element/bricklink/rebrickable); externa ID:n
+gissas inte. Färg är valfri och påverkar inte täckning. Alias sammanförs,
+kvantiteter summeras, nollposter utelämnas och oklara ID:n behålls separat.
+Katalogläget omfattar alla kanoniska Part-poster, även kategorier som motorn
+inte tillåter; alias, flyttade, föråldrade, tredjeparts- och färgposter räknas
+inte som egna deltyper. Inventarieläget redovisar däremot explicit angivna
+poster utanför katalogen. Inga delar utesluts från inventariet på grund av
+saknat stöd.
+
+Rapporten innehåller totalt och per kategori unika deltyper, antal,
+statusräkning, detekterade och saknade förväntade kopplingsfamiljer samt
+detaljer per del med ursprungliga ID:n. Statusarna är
+`connections_detected`, `partial`, `no_supported_connections`,
+`unsupported_category`, `unresolved_geometry`, `missing_ldraw_reference`,
+`unknown_identity` och `ambiguous_identity`. Detekterade familjer innebär
+inte fullständigt mekaniskt stöd. `--expectations` kan ta en separat JSON-fil
+med källbelagda förväntningar på familjer, t.ex.
+`{"3004":{"connections":["top_stud","underside_stud_socket"],"source":"oberoende facit"}}`.
+Saknade förväntade familjer redovisas, men även om samtliga hittas är
+positioner, antal kopplingar och fysisk passning inte verifierade.
+Ingen sådan komplett förväntanskatalog levereras här. LDraws senaste
+deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
+Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
+Webbportal, setuppslag och MCP-exponering tillkommer i kommande steg.
+
+
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
 
 ### Begränsa antal delar
