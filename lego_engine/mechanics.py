@@ -21,13 +21,13 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, stud_cavities, stud_clearance
+from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, rigid_assemblies, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
     'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
-    'hinge', 'minifig accessory', 'minifig', 'minifig headwear', 'panel', 'plate', 'slope', 'tap', 'technic',
+    'hinge', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -53,9 +53,11 @@ def supported_category(header, category):
     if category not in CATALOG_CATEGORIES:
         return False
     name = header.description.casefold()
-    if category in {'minifig', 'minifig headwear'}:
-        # Composite shortcuts and torso/limb families are separate steps.
-        if header.org_type.casefold() != 'part':
+    if category in {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}:
+        if rigid_assemblies.admitted(header, category):
+            return True
+        # Individual torso/limb mechanical families remain a separate step.
+        if header.org_type.casefold() != 'part' or category in {'minifig upper', 'minifig lower'}:
             return False
         return category == 'minifig headwear' or bool(search(r'^minifig head\b', name))
     if category in ADDITIONAL_RIGID_CATEGORIES and search(
@@ -279,6 +281,14 @@ class Mechanics:
         if part is not None and part.ldraw_id != part_id:
             return self.info(part.ldraw_id)
         info = self.service.info(f'{part_id}.dat')
+        if (part is not None and info.found and part.category.casefold() in
+                {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
+            canonical = self.canonical_part_id(part_id)
+            header = read_header(self.root / 'parts' / f'{canonical}.dat')
+            if rigid_assemblies.admitted(header, part.category.casefold()):
+                # Preserve native alias/move poses, not the canonical file's pose.
+                contacts = rigid_assemblies.external_studs(self, f'{part_id}.dat')
+                return replace(info, connectors=contacts)
         if (part is not None and info.found
                 and (part.category.casefold() == 'wing'
                      or (part.category.casefold() in {'car', 'bracket'}

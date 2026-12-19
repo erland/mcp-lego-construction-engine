@@ -690,13 +690,17 @@ steps:
 
   CHANGE-COVERAGE-MINIFIG-HEAD:
     title: Minifigurhuvuden och huvudbonader
-    status: in_progress
+    status: completed
     verification:
       local_head_and_headwear_placement_and_negatives: passed
       local_coverage_identity_stud_regressions: passed
       local_headwear_sample_26_entries: passed_with_remaining_gaps
       local_real_sets_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 382dd3420bece19da6f6ab9ede77642312781104
+      workflow_run: 50517481172
+      merged_commit: 1405da9744f1b5b8ded72188483194a252b61767
+      main_workflow_run: 50518014883
     limitations:
       headwear_accessory_pin_socket: not_supported
       body_neck_geometry: next_body_step
@@ -706,7 +710,19 @@ steps:
 
   CHANGE-COVERAGE-ASSEMBLIES:
     title: Stela sammansatta delar
-    status: planned
+    status: in_progress
+    verification:
+      local_rigid_assembly_transform_and_obstruction: passed
+      local_headwear_12_entries_8_contacts_6_placements: passed_with_remaining_gaps
+      local_coverage_identity_headwear_regressions: passed
+      local_real_sets_60383_60312_31088: unchanged
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      scope: newly_admitted_minifig_shortcuts_standard_stud_contacts
+      non_stud_body_families: next_step
+      all_legacy_shortcut_categories: unchanged
+      collision_rejected_pairs: retained
+      physical_fit: not_verified
 
   CHANGE-COVERAGE-MINIFIG-BODY:
     title: Minifigurernas mekaniska kopplingsfamiljer
