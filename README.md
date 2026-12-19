@@ -92,6 +92,12 @@ positioner, antal kopplingar och fysisk passning inte verifierade.
 Inverterade slopes kan även få generellt härledda undersidesfästen i djupa
 bottenkaviteter med stoppringar/ribbor, verifierade genom befintlig
 placerings- och kollisionskontroll. Detta löser inte tvetydig gjutformsidentitet.
+Stela minifigurhuvuden använder befintliga studkopplingar. Huvudbonader
+med källbelagd nedåtgående studtub får det verkliga nedsänkta monteringsplanet
+om instick, bärande ytor och radiell kontakt verifieras. Långa hjälmar som
+kolliderar med valt huvud avvisas fortfarande. Uttryckligen angivna små
+accessoarpinhål i huvudbonader redovisas som saknad kopplingsfamilj;
+minifigurens hals på överkroppssidan och sammansättningar stöds inte här.
 Ingen komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.

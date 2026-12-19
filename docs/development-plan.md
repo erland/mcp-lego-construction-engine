@@ -158,7 +158,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   Kontrollera djupa bottenkaviteter på flera höjder och befintlig
   kollisionsvalidering, utan att välja en tvetydig gjutform.
 - **CHANGE-COVERAGE-MINIFIG-HEAD:** verifiera generell huvud- och
-  huvudbonadsfamilj med studs/hals/huvudbonadskoppling.
+  huvudbonadsfamilj med standardstuds och källgrundade nedsänkta
+  hattfästen. Små accessoarhål markeras som separat brist; halsens
+  överkroppssida verifieras i kroppssteget.
 - **CHANGE-COVERAGE-ASSEMBLIES:** källgrundade stela sammansättningar
   med externa kopplingar utan att exponera interna fästen.
 - **CHANGE-COVERAGE-MINIFIG-BODY:** höfter, överkropp, fötter, händer
