@@ -5,11 +5,11 @@ are evidence. No generic cylinder guessing or per-part exceptions.
 """
 from functools import lru_cache
 from math import isfinite
-from re import fullmatch
+from re import fullmatch, search
 
 from app.connect.vec import columns, dot, matmul
 
-VERSION = 'ldraw-expected-families-v1'
+VERSION = 'ldraw-expected-families-v2'
 SOURCE = 'LDraw connector primitives and explicit part families'
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 STUDS = frozenset({'stud.dat', 'studa.dat', 'stud2.dat', 'stud2a.dat', 'stud6.dat',
@@ -97,6 +97,13 @@ class SourceExpectations:
         # nomenclature identifies a mechanical pivot, not a stud or click hinge.
         if fullmatch(r'Hinge\s+[1-9]\d*\s+x\s+[1-9]\d*\s+(Base|Top)', description):
             record('hinge_pivot', kind='part_description', reference=root, description=description)
+
+        # Tiny headwear accessory pins are not standard Technic pins/bars.
+        # An explicit named hole is independent evidence of a remaining gap.
+        if (description.startswith('Minifig ') and
+                search(r'\b(?:top pin hole|pin hole on top)\b', description.casefold())):
+            record('headwear_accessory_pin_socket', kind='part_description',
+                   reference=root, description=description)
 
         visited = 0
         def walk(path, matrix, chain, inverted=False):

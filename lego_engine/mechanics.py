@@ -21,13 +21,13 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, stud_cavities, stud_clearance
+from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
     'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
-    'hinge', 'minifig accessory', 'panel', 'plate', 'slope', 'tap', 'technic',
+    'hinge', 'minifig accessory', 'minifig', 'minifig headwear', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -53,6 +53,11 @@ def supported_category(header, category):
     if category not in CATALOG_CATEGORIES:
         return False
     name = header.description.casefold()
+    if category in {'minifig', 'minifig headwear'}:
+        # Composite shortcuts and torso/limb families are separate steps.
+        if header.org_type.casefold() != 'part':
+            return False
+        return category == 'minifig headwear' or bool(search(r'^minifig head\b', name))
     if category in ADDITIONAL_RIGID_CATEGORIES and search(
         r'^~?\s*(?:duplo|quatro|primo)\b', name
     ):
@@ -309,6 +314,13 @@ class Mechanics:
                                  bool(search(r'\binverted\b', part.description.casefold()))))
                 if sockets:
                     info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
+        if part is not None and info.found and part.category.casefold() == 'minifig headwear':
+            extra = headwear.sockets(self.service, info)
+            # FormBlocks may settle a recessed tube down to the skirt,
+            # inventing a second mounting plane. Use only source-proven
+            # downward sockets in this newly enabled category.
+            remaining = tuple(c for c in info.connectors if not underside_stud_socket(c))
+            info = replace(info, connectors=tuple(merge((*remaining, *extra))))
         if (part is not None and info.found and part.category.casefold() == 'bar'
                 and 'clip' in part.description.casefold()
                 and not {'clip', 'bar'} <= {c.kind for c in info.connectors}):

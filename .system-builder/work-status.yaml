@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-INVERTED-SLOPES
+  recommended: CHANGE-COVERAGE-MINIFIG-HEAD
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -672,13 +672,17 @@ steps:
 
   CHANGE-COVERAGE-INVERTED-SLOPES:
     title: Inverterade slopes och stoppringar
-    status: in_progress
+    status: completed
     verification:
       local_inverted_slope_placement_and_negative_tests: passed
       local_existing_slope_stud_coverage_regressions: passed
       local_inverted_family_55_entries_25_new_sockets: passed
       local_real_sets_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 9b7cdbe1b5a5803399a72efc5fabbc0dae69f307
+      workflow_run: 50516479874
+      merged_commit: 827bcd37d834ea865474594546d2c7e97eaead54
+      main_workflow_run: 50516946081
     limitations:
       exact_mold_3665: remains_ambiguous
       physical_clutch_force: not_verified
@@ -686,7 +690,19 @@ steps:
 
   CHANGE-COVERAGE-MINIFIG-HEAD:
     title: Minifigurhuvuden och huvudbonader
-    status: planned
+    status: in_progress
+    verification:
+      local_head_and_headwear_placement_and_negatives: passed
+      local_coverage_identity_stud_regressions: passed
+      local_headwear_sample_26_entries: passed_with_remaining_gaps
+      local_real_sets_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      headwear_accessory_pin_socket: not_supported
+      body_neck_geometry: next_body_step
+      all_headwear_variants: not_verified
+      collision_rejected_pairs: retained
+      physical_fit: not_verified
 
   CHANGE-COVERAGE-ASSEMBLIES:
     title: Stela sammansatta delar
