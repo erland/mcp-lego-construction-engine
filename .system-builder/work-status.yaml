@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-064
+  recommended: DEV-065
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -528,7 +528,7 @@ steps:
 
   DEV-064:
     title: Setinventering från lokal Rebrickable CSV-katalog
-    status: in_progress
+    status: completed
     verification:
       local_csv_fixture_tests: passed
       local_coverage_and_identity_regressions: passed
@@ -539,7 +539,11 @@ steps:
         result: passed
       local_deploy_init_and_refresh: passed
       local_refresh_portal_auth_csrf: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 9dd5b7583042e680d8666d4214025b860d46b206
+      workflow_run: 50482146977
+      merged_commit: aea4532aa1b61676e009602028614fba01037c61
+      main_workflow_run: 50483185807
       live_bulk_download: pending_environment
     limitations:
       redistribution_rights: not_verified_no_catalog_distribution
@@ -548,7 +552,17 @@ steps:
 
   DEV-065:
     title: Coverage i webbportalen
-    status: planned
+    status: in_progress
+    verification:
+      local_coverage_portal_jobs_and_worker: passed
+      local_http_auth_csrf_filter_export_ownership: passed
+      local_real_set_60383: passed
+      local_coverage_identity_catalog_regressions: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      full_catalog_actual_runtime: not_benchmarked_dev067
+      reports: ephemeral_bounded
+
 
   DEV-066:
     title: Coverage via MCP

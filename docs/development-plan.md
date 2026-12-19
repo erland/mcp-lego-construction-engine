@@ -127,7 +127,10 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   från portalen. Misslyckad hämtning blockerar inte servern.
 - **DEV-065 – Coverage i portalen:** autentiserad analys av set/inventarium
   eller katalog, status- och kategorifilter, detaljer och CSV/JSON-export.
-  Begränsa resursåtgång; undvik full kataloggenomgång i vanliga webbanrop.
+  Begränsa resursåtgång: separat bakgrundsprocess, en aktiv analys per
+  serverprocess, tidsgräns och begränsat kortlivat ägarbundet resultat.
+  Undvik full kataloggenomgång i vanliga webbanrop. JSON hela rapporten,
+  CSV filtrerade delrader. Inga nya mekaniska regler.
 - **DEV-066 – MCP:** tunt read-only gränssnitt till samma analys, kompakt
   summering, paginerade detaljer och explicita begränsningar.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
