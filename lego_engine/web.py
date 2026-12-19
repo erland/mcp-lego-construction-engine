@@ -137,7 +137,7 @@ class WebSessions:
 
 
 class Portal:
-    def __init__(self, engine, oauth, thumbnails=None, *, catalog_refresh=None):
+    def __init__(self, engine, oauth, thumbnails=None, *, catalog_refresh=None, coverage_jobs=None):
         self.engine = engine
         self.oauth = oauth
         self.config = oauth.config
@@ -145,7 +145,8 @@ class Portal:
         self.logins = {}
         self.thumbnails = thumbnails if thumbnails is not None else ThumbnailCache()
         self.catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
-        self.coverage_jobs = CoverageJobs(engine.mechanics.root, self.catalog_refresh.database)
+        self.coverage_jobs = (coverage_jobs if coverage_jobs is not None else
+                              CoverageJobs(engine.mechanics.root, self.catalog_refresh.database))
 
     async def login(self, request: Request):
         now = time()
