@@ -94,16 +94,40 @@ def resolve_row(engine, row):
     return {**out, 'status':'resolved', 'color':color, 'quantity':row.quantity}
 
 
-def resolve_inventory(engine, rows):
+def resolve_inventory(engine, rows, *, allow_mold_references=False, database=None):
     """Emit a create_model-ready payload only if all rows resolve unambiguously."""
     if not 1 <= len(rows) <= MAX_IMPORT_ROWS:
         raise ValueError(f'Provide one to {MAX_IMPORT_ROWS} inventory rows')
     results = [resolve_row(engine, InventoryReference.model_validate(row)) for row in rows]
-    counts = Counter((r['part_id'],r['color']) for r in results if r['status']=='resolved')
+    if allow_mold_references:
+        from .mold_inventory import PREFIX, resolve_mold_references, source_id
+        eligible = [r for r in results if r['status']=='unknown_id'
+                    and r['input']['source']=='rebrickable'
+                    and source_id(PREFIX + r['input']['id'].strip().casefold()) is not None]
+        evidence = resolve_mold_references(engine.mechanics,
+                    [r['input']['id'].strip().casefold() for r in eligible], database=database)
+        for row in eligible:
+            part_id = PREFIX + row['input']['id'].strip().casefold()
+            if part_id not in evidence:
+                continue
+            color = row['input']['color']
+            row.update(part_id=part_id, mechanical_reference=evidence[part_id])
+            if color is None:
+                row['status'] = 'missing_color'
+                continue
+            try:
+                engine._validate_color(color, physical=True)
+            except ValueError:
+                row['status'] = 'invalid_color'
+                continue
+            row.update(status='resolved_approximate', color=color, quantity=row['input']['quantity'])
+    resolved = ('resolved', 'resolved_approximate')
+    counts = Counter((r['part_id'],r['color']) for r in results if r['status'] in resolved)
     for row in results:
-        if row['status']=='resolved' and counts[(row['part_id'],row['color'])] > 1:
+        if row['status'] in resolved and counts[(row['part_id'],row['color'])] > 1:
             row['status'] = 'duplicate_combination'
-    complete = all(r['status']=='resolved' for r in results)
+    complete = all(r['status'] in resolved for r in results)
     return {'mapping_version':element_mapping()['version'], 'complete':complete, 'rows':results,
+            'allow_mold_references': any(r['status']=='resolved_approximate' for r in results),
             'color_inventory':([{k:r[k] for k in ('part_id','color','quantity')} for r in results]
                                if complete else None)}

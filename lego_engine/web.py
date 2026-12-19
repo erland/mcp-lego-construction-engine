@@ -467,6 +467,12 @@ class Portal:
         allowed = model['allowed_parts']
         if allowed is not None:
             inventory += '<p>Tillåtna delar: ' + (', '.join(escape(part) for part in allowed) or 'inga') + '</p>'
+        if model.get('mold_references'):
+            rows = [{'part_id': part, 'ldraw_id': evidence['ldraw_id']}
+                    for part, evidence in sorted(model['mold_references'].items())]
+            inventory += ('<p>Approximativ gjutformsgeometri. Fysisk passform är inte verifierad. '
+                          'MPD använder referensgeometrin, dellistan behåller original-ID.</p>'
+                          + self.table(('Originaldel', 'LDraw-referens'), rows, ('part_id','ldraw_id')))
         viewer = ''
         if model['piece_count']:
             viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'

@@ -1,0 +1,64 @@
+"""Opt-in model-scoped approximate references, independently resolved on the server."""
+from contextlib import closing
+import json
+from re import fullmatch
+import sqlite3
+
+from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
+from .set_inventory import add_part_relationships
+from .coverage import analyze_coverage
+from .part_identity import references, MAX_IMPORT_ROWS
+
+PREFIX = 'rebrickable:'
+
+
+def source_id(part_id):
+    return part_id[len(PREFIX):] if fullmatch(r'rebrickable:[a-z0-9][a-z0-9_-]{0,79}', part_id) else None
+
+
+def resolve_mold_references(mechanics, identifiers, *, database=None):
+    """Only direct M candidates that pass the existing coverage decision.
+
+    All known design IDs are considered (no inferred Rebrickable/LDraw color
+    correspondence). The entire lookup uses one read-only CSV snapshot.
+    """
+    ids = sorted(set(identifiers))
+    if not ids:
+        return {}
+    if len(ids) > MAX_IMPORT_ROWS or any(source_id(PREFIX + i) is None for i in ids):
+        raise ValueError('Invalid or too many Rebrickable mold IDs')
+    placeholders = ','.join('?' for _ in ids)
+    try:
+        with closing(sqlite3.connect(catalog_path(database).resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            if db.execute('PRAGMA user_version').fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+                raise ValueError('Unsupported local Rebrickable catalog schema')
+            snapshot = json.loads(db.execute('SELECT metadata FROM snapshot').fetchone()[0])
+            metadata = {}
+            for part, name, category, label in db.execute(
+                f'SELECT p.part_num,p.name,p.part_cat_id,c.name FROM parts p '
+                f'JOIN part_categories c ON c.id=p.part_cat_id WHERE p.part_num IN ({placeholders})', ids
+            ):
+                metadata[part.casefold()] = {'name': name, 'part_cat_id': category,
+                    'category_name': label, 'ldraw_ids': []}
+            for identifier, design in db.execute(
+                f'SELECT DISTINCT part_num,design_id FROM elements WHERE part_num IN ({placeholders}) '
+                'AND design_id IS NOT NULL', ids
+            ):
+                if identifier.casefold() in metadata:
+                    metadata[identifier.casefold()]['ldraw_ids'].extend(references(mechanics, 'design', design))
+            for details in metadata.values():
+                details['ldraw_ids'] = sorted(set(details['ldraw_ids']))
+            add_part_relationships(db, metadata)
+    except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError('Local Rebrickable catalog unavailable; import CSV files first') from exc
+    rows = [dict(source='rebrickable', id=i, quantity=1) for i in metadata]
+    report = analyze_coverage(mechanics, rows, rebrickable_metadata=metadata)
+    result = {}
+    for part in report['parts']:
+        if part['status'] != 'approximate_mold':
+            continue
+        for row in part['inputs']:
+            evidence = row['mechanical_reference']
+            result[PREFIX + row['id']] = {**evidence, 'source_name': metadata[row['id']]['name'],
+                'catalog_imported_at': snapshot['imported_at']}
+    return result

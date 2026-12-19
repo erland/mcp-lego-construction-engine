@@ -33,6 +33,38 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_mold_inventory_survives_restart_without_catalog(self):
+        from lego_engine.rebrickable_catalog import import_catalog
+        from test_set_inventory import FixtureMixin
+        owner = uuid4().hex
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = FixtureMixin()
+            fixture.root = root
+            fixture.write_fixture(parts=[
+                ('67688','Plate Special 2 x 2 with Wheel Holder with Widened Center Pin',1,'Plastic'),
+                ('4488','Plate Special 2 x 2 with Wheel Holder',1,'Plastic')
+            ], inventory_parts=[(2,'67688',1,1,'False')], inventory_minifigs=[], inventory_sets=[],
+                elements=[], part_relationships=[('M','67688','4488')])
+            database = root/'catalog.sqlite3'
+            import_catalog(root,database)
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),root/'cache'),storage=PostgresModels.from_env())
+            first = restart()
+            part = 'rebrickable:67688'
+            model = first.create_model(color_inventory=[{'part_id':part,'color':4,'quantity':1}],
+                allow_mold_references=True,catalog_database=database,owner=owner)['model_id']
+            first.seed_part(model,0,part,4,owner=owner)
+            before = first.export_model(model,1,owner=owner)
+            database.unlink()
+            second = restart()
+            self.assertEqual(second.export_model(model,1,owner=owner),before)
+            self.assertEqual(second.inspect_model(model,owner=owner)['pieces'][0]['ldraw_id'],'4488')
+            self.assertEqual(second.inspect_model(model,owner=owner)['inventory'][0]['remaining'],0)
+            with self.assertRaisesRegex(ValueError,'Unknown model'):
+                second.inspect_model(model,owner='other')
+            second.delete_model(model,1,owner=owner)
+
     def test_color_inventory_survives_restart_and_legacy_snapshot(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:
