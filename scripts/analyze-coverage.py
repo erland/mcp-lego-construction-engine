@@ -18,7 +18,8 @@ def main():
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument('--inventory', type=Path, help='JSON array of source/id/quantity records')
     scope.add_argument('--catalog', action='store_true', help='Slow full-catalog analysis')
-    scope.add_argument('--set', dest='set_number', help='Rebrickable LEGO set number (requires REBRICKABLE_API_KEY)')
+    scope.add_argument('--set', dest='set_number', help='Rebrickable LEGO set number (requires imported CSV catalog)')
+    parser.add_argument('--rebrickable-catalog', type=Path, help='Override local SQLite catalog path')
     parser.add_argument('--include-spares', action='store_true', help='Include spare parts in set inventory')
     parser.add_argument('--expectations', type=Path, help='Optional sourced connector family expectations')
     args = parser.parse_args()
@@ -33,6 +34,7 @@ def main():
         try:
             if args.set_number:
                 report = analyze_set_coverage(mechanics, args.set_number,
+                                              database=args.rebrickable_catalog,
                                               include_spares=args.include_spares, expectations=expected)
             else:
                 report = analyze_coverage(mechanics, rows, expectations=expected)

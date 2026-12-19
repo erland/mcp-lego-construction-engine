@@ -527,15 +527,18 @@ steps:
       workflow_run: 50451108892
 
   DEV-064:
-    title: Setinventering och valfri Rebrickable-integration
+    title: Setinventering från lokal Rebrickable CSV-katalog
     status: in_progress
     verification:
-      local_mock_api_and_real_catalog: passed
+      local_csv_fixture_tests: passed
       local_coverage_and_identity_regressions: passed
+      local_real_csv_import_and_three_sets: passed
       full_mcp_postgres_container_ci: pending
-      live_rebrickable: pending_api_key
+      live_bulk_download: pending_environment
     limitations:
-      redistribution_and_persistent_cache: not_verified_not_implemented
+      redistribution_rights: not_verified_no_catalog_distribution
+      ldraw_identity: unresolved_and_ambiguous_reported
+      scheduled_refresh: operator_managed
 
   DEV-065:
     title: Coverage i webbportalen

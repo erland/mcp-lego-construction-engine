@@ -1,140 +1,121 @@
-"""Rebrickable adapter: bounded API, exact source evidence, no live key required."""
+"""CSV catalog and offline set coverage regression tests using synthetic data."""
+import csv
+import gzip
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
-import httpx
-
-from lego_engine.set_inventory import (SetInventoryError, analyze_set_coverage,
-                                       fetch_set_inventory, normalize_set_number)
+from lego_engine.rebrickable_catalog import TABLES, CatalogError, import_catalog
+from lego_engine.set_inventory import SetInventoryError, analyze_set_coverage, fetch_set_inventory, normalize_set_number
 
 
-def row(part, qty=1, spare=False, ldraw=()):
-    return {'part': {'part_num': part, 'name': f'Part {part}', 'part_cat_id': 3,
-                     'external_ids': {'LDraw': list(ldraw)}},
-            'quantity': qty, 'is_spare': spare}
+FIXTURE = {
+    'themes': [(1, 'Test theme', '')],
+    'colors': [(1, 'Test color', '123456', 'False'), (2, 'Other', '654321', 'False')],
+    'part_categories': [(1, 'Test parts')],
+    'parts': [('alpha', 'Alpha', 1, 'Plastic'), ('beta', 'Beta', 1, 'Plastic'),
+              ('unknown', 'Unknown', 1, 'Plastic'), ('3004', 'No evidence', 1, 'Plastic')],
+    'sets': [('42-1', 'Root', 2025, 1, 10), ('43-1', 'Child', 2025, 1, 1)],
+    'minifigs': [('fig-1', 'Fig', 2)],
+    'inventories': [(1, 1, '42-1'), (2, 2, '42-1'), (3, 1, '43-1'), (4, 1, 'fig-1')],
+    'inventory_parts': [(1, 'alpha', 1, 99, 'False'), (2, 'alpha', 1, 2, 'False'),
+                        (2, 'alpha', 1, 1, 'True'), (2, '3004', 1, 1, 'False'),
+                        (2, 'unknown', 1, 1, 'False'), (3, 'alpha', 1, 1, 'False'),
+                        (4, 'beta', 1, 2, 'False'), (4, 'beta', 1, 1, 'True')],
+    'inventory_minifigs': [(2, 'fig-1', 2)],
+    'inventory_sets': [(2, '43-1', 2)],
+    'elements': [('100', 'alpha', 1, '3023'), ('101', 'alpha', 2, '3004'),
+                 ('102', 'beta', 1, '3004'), ('103', 'unknown', 1, '')],
+    'part_relationships': [('M', 'unknown', 'alpha')],
+}
 
 
-def page(rows, count=None, next_url=None):
-    return {'count': len(rows) if count is None else count, 'next': next_url, 'results': rows}
+class FixtureMixin:
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.database = self.root / 'catalog.sqlite3'
+        self.write_fixture()
+        import_catalog(self.root, self.database)
 
+    def write_fixture(self, **overrides):
+        for table, definitions in TABLES.items():
+            columns = [d.split()[0] for d in definitions if not d.startswith('UNIQUE(')]
+            with gzip.open(self.root / f'{table}.csv.gz', 'wt', newline='', encoding='utf-8') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(columns)
+                writer.writerows(overrides.get(table, FIXTURE[table]))
 
-def transport(*pages):
-    responses = iter(pages)
-    return httpx.MockTransport(lambda request: httpx.Response(200, json=next(responses)))
-
-
-class SetInventoryTest(unittest.TestCase):
-    def test_set_number_normalization_and_invalid_input(self):
-        self.assertEqual(normalize_set_number(' 60383 '), '60383-1')
-        self.assertEqual(normalize_set_number('60383-2'), '60383-2')
-        for bad in ('', '../sets', '60383-0', '60383?key=x', '60383/parts', '６０３８３'):
-            with self.subTest(bad=bad), self.assertRaises(SetInventoryError):
+class SetInventoryTest(FixtureMixin, unittest.TestCase):
+    def test_normalization(self):
+        self.assertEqual(normalize_set_number(' 42 '), '42-1')
+        self.assertEqual(normalize_set_number('42-2'), '42-2')
+        for bad in ('', '../sets', '42-0', '42?x=x', '４２'):
+            with self.assertRaises(SetInventoryError):
                 normalize_set_number(bad)
 
-    def test_pages_credentials_minifigs_and_spares(self):
-        requests = []
-        def handle(request):
-            requests.append(request)
-            if len(requests) == 1:
-                return httpx.Response(200, json=page([
-                    row('foo', 2, ldraw=['3023.dat']), row('foo', 1, spare=True)],
-                    count=4, next_url='https://invalid.example/steal'))
-            return httpx.Response(200, json=page([
-                row('foo', 3, ldraw=['3023b']), row('bar', 4)], count=4))
-        with patch('lego_engine.set_inventory.sleep') as wait:
-            result = fetch_set_inventory('60383', api_key='test-secret',
-                                         transport=httpx.MockTransport(handle))
-        self.assertEqual(result['set_number'], '60383-1')
-        self.assertEqual(result['rows'], [{'source': 'rebrickable', 'id': 'bar', 'quantity': 4},
-                                          {'source': 'rebrickable', 'id': 'foo', 'quantity': 5}])
-        self.assertEqual(result['excluded_spare_quantity'], 1)
-        self.assertEqual(result['source_rows'], 4)
-        self.assertEqual(result['part_metadata']['foo']['ldraw_ids'], ['3023', '3023b'])
-        wait.assert_called_once_with(1)
-        for i, request in enumerate(requests, 1):
-            self.assertEqual(request.url.host, 'rebrickable.com')
-            self.assertEqual(request.url.path, '/api/v3/lego/sets/60383-1/parts/')
-            self.assertEqual(request.url.params['page'], str(i))
-            self.assertEqual(request.url.params['inc_minifig_parts'], '1')
-            self.assertEqual(request.url.params['inc_part_details'], '1')
-            self.assertEqual(request.headers['Authorization'], 'key test-secret')
-            self.assertNotIn('test-secret', str(request.url))
-        self.assertNotIn('test-secret', str(result))
-        result = fetch_set_inventory('60383', api_key='test', include_spares=True,
-                                     transport=transport(page([row('foo', 1, spare=True)])))
-        self.assertEqual(result['rows'][0]['quantity'], 1)
-        self.assertEqual(result['excluded_spare_quantity'], 0)
+    def test_versions_nested_quantities_spares_and_color_specific_design(self):
+        inventory = fetch_set_inventory('42', database=self.database)
+        self.assertEqual(inventory['inventory_versions']['42-1']['version'], 2)
+        self.assertEqual(inventory['rows'], [
+            {'source': 'rebrickable', 'id': p, 'quantity': q}
+            for p, q in [('3004', 1), ('alpha', 4), ('beta', 4), ('unknown', 1)]])
+        self.assertEqual(inventory['excluded_spare_quantity'], 3)
+        self.assertEqual(inventory['part_metadata']['alpha']['design_ids'], ['3023'])
+        self.assertEqual(len(inventory['catalog_files']), 12)
+        with_spares = fetch_set_inventory('42', database=self.database, include_spares=True)
+        self.assertEqual(sum(r['quantity'] for r in with_spares['rows']), 13)
+        self.assertEqual(with_spares['excluded_spare_quantity'], 0)
 
-    def test_missing_key_and_http_errors_are_safe(self):
-        with patch.dict(os.environ, {'REBRICKABLE_API_KEY': ''}):
-            with self.assertRaisesRegex(SetInventoryError, 'Configure REBRICKABLE_API_KEY'):
-                fetch_set_inventory('60383', transport=transport())
-        for status in (301, 401, 403, 404, 429, 500):
-            def handle(request):
-                return httpx.Response(status, text='test-secret',
-                                      headers={'Location': 'https://other.invalid/'})
-            with self.subTest(status=status), self.assertRaises(SetInventoryError) as err:
-                fetch_set_inventory('60383', api_key='test-secret', transport=httpx.MockTransport(handle))
-            self.assertNotIn('test-secret', str(err.exception))
+    def test_missing_database_and_set(self):
+        missing = self.root / 'none.sqlite3'
+        with self.assertRaises(SetInventoryError):
+            fetch_set_inventory('42', database=missing)
+        self.assertFalse(missing.exists())
+        with self.assertRaises(SetInventoryError):
+            fetch_set_inventory('99', database=self.database)
 
-    def test_incomplete_or_invalid_pages_never_return_partial_inventory(self):
-        cases = [
-            [page([row('x')], count=2)],
-            [page([], count=2, next_url='next')],
-            [page([row('x')], count=1, next_url='next')],
-            [page([row('x')], count=20001)],
-            [page([row('x', 0)])],
-            [page([row('x', ldraw=[3])])],
-            [page([row('x')], count=2, next_url='next'), page([row('y')], count=3)],
-        ]
-        for pages in cases:
-            with self.subTest(pages=pages), patch('lego_engine.set_inventory.sleep'):
-                with self.assertRaises(SetInventoryError):
-                    fetch_set_inventory('60383', api_key='test', transport=transport(*pages))
+    def test_failed_import_preserves_snapshot(self):
+        original = self.database.read_bytes()
+        (self.root / 'parts.csv.gz').unlink()
+        with self.assertRaises(CatalogError):
+            import_catalog(self.root, self.database)
+        self.assertEqual(original, self.database.read_bytes())
+        self.write_fixture(inventory_parts=[(2, 'absent', 1, 1, 'False')])
+        with self.assertRaises(CatalogError):
+            import_catalog(self.root, self.database)
+        self.assertEqual(original, self.database.read_bytes())
 
-    def test_non_json_and_response_limit(self):
-        for body in (b'not-json', b' ' * 65):
-            with patch('lego_engine.set_inventory.MAX_BODY', 64):
-                with self.assertRaises(SetInventoryError):
-                    fetch_set_inventory('60383', api_key='test', transport=httpx.MockTransport(
-                        lambda request: httpx.Response(200, content=body)))
+    def test_cycle_and_missing_nested_inventory(self):
+        self.write_fixture(inventory_sets=[(2, '42-1', 1)])
+        import_catalog(self.root, self.database)
+        with self.assertRaisesRegex(SetInventoryError, 'Cyclic'):
+            fetch_set_inventory('42', database=self.database)
+        self.write_fixture(inventories=[(1, 1, '42-1'), (2, 2, '42-1'), (3, 1, '43-1')],
+                           inventory_parts=FIXTURE['inventory_parts'][:-2])
+        import_catalog(self.root, self.database)
+        with self.assertRaisesRegex(SetInventoryError, 'Missing constituent'):
+            fetch_set_inventory('42', database=self.database)
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
-class SetCoverageTest(unittest.TestCase):
-    def test_set_coverage_uses_exact_mapping_and_reports_ambiguity(self):
+class SetCoverageTest(FixtureMixin, unittest.TestCase):
+    def test_coverage_uses_design_evidence_and_preserves_unknowns(self):
         from lego_engine.mechanics import Mechanics
-        with TemporaryDirectory() as cache:
-            mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache))
-            has_3004_keyword = bool(mechanics.external_ids.get(('rebrickable', '3004')))
-            report = analyze_set_coverage(mechanics, '60383', api_key='test',
-                transport=transport(page([
-                    row('external-alias', 4, ldraw=['3023', '3023b']),
-                    row('external-conflict', 2, ldraw=['3004', '3023b']),
-                    row('external-missing', 3, ldraw=['no-such-part']),
-                    row('external-unmapped', 5),
-                    row('3004', 1),  # same numeric spelling is not itself a mapping
-                    row('64567', 1, ldraw=['3004']),  # conflicts with local Rebrickable keyword
-                    row('external-one-missing', 1, ldraw=['3004', 'no-such-part']),
-                    row('external-unsupported', 1, ldraw=['86210']),
-                    row('external-spare', 3, spare=True, ldraw=['3004']),
-                ])))
-        self.assertEqual(report['scope'], 'set_inventory')
-        self.assertEqual(report['set_inventory']['excluded_spare_quantity'], 3)
-        self.assertEqual(report['summary']['quantity'], 18)
-        parts = {p['inputs'][0]['id']: p for p in report['parts']}
-        self.assertEqual(parts['external-alias']['part_id'], '3023b')
-        self.assertEqual(parts['external-alias']['status'], 'connections_detected')
-        self.assertEqual(parts['external-alias']['inputs'][0]['rebrickable_metadata']['ldraw_ids'],
-                         ['3023', '3023b'])
-        self.assertEqual(parts['external-conflict']['status'], 'ambiguous_identity')
-        self.assertEqual(parts['external-missing']['status'], 'missing_ldraw_reference')
-        self.assertEqual(parts['external-unmapped']['status'], 'unknown_identity')
-        self.assertEqual(parts['64567']['status'], 'ambiguous_identity')
-        if not has_3004_keyword:
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        report = analyze_set_coverage(mechanics, '42', database=self.database)
+        self.assertEqual(report['summary']['quantity'], 10)
+        self.assertEqual(report['rebrickable_categories']['Test parts']['quantity'], 10)
+        parts = {r['id']: p for p in report['parts'] for r in p['inputs']}
+        self.assertEqual(parts['alpha']['part_id'], '3023b')
+        self.assertEqual(parts['beta']['part_id'], '3004')
+        self.assertEqual(parts['unknown']['status'], 'unknown_identity')
+        if not mechanics.external_ids.get(('rebrickable', '3004')):
             self.assertEqual(parts['3004']['status'], 'unknown_identity')
-        self.assertEqual(parts['external-one-missing']['status'], 'ambiguous_identity')
-        self.assertNotEqual(parts['external-unsupported']['category'], 'Unknown')
+        self.write_fixture(elements=FIXTURE['elements'] + [('104', 'alpha', 1, '3004')])
+        import_catalog(self.root, self.database)
+        report = analyze_set_coverage(mechanics, '42', database=self.database)
+        parts = {r['id']: p for p in report['parts'] for r in p['inputs']}
+        self.assertEqual(parts['alpha']['status'], 'ambiguous_identity')

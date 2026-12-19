@@ -2,3 +2,7 @@
 .venv/
 __pycache__/
 artifacts/
+
+# External catalog snapshots are installation data, not source.
+*.sqlite3
+*.csv.gz
