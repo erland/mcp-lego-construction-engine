@@ -75,7 +75,77 @@ positioner, antal kopplingar och fysisk passning inte verifierade.
 Ingen sådan komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
-Webbportal, setuppslag och MCP-exponering tillkommer i kommande steg.
+Webbportal och MCP-exponering tillkommer i kommande steg.
+
+#### Analysera direkt från ett LEGO-setnummer
+
+Setanalys använder en lokal, valfri SQLite-katalog importerad från de tolv
+komprimerade [Rebrickable CSV-filerna](https://rebrickable.com/downloads/).
+Ingen API-nyckel, inga nätanrop vid analys och inga nya beroenden.
+Rebrickables rekommendation är att använda CSV-filerna vid bulkåtkomst
+([API-dokumentation](https://rebrickable.com/api/v3/docs/)).
+
+En administratör kan importera redan nedladdade filer eller hämta en ny
+snapshot direkt från den officiella CDN:n:
+
+```bash
+python -m lego_engine.rebrickable_catalog --source-dir /path/to/csv --database /path/to/catalog.sqlite3
+python -m lego_engine.rebrickable_catalog --download --database /path/to/catalog.sqlite3
+python scripts/analyze-coverage.py --ldraw /path/to/ldraw --set 60383 --rebrickable-catalog /path/to/catalog.sqlite3
+```
+
+I Coolify hämtas och importeras katalogen automatiskt första gången
+engine startar utan lokal snapshot. Hämtningen körs i bakgrunden och
+blockerar inte modellbyggande eller MCP-servern. Vid senare deployments
+återanvänds snapshot i den befintliga persistenta volymen
+`engine-data:/data`. Ingen automatisk hämtning vid analys. Om
+hämtningen misslyckas fortsätter servern att fungera; setanalys är
+otillgänglig tills katalogen installerats. Nästa start försöker igen
+om snapshot saknas. Sätt `REBRICKABLE_AUTO_INIT=false` för installationer
+som inte ska göra automatisk hämtning (t.ex. CI).
+
+I den inloggade webbportalen finns länken **Rebrickable-katalog** från
+modellöversikten. Där visas senaste importtid, eventuell pågående eller
+misslyckad uppdatering och knappen **Uppdatera katalog**. Den startar
+hämtning i bakgrunden. Alla tillåtna webbkonton får uppdatera den gemensamma
+installationskatalogen. En uppdatering åt gången och fem minuters paus efter
+avslutat försök begränsar belastningen. Ladda om statussidan för aktuellt läge.
+Katalogen är fortfarande tillgänglig under uppdatering, och misslyckad import
+ersätter inte föregående snapshot. Ingen periodisk hämtning som standard.
+
+Alternativt kan administratören köra följande i engine-containerns terminal
+(som containeranvändaren, inte root):
+
+```bash
+python -m lego_engine.rebrickable_catalog --download
+```
+
+Standarddatabas i containern är `/data/rebrickable/catalog.sqlite3`.
+Lokalt kan `REBRICKABLE_CATALOG_PATH` eller CLI-argument användas.
+De nedladdade råfilerna är temporära; den validerade SQLite-snapshoten
+bevaras. Rapporten innehåller importtid, filernas SHA-256 och valda
+inventeringsversioner.
+
+Kort setnummer normaliseras till `60383-1`; ange suffix för annan variant.
+Senaste inventeringsversionen väljs per set/minifigur. Minifigurer och
+innehåll i delset expanderas med antal; reservdelar exkluderas och redovisas
+separat (ange `--include-spares` om de ska ingå). Färger räknas ihop för
+mekanisk analys. Katalogens angivna antal redovisas separat från faktiskt
+expanderade antal. Saknade inventarier, cykler och för stora resultat avvisas.
+
+CSV-exporten saknar API:ets explicita LDraw-korsreferenser. Exakta lokala
+Rebrickable-nyckelord och design-ID för exakt del och färg från elements.csv via befintlig
+design-ID-resolver används som spårbar evidens. Identiska Rebrickable- och
+LDraw-nummer räcker inte ensamma; alternativa delar/tryck/gjutvarianter
+ersätts inte automatiskt. Flera skilda kanoniska kandidater förblir tvetydiga.
+Rebrickable-kategorier redovisas separat (även vid okänd LDraw-identitet).
+Detekterade kopplingar är inte bevis för full fysisk passning.
+
+Data och databas distribueras inte i Git eller containerimage. Privat
+installation ansvarar för att aktuell användning följer Rebrickables
+villkor; rätt till vidarepublicering har inte fastställts. Övrig Coverage,
+`--inventory`, modellbyggande och serverstart fungerar utan katalog.
+Portal och MCP tillkommer i kommande steg.
 
 
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
@@ -177,13 +247,11 @@ exempel samt individuellt verifierade del-/färgfakta från LEGO Pick a Brick
 (käll-URL per rad). LEGO-färgnamn översätts via LEGOID-kommentarerna i
 LDraws LDConfig.ldr. LDraws metadata och licensattribution levereras genom
 befintligt bibliotek ([licensinformation](https://library.ldraw.org/documentation/licenses-and-legal/legal-information)).
-Rebrickable erbjuder nedladdningsbara CSV-kataloger och autentiserat API,
-men en tillräckligt verifierad aktuell licens för redistribution av
-Element ID-tabellen har inte fastställts här; ingen sådan data kopieras
-eller hämtas i runtime. BrickLink/Rebrickable-korsreferenser kommer enbart
-från LDraw, inte deras livekataloger. Täckningen av Element ID är därför
-avsiktligt liten, inte generell för byggbeskrivningar eller hela referensset.
-Nya verifierade poster kan tillföras i den versionshanterade filen.
+Rebrickables CSV-snapshot är valfri, lokalt importerad installationsdata för
+read-only Coverage. För modellimport kommer BrickLink/Rebrickable-korsreferenser
+fortfarande enbart från LDraw; den versionshanterade Element ID-tabellen för
+modellimport är avsiktligt liten. Ingen Rebrickable-data paketeras eller
+vidaredistribueras här; separat rätt till redistribution har inte fastställts.
 
 `preview_catalog_parts(model_id, query="", category=null, color=null,
 minimum_quantity=null, limit=6, offset=0, view="isometric")` återanvänder
