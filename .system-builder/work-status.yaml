@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: REPAIR-52501
+  recommended: DEV-063
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -515,4 +515,27 @@ steps:
 
   DEV-062:
     title: Självständigt modellbyggande och acceptanstest
+    status: planned
+
+  DEV-063:
+    title: Gemensam read-only katalog- och inventarieanalys
+    status: in_progress
+    verification:
+      local_coverage_and_identity: passed
+      full_mcp_postgres_container_ci: pending
+
+  DEV-064:
+    title: Setinventering och valfri Rebrickable-integration
+    status: planned
+
+  DEV-065:
+    title: Coverage i webbportalen
+    status: planned
+
+  DEV-066:
+    title: Coverage via MCP
+    status: planned
+
+  DEV-067:
+    title: Bred täckningsbaseline och prioritering
     status: planned

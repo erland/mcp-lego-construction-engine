@@ -1,0 +1,134 @@
+"""Read-only coverage diagnostics, not a proof of physical buildability."""
+from collections import Counter, defaultdict
+
+from app.library.categories import category_of
+from app.library.headers import release_of
+from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
+
+from .mechanics import FORMBLOCKS_COMMIT, supported_category
+from .part_identity import InventoryReference, element_mapping, references
+
+
+def _canonical_geometry(headers, part_id):
+    """Follow explicit aliases even for categories outside the placement catalog."""
+    seen = set()
+    while part_id in headers and part_id not in seen:
+        seen.add(part_id)
+        header = headers[part_id]
+        kind = kind_of(header)
+        if kind not in {KIND_ALIAS, KIND_MOVED}:
+            return part_id
+        if not header.first_reference:
+            break
+        part_id = moved_target(header)
+    return None
+
+
+def _identity(mechanics, row):
+    identifier = row.id.strip().casefold()
+    source = row.source
+    if source == 'element':
+        entries = [e for e in element_mapping()['entries'] if e['element_id'] == identifier]
+        if len(entries) != 1:
+            return ('ambiguous_identity' if entries else 'unknown_identity'), [], None
+        source, identifier = 'design', entries[0]['design_id']
+    raw = references(mechanics, source, identifier)
+    if not raw:
+        return ('missing_ldraw_reference' if source == 'ldraw' else 'unknown_identity'), [], None
+    targets = {_canonical_geometry(mechanics.catalog_headers, p) for p in raw}
+    if None in targets:
+        return 'unresolved_geometry', raw, None
+    if len(targets) != 1:
+        return 'ambiguous_identity', raw, None
+    return None, raw, targets.pop()
+
+
+def _describe(mechanics, part_id, expectations):
+    header = mechanics.catalog_headers[part_id]
+    category = category_of(header) or 'Unknown'
+    kind = kind_of(header)
+    result = {'part_id': part_id, 'description': header.description, 'category': category,
+              'catalog_kind': kind, 'connections': [], 'missing_expected_connections': [],
+              'completeness': 'not_verified'}
+    if kind != KIND_PART or not supported_category(header, category):
+        return {**result, 'status': 'unsupported_category'}
+    info = mechanics.info(part_id)
+    if not info.found or info.shape.bounds is None:
+        return {**result, 'status': 'unresolved_geometry'}
+    detected = sorted(mechanics.capabilities(part_id))
+    result['connections'] = detected
+    if part_id in expectations:
+        expected = expectations[part_id]
+        missing = sorted(set(expected['connections']) - set(detected))
+        result.update(expected_connections=sorted(set(expected['connections'])),
+                      expectation_source=expected['source'], missing_expected_connections=missing)
+        if missing and detected:
+            return {**result, 'status': 'partial'}
+        # Matching family names does not prove complete connector positions,
+        # orientations or multiplicities; never claim full mechanical support.
+        if not missing:
+            result['completeness'] = 'expected_families_detected'
+    return {**result, 'status': 'connections_detected' if detected else 'no_supported_connections'}
+
+
+def analyze_coverage(mechanics, rows=None, *, expectations=None):
+    """Analyze explicit source IDs or all canonical LDraw Part headers (rows=None).
+
+    Expectations are optional independently sourced family-level evidence, keyed by
+    canonical ID, with connections and a source string. No model or color needed.
+    Duplicate/colored rows are quantities of the same physical part type.
+    """
+    expectations = {} if expectations is None else expectations
+    if not isinstance(expectations, dict):
+        raise ValueError('Expectations must be keyed by canonical LDraw ID')
+    for part, evidence in expectations.items():
+        if (not isinstance(evidence, dict) or not isinstance(evidence.get('source'), str) or not evidence['source'].strip()
+                or not isinstance(evidence.get('connections'), list)
+                or not evidence['connections']
+                or not all(isinstance(c, str) and c for c in evidence['connections'])):
+            raise ValueError(f'Invalid connection expectations for {part}')
+    catalog_mode = rows is None
+    if catalog_mode:
+        rows = (dict(source='ldraw', id=p, quantity=1)
+                for p, h in mechanics.catalog_headers.items() if kind_of(h) == KIND_PART)
+    grouped = {}
+    for data in rows:
+        row = InventoryReference.model_validate(data)
+        if row.quantity == 0:
+            continue
+        status, candidates, part_id = _identity(mechanics, row)
+        key = ('part', part_id) if part_id is not None else (row.source, row.id.strip().casefold())
+        if key not in grouped:
+            grouped[key] = ({'part_id': None, 'category': 'Unknown', 'status': status,
+                             'connections': [], 'missing_expected_connections': [],
+                             'completeness': 'not_verified'} if status else
+                            _describe(mechanics, part_id, expectations))
+            grouped[key].update(quantity=0, inputs=[])
+        entry = grouped[key]
+        entry['quantity'] += row.quantity
+        entry['inputs'].append({'source': row.source, 'id': row.id, 'quantity': row.quantity, 'color': row.color,
+                                'ldraw_candidates': candidates})
+    parts = sorted(grouped.values(), key=lambda p: (p['category'].casefold(), p['part_id'] or '',
+                                                    p['inputs'][0]['source'], p['inputs'][0]['id']))
+    def counts(items):
+        unique, quantity, connections, missing = Counter(), Counter(), Counter(), Counter()
+        for item in items:
+            unique[item['status']] += 1
+            quantity[item['status']] += item['quantity']
+            connections.update(item['connections'])
+            missing.update(item['missing_expected_connections'])
+        return {'unique_parts': sum(unique.values()), 'quantity': sum(quantity.values()),
+                'unique_by_status': dict(sorted(unique.items())),
+                'quantity_by_status': dict(sorted(quantity.items())),
+                'connection_family_unique_counts': dict(sorted(connections.items())),
+                'missing_expected_family_unique_counts': dict(sorted(missing.items()))}
+    by_category = defaultdict(list)
+    for part in parts:
+        by_category[part['category']].append(part)
+    return {'scope': 'canonical_ldraw_parts' if catalog_mode else 'inventory',
+            'formblocks_commit': FORMBLOCKS_COMMIT,
+            'ldraw_latest_part_update': max((release_of(h) for h in mechanics.catalog_headers.values()), default=''),
+            'element_mapping_version': element_mapping()['version'],
+            'summary': counts(parts),
+            'categories': {k: counts(v) for k, v in sorted(by_category.items())},
+            'parts': parts}

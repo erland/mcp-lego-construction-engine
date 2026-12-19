@@ -100,3 +100,33 @@ Målet är att klienten ska kunna bygga självständigt med färre felaktiga val
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
 Nästa rekommenderade implementation: DEV-054 efter merge av planerings-PR. Starta inte nästa DEV förrän föregående är verifierat eller uttryckligen avgränsat.
+
+## Separat förändringsserie – Part Coverage Analysis
+
+Målet är bredare katalogstöd, inte specialkod för enskilda set. Coverage är
+read-only diagnostik i befintlig backend. Statistik ska skilja på
+katalogidentitet, geometrisk tillgång, detekterade mekaniska gränssnitt och
+oberoende verifierad fullständighet. Färg påverkar inte mekanisk täckning;
+antal och unika kanoniska deltyper redovisas separat. Kategorier utanför
+motorns tillåtna katalog ska inte försvinna ur nämnaren.
+
+- **DEV-063 – Gemensam analysfunktion:** explicit inventarium och hela
+  kanoniska LDraw-delkatalogen, aggregering per delkategori/status/kopplingsfamilj,
+  detaljer och källspårbarhet, manuell CLI. Använd befintlig identitetsmatchning
+  och mekanik. Ingen modellmutation, inga extra runtime-beroenden. Fullt
+  mekaniskt stöd får inte påstås från enbart detekterade familjer; delvis stöd
+  kräver oberoende förväntningar. Fokuserade regressionsprov och befintlig CI.
+- **DEV-064 – Setinventering:** valfri Rebrickable-integration, serverlagrad
+  nyckel, korrekt paginering, begränsningar och explicit källidentitet;
+  import utan nätberoende. Kontrollera villkor för cache och redistribution.
+- **DEV-065 – Coverage i portalen:** autentiserad analys av set/inventarium
+  eller katalog, status- och kategorifilter, detaljer och CSV/JSON-export.
+  Begränsa resursåtgång; undvik full kataloggenomgång i vanliga webbanrop.
+- **DEV-066 – MCP:** tunt read-only gränssnitt till samma analys, kompakt
+  summering, paginerade detaljer och explicita begränsningar.
+- **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
+  41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
+  jämför och prioritera generella mekaniska familjer. Kör full kataloganalys
+  på begäran snarare än i varje CI-körning.
+
+DEV-063 är oberoende av pågående praktisk modellbyggnadsacceptans.
