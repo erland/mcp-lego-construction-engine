@@ -304,7 +304,9 @@ class Mechanics:
             if category == 'wedge' or not underside or tube_only or recessed_only:
                 sockets = curved_sockets.sockets(
                     self.service, info, category, tube_only=tube_only,
-                    recessed_only=recessed_only)
+                    recessed_only=recessed_only,
+                    deep_bottom=(category == 'slope' and
+                                 bool(search(r'\binverted\b', part.description.casefold()))))
                 if sockets:
                     info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
         if (part is not None and info.found and part.category.casefold() == 'bar'

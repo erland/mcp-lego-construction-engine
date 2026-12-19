@@ -16,6 +16,7 @@ GRID = DATA['grid']
 STUD_RADIUS = 6.0
 CONTACT_TOLERANCE = 0.5
 RAY_COUNT = 16
+BRICK_HEIGHT = 24.0
 
 
 def grid_centres(low, high):
@@ -34,7 +35,29 @@ def grid_centres(low, high):
     return sorted(points)
 
 
-def supported_socket(mesh, x, y, z, bottom, *, partial):
+def radial_contacts(mesh, x, y, z):
+    """Sample radial clearance at an actual slice of the mesh."""
+    contacts = []
+    for i in range(RAY_COUNT):
+        a = i * tau / RAY_COUNT
+        direction = (cos(a), 0, sin(a))
+        distance = min((d for tri in mesh.triangles
+                        if (d := _ray_hit(tri, (x, y, z), direction)) is not None),
+                       default=float('inf'))
+        if distance < STUD_RADIUS - CONTACT_TOLERANCE:
+            return None
+        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
+            contacts.append(i)
+    return contacts
+
+
+def surrounds(contacts):
+    return len(contacts) >= 3 and max(
+        b - a for a, b in zip(contacts, contacts[1:] + [contacts[0] + RAY_COUNT])
+    ) < RAY_COUNT / 2
+
+
+def supported_socket(mesh, x, y, z, bottom, *, partial, deep_bottom=False):
     r = GRID['probe_radius']
     probes = ((x, z), (x + r, z), (x - r, z), (x, z + r), (x, z - r))
     if mesh.covered(x, z, y, GRID['plane_tolerance']):
@@ -44,34 +67,47 @@ def supported_socket(mesh, x, y, z, bottom, *, partial):
                                  bottom + GRID['probe_start'])
            for px, pz in probes):
         return False
-    if not mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - 6):
-        return False
+    shallow_roof = mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - 6)
+    if not shallow_roof:
+        # A normal brick-height inverted slope may have a deep open cavity:
+        # its mounting walls/ribs grip a stud near the bottom, not its roof.
+        # Only the actual bottom plane qualifies, with a roof within one
+        # brick height and stricter multi-height radial/entry evidence.
+        if (not deep_bottom or abs(y-bottom) > 1e-6
+                or not mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - BRICK_HEIGHT)):
+            return False
+        # Probe additional points inside the stud entry disk, including the
+        # rim neighbourhood, rather than accepting a blocked cavity.
+        for i in range(RAY_COUNT):
+            a = i * tau / RAY_COUNT
+            if mesh.crosses_vertical(x + (STUD_RADIUS-CONTACT_TOLERANCE)*cos(a),
+                                     z + (STUD_RADIUS-CONTACT_TOLERANCE)*sin(a),
+                                     y-GRID['probe_depth'], bottom+GRID['probe_start']):
+                return False
     # Require a bearing face at the proposed mounting plane.
     if not any(mesh.covered(x + dx, z + dz, y, GRID['plane_tolerance'])
                for dx, dz in ((8, 0), (-8, 0), (0, 8), (0, -8))):
         return False
-    origin = (x, y - GRID['ray_height'], z)
-    contacts = []
-    for i in range(RAY_COUNT):
-        a = i * tau / RAY_COUNT
-        direction = (cos(a), 0, sin(a))
-        distance = min((d for tri in mesh.triangles
-                        if (d := _ray_hit(tri, origin, direction)) is not None),
-                       default=float('inf'))
-        if distance < STUD_RADIUS - CONTACT_TOLERANCE:
-            return False
-        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
-            contacts.append(i)
+    contacts = radial_contacts(mesh, x, y - GRID['ray_height'], z)
+    if contacts is None:
+        return False
+    if not shallow_roof:
+        entrance = radial_contacts(mesh, x, y-.5, z)
+        upper = radial_contacts(mesh, x, y - (DATA['stud']['height'] - .5), z)
+        # No intrusion at any slice. Require actual surrounding grip at
+        # two depths and three cardinal contacts: the fourth may be a
+        # round bottom pin or a wall shared with the neighbouring cell.
+        return (entrance is not None and upper is not None
+                and all(surrounds(c) and len(set(c) & {0,4,8,12}) >= 3
+                        for c in (contacts, upper)))
     if not partial:
         return all(i in contacts for i in (0, 4, 8, 12))
     # A partial-wall socket needs close contacts surrounding the stud, not
     # merely one wall or a nearby edge. No open semicircle is permitted.
-    return len(contacts) >= 3 and max(
-        b - a for a, b in zip(contacts, contacts[1:] + [contacts[0] + RAY_COUNT])
-    ) < RAY_COUNT / 2
+    return surrounds(contacts)
 
 
-def sockets(service, info, category, *, tube_only=False, recessed_only=False):
+def sockets(service, info, category, *, tube_only=False, recessed_only=False, deep_bottom=False):
     walker, _ = service.walker()
     walk = walker.walk(info.name)
     if not walk.found or walk.missing or walk.cycles:
@@ -122,7 +158,8 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False):
                  for x, z in centres for y in levels
                  if (x, y, z) not in existing
                  and supported_socket(mesh, x, y, z, outline.bottom,
-                                      partial=category in {'tile', 'wedge'} or tube_only))
+                                      partial=category in {'tile', 'wedge'} or tube_only,
+                                      deep_bottom=deep_bottom))
 
 
 def clears_lower_stud(info, pose, stud):

@@ -155,6 +155,8 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   tvetydiga gjutformer. Verifiera med 60383, 60312 och 31088.
 - **CHANGE-COVERAGE-INVERTED-SLOPES:** undersök försänkta undersidesfästen
   med inre stoppringar och validera generella geometriregler, inklusive 3665a/b.
+  Kontrollera djupa bottenkaviteter på flera höjder och befintlig
+  kollisionsvalidering, utan att välja en tvetydig gjutform.
 - **CHANGE-COVERAGE-MINIFIG-HEAD:** verifiera generell huvud- och
   huvudbonadsfamilj med studs/hals/huvudbonadskoppling.
 - **CHANGE-COVERAGE-ASSEMBLIES:** källgrundade stela sammansättningar
