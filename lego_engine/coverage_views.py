@@ -27,7 +27,7 @@ def form(csrf, latest):
         '<p><label for="inventory">Eget inventarium (JSON, max 256 rader)</label>'
         '<textarea id="inventory" name="inventory" rows="4" placeholder="'
         + h('[{"source":"ldraw","id":"3023","quantity":4}]') + '"></textarea></p>'
-        '<details><summary>Oberoende förväntningar på kopplingsfamiljer (valfritt)</summary>'
+        '<details><summary>Komplettera automatiska LDraw-förväntningar (valfritt)</summary>'
         '<label for="expectations">Källbelagd JSON</label><textarea id="expectations" name="expectations" rows="4" placeholder="'
         + h('{"3004":{"connections":["top_stud"],"source":"oberoende facit"}}') + '"></textarea></details>'
         '<p>En analys åt gången. Hela katalogen kan ta lång tid; den körs i bakgrunden.</p>'
@@ -97,7 +97,7 @@ def render_result(report, key, status='', category='', number=1, support=None):
         '<div class="table-wrap"><table><thead><tr><th>Stödstatus</th><th>Deltyper</th><th>Antal</th></tr></thead>'
         '<tbody>' + status_rows + '</tbody></table></div>'
         '<p>Sannolikt stöd är en preliminär uppskattning: minst en stödd kopplingsfamilj och ingen känd brist. '
-        'Det är inte bevis för komplett mekaniskt stöd. Delvis stöd kräver oberoende källbelagda förväntningar. '
+        'Det är inte bevis för komplett mekaniskt stöd. Delvis stöd kräver källbelagda förväntningar. Automatiska LDraw-regler är inte uttömmande. '
         'Okänt stöd är inte konstaterat saknat stöd.</p>')
     metadata = (f'<p><strong>LDraw:</strong> {h(report["ldraw_latest_part_update"])} · '
                 f'<strong>FormBlocks:</strong> {h(report["formblocks_commit"])} · '
@@ -149,8 +149,9 @@ def render_result(report, key, status='', category='', number=1, support=None):
             f'<td>{h(", ".join(part["connections"]) or "—")}'
             + (f'<p>Saknas: {h(", ".join(part["missing_expected_connections"]))}</p>' if part['missing_expected_connections'] else '')
             + (f'<p>Förväntningar: {h(part["expectation_source"])}</p>' if part.get('expectation_source') else '')
+            + (f'<details><summary>Automatisk LDraw-evidens</summary><pre>{h(json.dumps(part["automatic_expectations"], ensure_ascii=False, indent=2))}</pre></details>' if part.get('automatic_expectations') else '')
             + ('<p>Kompletthet ej verifierad</p>' if part.get('completeness') != 'expected_families_detected'
-               else '<p>Angivna förväntade familjer detekterade; fysisk passning ej verifierad.</p>')
+               else '<p>Kända förväntade familjer detekterade; fysisk passning ej verifierad.</p>')
             + '</td></tr>')
     filters = (f'<form class="actions" method="get" action="{h(url)}#coverage-details">'
                '<label>Visa <select name="support">' + options(SUPPORT_FILTERS.items(), support) + '</select></label>'

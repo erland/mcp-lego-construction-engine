@@ -19,7 +19,7 @@ SUPPORT_BY_STATUS = {
 SUPPORT_FILTERS = {'gaps': 'Bitar att undersöka', 'all': 'Alla bitar', **SUPPORT_LABELS}
 PRIORITY = {'partial': 0, 'unsupported': 1, 'unknown': 2, 'likely_supported': 3}
 LIMITATION = ('Likely supported means at least one detected supported connection family and no known gap; '
-              'it is not proof of complete support. Partial requires independent expected-family evidence. '
+              'it is not proof of complete support. Partial requires source-grounded expected-family evidence, which is not exhaustive. '
               'Unknown identity or geometry is not proof of missing mechanical support.')
 
 

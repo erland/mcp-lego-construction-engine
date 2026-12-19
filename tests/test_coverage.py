@@ -39,7 +39,7 @@ class CoverageTest(unittest.TestCase):
         parts = {p['part_id']: p for p in report['parts'] if p['part_id']}
         self.assertEqual(parts['3023b']['quantity'], 5)
         self.assertIn('top_stud', parts['3023b']['connections'])
-        self.assertEqual(parts['3023b']['completeness'], 'not_verified')
+        self.assertEqual(parts['3023b']['completeness'], 'expected_families_detected')
         self.assertNotEqual(parts['86210']['category'], 'Unknown')
         self.assertIn(parts['86210']['status'], ('unsupported_category', 'no_supported_connections'))
         self.assertEqual(sum(c['quantity'] for c in report['categories'].values()), 15)
@@ -60,6 +60,22 @@ class CoverageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyze_coverage(self.mechanics, [row('3004')],
                              expectations={'3004': {'connections': known, 'source': ''}})
+
+    def test_automatic_expected_families_and_actual_hinge_gap(self):
+        report = analyze_coverage(self.mechanics, [row('3937'), row('6134'), row('3004')])
+        parts = {p['part_id']: p for p in report['parts']}
+        for identifier in ('3937', '6134'):
+            self.assertEqual(parts[identifier]['status'], 'partial')
+            self.assertIn('hinge_pivot', parts[identifier]['missing_expected_connections'])
+            self.assertEqual(parts[identifier]['automatic_expectations']['hinge_pivot']['kind'],
+                             'part_description')
+        self.assertIn('top_stud', parts['3004']['expected_connections'])
+        with patch.object(self.mechanics, 'capabilities', return_value=('top_stud',)):
+            part = analyze_coverage(self.mechanics, [row('3004')],
+                                    expectations={'3004': {'connections': ['top_stud'], 'source': 'manual'}})['parts'][0]
+        self.assertEqual(part['status'], 'partial')
+        self.assertIn('underside_stud_socket', part['missing_expected_connections'])
+        self.assertEqual(part['manual_expected_connections'], ['top_stud'])
 
     def test_catalog_mode_includes_unsupported_categories_excludes_aliases(self):
         headers = self.mechanics.catalog_headers

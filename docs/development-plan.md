@@ -147,6 +147,8 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
 - **CHANGE-COVERAGE-EXPECTED-FAMILIES:** källgrundade generella
   förväntningar på kopplingsfamiljer för bättre identifiering av delvis
   stöd utan individuella specialregler eller sänkta verifieringskrav.
+  Automatisk primitiv- och namnbaserad evidens med separata manuella
+  tillägg; verifiera mot 60312, 60383 och 31088 innan bred baseline.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys
