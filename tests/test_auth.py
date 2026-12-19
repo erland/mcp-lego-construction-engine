@@ -165,6 +165,53 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 401)
                 self.assertEqual(renew(http, fresh['refresh_token']).json()['error'], 'invalid_grant')
 
+    def test_web_coverage_real_inventory_auth_filters_and_exports(self):
+        from time import monotonic, sleep
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE, BOB}),
+                        frozenset({'https://chatgpt.com/'}))
+        with tempfile.TemporaryDirectory() as cache:
+            path = Path(cache)
+            oauth = GoogleOAuth(config, path / 'oauth', SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']).resolve(), path))
+            with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
+                self.assertEqual(http.get('/coverage').status_code, 303)
+                self.assertEqual(http.post('/coverage').status_code, 401)
+                self.assertEqual(http.get('/coverage/nope/json').status_code, 401)
+                def login(email):
+                    state = query(http.get('/login'))['state']
+                    self.assertEqual(http.get(CALLBACK, params={'code': email, 'state': state}).status_code, 303)
+                login(ALICE)
+                view = http.get('/coverage')
+                self.assertIn('Starta analys', view.text)
+                csrf = search(r'name="csrf" value="([^"]+)"', view.text).group(1)
+                form = {'csrf': csrf, 'scope': 'inventory', 'inventory': json.dumps([
+                    {'source':'ldraw','id':'3023','quantity':3}, {'source':'rebrickable','id':'not-a-real-id','quantity':2}])}
+                self.assertEqual(http.post('/coverage', data={**form,'csrf':'wrong'}).status_code, 403)
+                self.assertEqual(http.post('/coverage', data=form, headers={'Origin':'https://other.example'}).status_code, 403)
+                self.assertEqual(http.post('/coverage', data={**form,'inventory':'[]'}).status_code, 400)
+                result = http.post('/coverage', data=form)
+                self.assertEqual(result.status_code, 303)
+                url = result.headers['location']
+                deadline = monotonic()+30
+                while monotonic() < deadline:
+                    report = http.get(url+'/json')
+                    if report.status_code == 200:
+                        break
+                    sleep(.1)
+                self.assertEqual(report.status_code, 200, http.get(url).text)
+                self.assertEqual(report.json()['summary']['quantity'], 5)
+                page = http.get(url)
+                self.assertIn('Deldetaljer', page.text)
+                filtered = http.get(url+'/csv', params={'status':'unknown_identity'})
+                self.assertEqual(filtered.status_code, 200)
+                self.assertIn('not-a-real-id', filtered.text)
+                self.assertNotIn('3023', filtered.text)
+                self.assertEqual(http.get(url, params={'page':'oops'}).status_code, 400)
+                login(BOB)
+                self.assertEqual(http.get(url).status_code, 404)
+                self.assertEqual(http.get(url+'/json').status_code, 404)
+                self.assertEqual(http.get(url+'/csv').status_code, 404)
+
     def test_catalog_refresh_requires_portal_identity_and_csrf(self):
         from lego_engine.rebrickable_catalog import CatalogRefresh
         config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE}),

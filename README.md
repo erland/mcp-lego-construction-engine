@@ -75,7 +75,26 @@ positioner, antal kopplingar och fysisk passning inte verifierade.
 Ingen sådan komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
-Webbportal och MCP-exponering tillkommer i kommande steg.
+Webbportalen har länken **Täckningsanalys** från modellöversikten. Inloggade
+användare kan analysera ett LEGO-set, ett eget JSON-inventarium eller hela
+LDraw-katalogen. Välj omfattning, ange setnummer eller inventarium vid
+behov och starta analysen. Oberoende förväntningar kan anges som JSON
+i samma format som CLI:n. Resultatet visar totalt antal, status per
+kategori (LDraw och vid set även Rebrickable), deldetaljer med käll-ID:n,
+status- och kategorifilter samt sidindelning. En Rebrickable-kategoris
+filter matchar berörda grupperade deltyper; grupper kan innehålla flera
+käll-ID:n. CSV-export omfattar filtrerade delrader, JSON hela rapporten
+inklusive källmetadata.
+
+Analysen körs i en separat bakgrundsprocess med egen temporär cache,
+så att inga mekaniska kataloggenomgångar görs i vanliga webbanrop.
+En aktiv analys per serverprocess, 30 minuters tidsgräns, max 32 MiB
+per rapport och max tre senaste rapporter (en timmes livslängd, försvinner
+vid serveromstart). Resultat och export är synliga enbart för den
+inloggade användare som startade analysen; ladda om statussidan medan den
+körs. Inventarium max 256 rader och totalt en miljon delar. Hela katalogen
+kan ta lång tid: använd CLI om tids- eller storleksgränsen nås.
+MCP-exponering tillkommer i nästa steg.
 
 #### Analysera direkt från ett LEGO-setnummer
 
@@ -145,7 +164,7 @@ Data och databas distribueras inte i Git eller containerimage. Privat
 installation ansvarar för att aktuell användning följer Rebrickables
 villkor; rätt till vidarepublicering har inte fastställts. Övrig Coverage,
 `--inventory`, modellbyggande och serverstart fungerar utan katalog.
-Portal och MCP tillkommer i kommande steg.
+Webbportalens setanalys kräver en tillgänglig snapshot; MCP-exponering tillkommer.
 
 
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.

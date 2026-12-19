@@ -2,6 +2,7 @@
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 from html import escape
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -19,6 +20,8 @@ from .oauth_store import token_hash
 from .preview import PreviewUnavailable, preview
 from .thumbnail import ThumbnailCache
 from .rebrickable_catalog import CatalogError, CatalogRefresh, snapshot_metadata
+from .coverage_portal import CoverageJobs, MAX_FORM_BYTES, parse_job, filter_parts, csv_export, STATUS_LABELS
+from .coverage_views import form as coverage_form, render_result, status_page
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -51,6 +54,8 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .card-link{display:block;color:inherit;text-decoration:none}.card-link:hover h2{text-decoration:underline}
 .panel{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;margin:16px 0}
 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf;border-radius:8px}textarea{width:100%}
+.metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
 [hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
@@ -140,6 +145,7 @@ class Portal:
         self.logins = {}
         self.thumbnails = thumbnails if thumbnails is not None else ThumbnailCache()
         self.catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
+        self.coverage_jobs = CoverageJobs(engine.mechanics.root, self.catalog_refresh.database)
 
     async def login(self, request: Request):
         now = time()
@@ -236,7 +242,7 @@ class Portal:
             links.append(f'<a href="/?page={number + 1}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
-        content = '<p><a href="/catalog">Rebrickable-katalog</a></p>' + content
+        content = '<p><a href="/coverage">Täckningsanalys</a> · <a href="/catalog">Rebrickable-katalog</a></p>' + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
     async def catalog(self, request: Request):
@@ -275,6 +281,82 @@ class Portal:
             return PlainTextResponse('Invalid request', 403, headers=HEADERS)
         self.catalog_refresh.start()
         return RedirectResponse('/catalog', status_code=303, headers=HEADERS)
+
+    async def coverage(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        content = coverage_form(self.csrf(request.cookies[SESSION_COOKIE]), self.coverage_jobs.latest(identity[0]))
+        return page('Täckningsanalys', content, self.account(request, identity[1]))
+
+    async def start_coverage(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', 401, headers=HEADERS)
+        form = await self.read_form(request, max_bytes=MAX_FORM_BYTES)
+        if form is None:
+            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+        try:
+            spec = parse_job(form)
+        except ValueError as error:
+            return page('Ogiltig analys', f'<p>{escape(str(error))}</p><p><a href="/coverage">Tillbaka</a></p>',
+                        self.account(request, identity[1]), status=400)
+        key = self.coverage_jobs.start(identity[0], spec)
+        if key is None:
+            return page('Analys upptagen', '<p>En analys körs redan. Försök igen senare.</p>'
+                        '<p><a href="/coverage">Tillbaka</a></p>', self.account(request, identity[1]), status=409)
+        return RedirectResponse('/coverage/' + key, status_code=303, headers=HEADERS)
+
+    @staticmethod
+    def coverage_filters(request):
+        status, category, number = (request.query_params.get('status', ''),
+                                    request.query_params.get('category', ''),
+                                    request.query_params.get('page', '1'))
+        if (status and status not in STATUS_LABELS or len(category) > 250 or
+                not number.isascii() or not number.isdecimal() or len(number) > 6 or int(number) < 1):
+            raise ValueError('Invalid filters')
+        return status, category, int(number)
+
+    async def coverage_result(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        key = request.path_params['job_id']
+        job = self.coverage_jobs.get(identity[0], key)
+        if job is None:
+            return page('Analys saknas', '<p>Rapporten finns inte eller har löpt ut.</p><a href="/coverage">Ny analys</a>',
+                        self.account(request, identity[1]), status=404)
+        if job.state != 'complete':
+            content = status_page(job, key)
+        else:
+            try:
+                status, category, number = self.coverage_filters(request)
+            except ValueError:
+                return PlainTextResponse('Invalid filters', 400, headers=HEADERS)
+            content = await to_thread.run_sync(lambda: render_result(json.loads(job.report), key, status, category, number))
+        return page('Täckningsanalys', content, self.account(request, identity[1]))
+
+    async def coverage_export(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', 401, headers=HEADERS)
+        job = self.coverage_jobs.get(identity[0], request.path_params['job_id'])
+        if job is None or job.state != 'complete':
+            return PlainTextResponse('Report not available', 404, headers=HEADERS)
+        format = request.path_params['format']
+        if format == 'json':
+            data, media_type = job.report, 'application/json'
+        elif format == 'csv':
+            try:
+                status, category, _ = self.coverage_filters(request)
+            except ValueError:
+                return PlainTextResponse('Invalid filters', 400, headers=HEADERS)
+            data = await to_thread.run_sync(lambda: csv_export(filter_parts(json.loads(job.report), status, category)))
+            media_type = 'text/csv'
+        else:
+            return PlainTextResponse('Not found', 404, headers=HEADERS)
+        return Response(data, media_type=media_type, headers={
+            **HEADERS, 'Content-Disposition': f'attachment; filename="coverage.{format}"'})
 
     def account(self, request, email):
         return (f'<div class="account"><span>{escape(email)}</span><form method="post" action="/logout">'
@@ -428,11 +510,11 @@ class Portal:
                    f'<a href="/models/{escape(model_id)}">Avbryt</a></form></section>')
         return page('Radera modell', content, self.account(request, identity[1]))
 
-    async def read_form(self, request):
+    async def read_form(self, request, *, max_bytes=4096):
         token = request.cookies.get(SESSION_COOKIE)
         data = bytearray()
         async for chunk in request.stream():
-            if len(data) + len(chunk) > 4096:
+            if len(data) + len(chunk) > max_bytes:
                 return None
             data.extend(chunk)
         try:
