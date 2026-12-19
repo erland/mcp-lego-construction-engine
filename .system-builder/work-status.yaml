@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-063
+  recommended: DEV-064
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -519,14 +519,23 @@ steps:
 
   DEV-063:
     title: Gemensam read-only katalog- och inventarieanalys
-    status: in_progress
+    status: completed
     verification:
       local_coverage_and_identity: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 86b687cce7f5e3387f98669fd897bf1fd580c44d
+      workflow_run: 50451108892
 
   DEV-064:
     title: Setinventering och valfri Rebrickable-integration
-    status: planned
+    status: in_progress
+    verification:
+      local_mock_api_and_real_catalog: passed
+      local_coverage_and_identity_regressions: passed
+      full_mcp_postgres_container_ci: pending
+      live_rebrickable: pending_api_key
+    limitations:
+      redistribution_and_persistent_cache: not_verified_not_implemented
 
   DEV-065:
     title: Coverage i webbportalen

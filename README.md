@@ -75,7 +75,39 @@ positioner, antal kopplingar och fysisk passning inte verifierade.
 Ingen sådan komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
-Webbportal, setuppslag och MCP-exponering tillkommer i kommande steg.
+Webbportal och MCP-exponering tillkommer i kommande steg.
+
+#### Analysera direkt från ett LEGO-setnummer
+
+Ställ in `REBRICKABLE_API_KEY` som valfri hemlig miljövariabel på
+servern (i Coolify: under engine-tjänstens variabler). Nyckeln ska inte
+läggas i Git, kommandoradsargument eller rapporter. Utan nyckel fungerar
+befintlig katalog, inventarieimport och modellbyggande som tidigare.
+
+```bash
+python scripts/analyze-coverage.py --ldraw /path/to/ldraw --set 60383
+```
+
+Kort nummer normaliseras till `60383-1`; ange suffix för annan variant.
+Setinventeringen hämtas via [Rebrickable API v3](https://rebrickable.com/api/v3/docs/).
+Minifigurdelar efterfrågas; reservdelar exkluderas och antalet redovisas
+separat (ange `--include-spares` om de ska ingå). Färger räknas ihop för
+mekanisk analys, inte för färgmedveten modellimport. Rapporterade
+`external_ids.LDraw` och exakta lokala Rebrickable-nyckelord förenas som
+källbelägg. Alias får sammanföras men flera skilda eller saknade kandidater
+får inte gissas bort. Rebrickable-namn och kategori-ID bevaras även när
+LDraw-identitet saknas. Ingen automatisk ersättning med annan form eller
+odekorerad variant.
+
+Anrop sker endast på begäran till ett fast HTTPS-API; paginering,
+svarsvolym och väntetid är begränsade. Fel eller ofullständig inventering
+ger ett tydligt fel, inte en partiell rapport. Ingen permanent cache eller
+distribution av Rebrickable-katalogen införs; aktuell rätt att
+vidaredistribuera eller långtidscacha data är inte verifierad. Använd
+privat enligt gällande API-villkor. Befintlig `--inventory` är alternativet
+utan nät eller API-nyckel. API-klienten är testad med simulerade svar;
+liveanrop kräver egen nyckel. Portalens kommande exponering behöver
+dessutom serverövergripande anropsbegränsning.
 
 
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
@@ -179,9 +211,11 @@ LDraws LDConfig.ldr. LDraws metadata och licensattribution levereras genom
 befintligt bibliotek ([licensinformation](https://library.ldraw.org/documentation/licenses-and-legal/legal-information)).
 Rebrickable erbjuder nedladdningsbara CSV-kataloger och autentiserat API,
 men en tillräckligt verifierad aktuell licens för redistribution av
-Element ID-tabellen har inte fastställts här; ingen sådan data kopieras
-eller hämtas i runtime. BrickLink/Rebrickable-korsreferenser kommer enbart
-från LDraw, inte deras livekataloger. Täckningen av Element ID är därför
+Element ID-tabellen har inte fastställts här; ingen sådan tabell kopieras
+eller hämtas i modellbyggandets runtime. För modellimport kommer
+BrickLink/Rebrickable-korsreferenser enbart från LDraw; den separata
+read-only Coverage-analysen kan på begäran även använda Rebrickables
+API-korsreferenser. Täckningen av Element ID är därför
 avsiktligt liten, inte generell för byggbeskrivningar eller hela referensset.
 Nya verifierade poster kan tillföras i den versionshanterade filen.
 

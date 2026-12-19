@@ -24,7 +24,7 @@ def _canonical_geometry(headers, part_id):
     return None
 
 
-def _identity(mechanics, row):
+def _identity(mechanics, row, external_ids=()):
     identifier = row.id.strip().casefold()
     source = row.source
     if source == 'element':
@@ -32,14 +32,19 @@ def _identity(mechanics, row):
         if len(entries) != 1:
             return ('ambiguous_identity' if entries else 'unknown_identity'), [], None
         source, identifier = 'design', entries[0]['design_id']
-    raw = references(mechanics, source, identifier)
+    raw = sorted(set(references(mechanics, source, identifier)) | set(external_ids))
     if not raw:
         return ('missing_ldraw_reference' if source == 'ldraw' else 'unknown_identity'), [], None
-    targets = {_canonical_geometry(mechanics.catalog_headers, p) for p in raw}
-    if None in targets:
-        return 'unresolved_geometry', raw, None
+    # A missing referenced variant must not make another existing candidate
+    # look unique. Collapse explicit aliases only when they can be resolved.
+    targets = {_canonical_geometry(mechanics.catalog_headers, p) or p for p in raw}
     if len(targets) != 1:
         return 'ambiguous_identity', raw, None
+    target = next(iter(targets))
+    if target not in mechanics.catalog_headers:
+        return 'missing_ldraw_reference', raw, None
+    if any(_canonical_geometry(mechanics.catalog_headers, p) is None for p in raw):
+        return 'unresolved_geometry', raw, None
     return None, raw, targets.pop()
 
 
@@ -71,7 +76,7 @@ def _describe(mechanics, part_id, expectations):
     return {**result, 'status': 'connections_detected' if detected else 'no_supported_connections'}
 
 
-def analyze_coverage(mechanics, rows=None, *, expectations=None):
+def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_metadata=None):
     """Analyze explicit source IDs or all canonical LDraw Part headers (rows=None).
 
     Expectations are optional independently sourced family-level evidence, keyed by
@@ -87,6 +92,8 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None):
                 or not evidence['connections']
                 or not all(isinstance(c, str) and c for c in evidence['connections'])):
             raise ValueError(f'Invalid connection expectations for {part}')
+    # Optional per-request metadata supplied exclusively by the set inventory adapter.
+    rebrickable_metadata = rebrickable_metadata or {}
     catalog_mode = rows is None
     if catalog_mode:
         rows = (dict(source='ldraw', id=p, quantity=1)
@@ -96,7 +103,10 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None):
         row = InventoryReference.model_validate(data)
         if row.quantity == 0:
             continue
-        status, candidates, part_id = _identity(mechanics, row)
+        source_metadata = (rebrickable_metadata.get(row.id.strip().casefold())
+                           if row.source == 'rebrickable' else None)
+        status, candidates, part_id = _identity(mechanics, row,
+                                                source_metadata['ldraw_ids'] if source_metadata else ())
         key = ('part', part_id) if part_id is not None else (row.source, row.id.strip().casefold())
         if key not in grouped:
             grouped[key] = ({'part_id': None, 'category': 'Unknown', 'status': status,
@@ -106,8 +116,11 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None):
             grouped[key].update(quantity=0, inputs=[])
         entry = grouped[key]
         entry['quantity'] += row.quantity
-        entry['inputs'].append({'source': row.source, 'id': row.id, 'quantity': row.quantity, 'color': row.color,
-                                'ldraw_candidates': candidates})
+        input_entry = {'source': row.source, 'id': row.id, 'quantity': row.quantity, 'color': row.color,
+                       'ldraw_candidates': candidates}
+        if source_metadata is not None:
+            input_entry['rebrickable_metadata'] = source_metadata
+        entry['inputs'].append(input_entry)
     parts = sorted(grouped.values(), key=lambda p: (p['category'].casefold(), p['part_id'] or '',
                                                     p['inputs'][0]['source'], p['inputs'][0]['id']))
     def counts(items):
