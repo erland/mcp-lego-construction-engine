@@ -24,7 +24,9 @@ from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_
 from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
-ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
+ADDITIONAL_RIGID_CATEGORIES = frozenset({
+    'cone', 'cylinder', 'dish', 'exhaust', 'fence', 'plane', 'plant', 'rock', 'support', 'tail',
+})
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
     'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
