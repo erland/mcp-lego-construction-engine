@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-055
+  recommended: DEV-056
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -432,16 +432,28 @@ steps:
 
   DEV-055:
     title: Färgmedvetet inventarium
-    status: in_progress
+    status: completed
     verification:
       local_color_inventory_and_legacy_snapshot: passed
       local_mcp_construction_regression: passed
       local_http_portal_and_auth: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 238fb38396161b8df8f1900fa040d536b8e6cef2
+      workflow_run: 50389032028
 
   DEV-056:
     title: Identifiering av delar
-    status: planned
+    status: in_progress
+    verification:
+      local_source_identity_and_import: passed
+      local_numbered_catalog_preview: passed
+      local_mcp_construction_regression: passed
+      local_http_auth_and_ownership: passed
+      full_mcp_postgres_container_ci: pending
+    coverage:
+      element_mapping_version: "2026-12-19.1"
+      verified_element_ids: 11
+      full_element_catalog: not_available
 
   DEV-057:
     title: Placeringsdiagnostik

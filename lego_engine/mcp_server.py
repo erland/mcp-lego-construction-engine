@@ -25,7 +25,8 @@ from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
 from .thumbnail import PreviewView, ThumbnailCache
-from .part_preview import part_comparison
+from .part_preview import part_comparison, catalog_comparison
+from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
 from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import PlacementPreferences, RelativeConstraints
 from .part_transform import PartReplacement, PartTransform, MAX_CHANGES
@@ -58,7 +59,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. '
-        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. '
+        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
@@ -159,6 +160,50 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                                  min_size_ldu=min_size_ldu, max_size_ldu=max_size_ldu,
                                  allow_horizontal_rotation=allow_horizontal_rotation,
                                  minimum_quantity=minimum_quantity, color=color, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def resolve_inventory(rows: Annotated[list[InventoryReference],
+                                         Field(min_length=1, max_length=MAX_IMPORT_ROWS)]) -> dict[str, object]:
+        """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
+
+        Provide source, id (string), quantity and optional physical LDraw color.
+        Element IDs get color from the small versioned, source-evidenced mapping;
+        other sources require explicit color. Unknown, ambiguous, unsupported,
+        conflicting and duplicate combinations are reported individually. Do not
+        guess a match. Only complete=true returns a color_inventory array ready
+        for create_model. No model is created or modified.
+        """
+        owner()
+        return resolve_inventory_rows(engine, rows)
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_catalog_parts(model_id: str, query: str = '', category: str | None = None,
+                              color: Annotated[int, Field(strict=True, ge=0)] | None = None,
+                              minimum_quantity: Annotated[int, Field(strict=True, ge=1)] | None = None,
+                              limit: Annotated[int, Field(strict=True, ge=1, le=6)] = 6,
+                              offset: Annotated[int, Field(strict=True, ge=0)] = 0,
+                              view: PreviewView = 'isometric') -> list[TextContent | ImageContent]:
+        """Return a numbered PNG catalog page with matching metadata from list_parts.
+
+        Uses the model's allowed parts and inventory; color is the LDraw filter
+        and preview color (neutral if omitted for legacy/unlimited inventory).
+        Each tile has independent scale, not suitable for measuring relative size.
+        At most six catalog results per page. No parts are mounted.
+        """
+        rows = engine.list_parts(model_id, query, category, limit, offset,
+                                 minimum_quantity=minimum_quantity, color=color, owner=owner())
+        if not rows:
+            return [TextContent(type='text', text=json.dumps({'rows':[], 'offset':offset, 'view':view}))]
+        with thumbnails.lock:
+            entries, data = catalog_comparison(engine, rows, view=view, color=16 if color is None else color)
+        info = {'rows':entries, 'offset':offset, 'view':view, 'independent_scale':True,
+                'image_number':1, 'width':struct.unpack_from('>I',data,16)[0],
+                'height':struct.unpack_from('>I',data,20)[0]}
+        return [TextContent(type='text', text=json.dumps(info)), Image(data=data, format='png').to_image_content()]
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16) -> dict[str, object]:

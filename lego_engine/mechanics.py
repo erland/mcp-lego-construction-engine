@@ -151,6 +151,19 @@ class Mechanics:
                     matches[match.groups()].add(part_id)
         return matches
 
+    @cached_property
+    def design_ids(self):
+        """Explicit numeric LEGO keywords, without interpreting BI app or element IDs."""
+        matches = defaultdict(set)
+        for part_id, header in self.catalog_headers.items():
+            if kind_of(header) != KIND_PART:
+                continue
+            for keyword in header.keywords:
+                match = fullmatch(r'lego ([0-9]+)', keyword.casefold())
+                if match:
+                    matches[match.group(1)].add(part_id)
+        return matches
+
     @lru_cache(maxsize=1024)
     def catalog_part(self, part_id):
         """Resolve metadata, keeping existing native LDraw references intact."""

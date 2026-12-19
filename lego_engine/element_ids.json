@@ -1,0 +1,22 @@
+{
+  "version": "2026-12-19.1",
+  "sources": {
+    "ldraw": "https://www.ldraw.org/part-number-spec.html",
+    "lego_basic": "https://www.lego.com/en-gb/pick-and-build/pick-a-brick?elementGroup=EG00118",
+    "lego_curved": "https://www.lego.com/en-gb/pick-and-build/pick-a-brick?elementGroup=EG00119",
+    "lego_black": "https://www.lego.com/en-gb/pick-and-build/pick-a-brick?appearsIn=77249"
+  },
+  "entries": [
+    {"element_id":"4109995","design_id":"3004","ldraw_color":19,"source":"ldraw"},
+    {"element_id":"300421","design_id":"3004","ldraw_color":4,"source":"lego_basic"},
+    {"element_id":"4211098","design_id":"3005","ldraw_color":72,"source":"lego_basic"},
+    {"element_id":"302001","design_id":"3020","ldraw_color":15,"source":"lego_basic"},
+    {"element_id":"302201","design_id":"3022","ldraw_color":15,"source":"lego_basic"},
+    {"element_id":"302223","design_id":"3022","ldraw_color":1,"source":"lego_basic"},
+    {"element_id":"302301","design_id":"3023","ldraw_color":15,"source":"lego_basic"},
+    {"element_id":"6055065","design_id":"11477","ldraw_color":1,"source":"lego_curved"},
+    {"element_id":"6069984","design_id":"11477","ldraw_color":70,"source":"lego_curved"},
+    {"element_id":"6028813","design_id":"11477","ldraw_color":71,"source":"lego_curved"},
+    {"element_id":"6047276","design_id":"11477","ldraw_color":0,"source":"lego_black"}
+  ]
+}
