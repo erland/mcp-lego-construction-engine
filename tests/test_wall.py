@@ -1813,6 +1813,23 @@ class WallTest(unittest.TestCase):
                 Path(out).write_bytes(export['mpd'].encode())
 
     async def exercise_curved_sockets(self, call):
+        # Inverted slope with a non-grid bottom contour: all four inner
+        # sockets must mate, not just one inferred contact.
+        ref = {'model_id': (await call('create_model', allowed_parts=['3710','52501']))['model_id']}
+        base = await call('seed_part', expected_revision=0, part_id='3710', **ref)
+        rows = (await call('list_parts', **ref, query='52501'))['result']
+        self.assertIn('underside_stud_socket',rows[0]['connections'])
+        pose = await call('find_placements', **ref, expected_revision=1, part_id='52501',
+                          anchor_id=base['instance_id'], position_ldu=[0,-24,0], quarter_turns=[1])
+        self.assertEqual(len(pose['candidates']),1)
+        candidate = pose['candidates'][0]
+        diag = await call('diagnose_placement', **ref, expected_revision=1, part_id='52501',
+                          position_ldu=candidate['position_ldu'], rotation_ldraw=candidate['rotation_ldraw'])
+        self.assertTrue(diag['valid'])
+        self.assertEqual(len(diag['evidence']['matched_connections']),4)
+        await call('add_part', **ref, expected_revision=1, placement_id=candidate['placement_id'])
+        self.assertEqual((await call('inspect_model',**ref))['pieces'][-1]['contacts'],[base['instance_id']])
+
         parts = ('25269', '25269p01', '1748', '29119', '29120')
         model = (await call('create_model'))['model_id']
         for part in parts:

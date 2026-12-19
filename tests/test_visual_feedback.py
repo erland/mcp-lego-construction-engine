@@ -49,6 +49,11 @@ class VisualMcpTest(unittest.TestCase):
                         return
                     self.assertFalse(result.isError,result.content)
                     return result.structuredContent if result.structuredContent is not None else result.content
+                slope=await call('preview_part',part_id='52501',quarter_turns=[0],views=['bottom'],
+                                 show_connectors=True)
+                connectors=json.loads(slope[0].text)['connectors_local_ldu']
+                self.assertEqual({tuple(c['position_ldu']) for c in connectors if c['kind']=='anti_stud'},
+                                 {(0,24,z) for z in (-30,-10,10,30)})
                 matrix=[1,0,0,0,0,-1,0,1,0]
                 part_preview=await call('preview_part',part_id='3024',rotations_ldraw=[matrix],
                                         views=['top'],show_connectors=True)
