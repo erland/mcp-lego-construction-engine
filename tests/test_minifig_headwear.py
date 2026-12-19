@@ -56,7 +56,7 @@ class MinifigHeadwearTest(unittest.TestCase):
 
     def test_remaining_gaps_are_not_accepted(self):
         m = self.mechanics
-        self.assertIsNone(m.catalog_part('76382'))  # torso shortcut, next step
+        self.assertFalse(m.capabilities('76382'))  # body connection families, next step
         self.assertIsNone(m.catalog_part('973'))  # torso
         self.assertFalse(m.capabilities('10908'))  # visor without verified socket
         engine = Engine(m)
