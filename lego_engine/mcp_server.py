@@ -63,7 +63,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
         'Use the most recent revision for every placement, undo, preview and export. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
-        'For mirrored parts use find_symmetric_placements and add_placement_pair. '
+        'For mirrored parts use find_symmetric_placements and add_placement_pair. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
@@ -274,6 +274,49 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
                                       preferences=preferences, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def diagnose_placement(model_id: str, expected_revision: int, part_id: str, color: int = 16,
+                           position_ldu: PositionLDU | None = None,
+                           position_frame_ldu: PositionLDU | None = None,
+                           rotation_ldraw: RotationLDraw = (1,0,0,0,1,0,0,0,1),
+                           anchor_id: str | None = None, side_studs_only: bool = False,
+                           bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                           bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                           quarter_turns: list[int] | None = None,
+                           quarter_turns_frame: list[int] | None = None,
+                           anchor_top_region: TopRegion | None = None,
+                           anchor_quarter_turns: list[int] | None = None,
+                           constraints: RelativeConstraints | None = None,
+                           suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 0
+                           ) -> dict[str, object]:
+        """Explain a specific pose using the same validator as placement/commit.
+
+        Provide exactly one raw LDraw position [x,y,z] or model-frame position
+        [right,up,forward]. rotation_ldraw is an explicit proper rigid matrix
+        in LDraw coordinates, not relative to the frame. Optional bounds, turns,
+        anchor intent and constraints are hard filters (as in find_placements).
+        Checks report matched instance/connector pairs, raw collision evidence
+        and any accepted refinement, unknown geometry or no free contact.
+        Collision scanning stops at the first blocker; evidence lists are capped.
+        An optional radius (0–80 LDU) searches nearby verified poses under
+        the same hard filters and bounded search budget; at most 3 suggestions,
+        no placement IDs. Search the suggested pose again before mounting.
+        This call does not mutate parts, revision, inventory or candidate IDs.
+        """
+        raw_filter = PlacementFilter(bounds_ldu=bounds_ldu,quarter_turns=quarter_turns) if (
+            bounds_ldu is not None or quarter_turns is not None) else None
+        frame_filter = FrameFilter(bounds=bounds_frame_ldu,turns=quarter_turns_frame) if (
+            bounds_frame_ldu is not None or quarter_turns_frame is not None) else None
+        anchor_intent = AnchorIntent(anchor_top_region,tuple(anchor_quarter_turns) if anchor_quarter_turns is not None else None) if (
+            anchor_top_region is not None or anchor_quarter_turns is not None) else None
+        return engine.diagnose_placement(model_id,expected_revision,part_id,color,
+                   position_ldu=position_ldu,position_frame_ldu=position_frame_ldu,rotation_ldraw=rotation_ldraw,
+                   anchor_id=anchor_id,side_studs_only=side_studs_only,placement_filter=raw_filter,
+                   frame_filter=frame_filter,anchor_intent=anchor_intent,constraints=constraints,
+                   suggestion_radius_ldu=suggestion_radius_ldu,owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,

@@ -48,6 +48,7 @@ class WallTest(unittest.TestCase):
         await self.exercise_part_preview(call, session, all_parts)
         await self.exercise_identity_import(call, session)
         await self.exercise_model_frame(call, session)
+        await self.exercise_placement_diagnostics(call)
         await self.exercise_transform_parts(call, session)
         await self.exercise_pivot_rotation(call)
         await self.exercise_replace_parts(call)
@@ -205,6 +206,22 @@ class WallTest(unittest.TestCase):
         await self.exercise_claw_clips(call)
         await self.exercise_doors_windows(call)
         await self.exercise_side_studs(call)
+
+    async def exercise_placement_diagnostics(self, call):
+        ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
+        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020')
+        args = {**ref, 'expected_revision':1, 'part_id':'3024', 'anchor_id':seed['instance_id']}
+        before = await call('inspect_model', **ref)
+        exact = await call('diagnose_placement', **args, position_ldu=[10,-8,10])
+        self.assertTrue(exact['valid'])
+        self.assertEqual(exact['evidence']['matched_connections'][0]['instance_id'],seed['instance_id'])
+        collision = await call('diagnose_placement', **args, position_ldu=[10,0,10], suggestion_radius_ldu=20)
+        self.assertEqual(collision['reasons'],['collision'])
+        self.assertEqual(collision['suggestions'][0]['position_ldu'],[10,-8,10])
+        self.assertNotIn('placement_id',collision['suggestions'][0])
+        await call('diagnose_placement', **args, position_ldu=[10,-8,10],
+                   position_frame_ldu=[10,8,-10], expect_error='exactly one')
+        self.assertEqual(before,await call('inspect_model', **ref))
 
     async def exercise_model_frame(self, call, session):
         ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}

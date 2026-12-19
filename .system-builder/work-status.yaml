@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-056
+  recommended: DEV-057
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -443,13 +443,15 @@ steps:
 
   DEV-056:
     title: Identifiering av delar
-    status: in_progress
+    status: completed
     verification:
       local_source_identity_and_import: passed
       local_numbered_catalog_preview: passed
       local_mcp_construction_regression: passed
       local_http_auth_and_ownership: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 9bc2f6df360047893fa49c2fbb59e553d073978e
+      workflow_run: 50442245230
     coverage:
       element_mapping_version: "2026-12-19.1"
       verified_element_ids: 11
@@ -457,7 +459,11 @@ steps:
 
   DEV-057:
     title: Placeringsdiagnostik
-    status: planned
+    status: in_progress
+    verification:
+      local_exact_pose_and_readonly_diagnostics: passed
+      local_seated_stud_cavity_and_priority_regressions: passed
+      full_mcp_postgres_container_ci: pending
 
   DEV-058:
     title: Förbättrad visuell återkoppling
