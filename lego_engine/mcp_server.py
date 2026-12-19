@@ -24,6 +24,7 @@ from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
+from .rebrickable_catalog import CatalogRefresh
 from .thumbnail import PreviewView, ThumbnailCache, comparison_sheet
 from .visual_feedback import VisualSelection, select_scene, render_scene
 from .preview import mesh_bounds
@@ -39,7 +40,7 @@ ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 
-def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
+def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh=None) -> FastMCP:
     thumbnails = ThumbnailCache()
     settings = {}
     tool_meta = None
@@ -74,11 +75,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     ), **settings)
     if oauth is not None:
         server.custom_route(START, methods=['GET'])(oauth.start)
-        portal = Portal(engine, oauth, thumbnails)
+        portal = Portal(engine, oauth, thumbnails, catalog_refresh=catalog_refresh)
         server.custom_route(CALLBACK, methods=['GET'])(portal.callback)
         server.custom_route('/', methods=['GET'])(portal.home)
         server.custom_route('/login', methods=['GET'])(portal.login)
         server.custom_route('/logout', methods=['POST'])(portal.logout)
+        server.custom_route('/catalog', methods=['GET'])(portal.catalog)
+        server.custom_route('/catalog/refresh', methods=['POST'])(portal.refresh_catalog)
         server.custom_route('/models/{model_id}', methods=['GET'])(portal.detail)
         server.custom_route('/models/{model_id}/download', methods=['GET'])(portal.download)
         server.custom_route('/models/{model_id}/thumbnail', methods=['GET'])(portal.thumbnail)
@@ -619,8 +622,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None) -> FastMCP:
     return server
 
 
-def http_app(engine: Engine, oauth: GoogleOAuth):
-    app = server_for(engine, oauth).streamable_http_app()
+def http_app(engine: Engine, oauth: GoogleOAuth, catalog_refresh=None):
+    app = server_for(engine, oauth, catalog_refresh).streamable_http_app()
 
     app.add_middleware(OAuthRequestPolicy, resource=oauth.config.resource)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[urlsplit(oauth.config.origin).hostname])
@@ -661,7 +664,10 @@ def main():
     else:
         import uvicorn
 
-        uvicorn.run(http_app(engine, oauth), host=args.host, port=args.port,
+        catalog_refresh = CatalogRefresh()
+        if environ.get('REBRICKABLE_AUTO_INIT', '').casefold() == 'true':
+            catalog_refresh.start(only_if_missing=True)
+        uvicorn.run(http_app(engine, oauth, catalog_refresh), host=args.host, port=args.port,
                     access_log=False, proxy_headers=False)
 
 

@@ -6,10 +6,13 @@ from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Lock, Thread
+from time import monotonic
 
 DOWNLOADS = 'https://rebrickable.com/downloads/'
 CDN = 'https://cdn.rebrickable.com/media/downloads/'
@@ -138,7 +141,7 @@ def import_catalog(directory, destination=None):
 
 
 def download_catalog(directory):
-    """Explicit admin action only; no API calls or application-startup traffic."""
+    """Download only official bulk files; never use the Rebrickable API."""
     import httpx
     with httpx.Client(timeout=60, follow_redirects=False) as client:
         for table in TABLES:
@@ -157,6 +160,90 @@ def download_catalog(directory):
                 raise CatalogError(f'Download failed: {name}') from exc
 
 
+
+def snapshot_metadata(database=None):
+    """Read only the small snapshot manifest; never create a database."""
+    path = catalog_path(database)
+    if not path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+                raise CatalogError('Unsupported catalog schema')
+            metadata = json.loads(db.execute('SELECT metadata FROM snapshot').fetchone()[0])
+            if not isinstance(metadata.get('imported_at'), str) or set(metadata.get('files', {})) != set(TABLES):
+                raise CatalogError('Invalid catalog manifest')
+            return metadata
+    except (sqlite3.Error, OSError, TypeError, ValueError, AttributeError) as exc:
+        raise CatalogError('Local catalog unavailable or invalid') from exc
+
+
+def refresh_catalog(database=None, *, only_if_missing=False):
+    """Download and atomically import one snapshot; serialize across processes."""
+    import fcntl  # Managed downloads run in the Linux container (also macOS).
+    destination = catalog_path(database)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.with_name(destination.name + '.refresh.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise CatalogError('Catalog refresh already running') from exc
+        if only_if_missing and destination.is_file():
+            return snapshot_metadata(destination)
+        with TemporaryDirectory() as directory:
+            download_catalog(directory)
+            return import_catalog(directory, destination)
+
+
+class CatalogRefresh:
+    """One bounded background refresh per server, shared by deploy and portal."""
+
+    COOLDOWN_SECONDS = 300
+
+    def __init__(self, database=None):
+        self.database = catalog_path(database)
+        self._lock = Lock()
+        self._running = False
+        self._error = False
+        self._retry_after = 0.0
+
+    def start(self, *, only_if_missing=False):
+        with self._lock:
+            if only_if_missing and self.database.is_file():
+                return False
+            if self._running or monotonic() < self._retry_after:
+                return False
+            self._running = True
+            self._error = False
+            try:
+                Thread(target=self._run, args=(only_if_missing,), daemon=True,
+                       name='rebrickable-refresh').start()
+            except RuntimeError:
+                self._running = False
+                self._error = True
+                self._retry_after = monotonic() + self.COOLDOWN_SECONDS
+                return False
+            return True
+
+    def _run(self, only_if_missing):
+        failed = False
+        try:
+            refresh_catalog(self.database, only_if_missing=only_if_missing)
+        except Exception:
+            failed = True
+            logging.getLogger(__name__).exception('Rebrickable catalog refresh failed')
+        finally:
+            with self._lock:
+                self._running = False
+                self._error = failed
+                self._retry_after = monotonic() + self.COOLDOWN_SECONDS
+
+    def status(self):
+        with self._lock:
+            return {'running': self._running, 'failed': self._error,
+                    'can_refresh': not self._running and monotonic() >= self._retry_after}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -166,9 +253,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.download:
-            with TemporaryDirectory() as directory:
-                download_catalog(directory)
-                result = import_catalog(directory, args.database)
+            result = refresh_catalog(args.database)
         else:
             result = import_catalog(args.source_dir, args.database)
     except (CatalogError, OSError) as exc:

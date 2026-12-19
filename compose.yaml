@@ -45,6 +45,7 @@ services:
       GOOGLE_ALLOWED_EMAILS: ${GOOGLE_ALLOWED_EMAILS:?Set the Google allowlist}
       MCP_OAUTH_REDIRECT_URIS: ${MCP_OAUTH_REDIRECT_URIS:?Set the MCP client callback URLs}
       LEGO_LDRAW_ARCHIVE: ${LEGO_LDRAW_ARCHIVE:-}
+      REBRICKABLE_AUTO_INIT: ${REBRICKABLE_AUTO_INIT:-true}
       REBRICKABLE_CATALOG_PATH: /data/rebrickable/catalog.sqlite3
     expose:
       - '8000'

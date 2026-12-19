@@ -121,7 +121,10 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   delset, reservdelar och explicit källidentitet. Återanvänd samma Coverage;
   inga API-anrop eller nycklar vid uppslag. Exakta LDraw-nyckelord och
   dokumenterade design-ID används, osäkerhet bevaras. Katalogen paketeras
-  inte; installationen ansvarar för användningsvillkor.
+  inte; installationen ansvarar för användningsvillkor. Initiera saknad
+  snapshot i bakgrunden vid deploy; återanvänd befintlig katalog.
+  Autentiserad katalogstatus och manuell, begränsad bakgrundsuppdatering
+  från portalen. Misslyckad hämtning blockerar inte servern.
 - **DEV-065 – Coverage i portalen:** autentiserad analys av set/inventarium
   eller katalog, status- och kategorifilter, detaljer och CSV/JSON-export.
   Begränsa resursåtgång; undvik full kataloggenomgång i vanliga webbanrop.

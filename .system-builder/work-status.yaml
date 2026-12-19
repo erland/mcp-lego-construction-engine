@@ -533,12 +533,18 @@ steps:
       local_csv_fixture_tests: passed
       local_coverage_and_identity_regressions: passed
       local_real_csv_import_and_three_sets: passed
+      previous_csv_implementation_ci:
+        commit: 0f412ddc8e896df96ef03d7313003ed5a3753242
+        workflow_run: 50481419971
+        result: passed
+      local_deploy_init_and_refresh: passed
+      local_refresh_portal_auth_csrf: passed
       full_mcp_postgres_container_ci: pending
       live_bulk_download: pending_environment
     limitations:
       redistribution_rights: not_verified_no_catalog_distribution
       ldraw_identity: unresolved_and_ambiguous_reported
-      scheduled_refresh: operator_managed
+      scheduled_refresh: manual_portal_or_operator
 
   DEV-065:
     title: Coverage i webbportalen

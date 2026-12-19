@@ -5,8 +5,13 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from shutil import copyfile
+from threading import Event
+from time import monotonic, sleep
+from unittest.mock import patch
 
-from lego_engine.rebrickable_catalog import TABLES, CatalogError, import_catalog
+from lego_engine.rebrickable_catalog import (TABLES, CatalogError, CatalogRefresh,
+                                             import_catalog, refresh_catalog, snapshot_metadata)
 from lego_engine.set_inventory import SetInventoryError, analyze_set_coverage, fetch_set_inventory, normalize_set_number
 
 
@@ -87,6 +92,78 @@ class SetInventoryTest(FixtureMixin, unittest.TestCase):
         with self.assertRaises(CatalogError):
             import_catalog(self.root, self.database)
         self.assertEqual(original, self.database.read_bytes())
+
+    def test_deploy_reuses_existing_snapshot(self):
+        controller = CatalogRefresh(self.database)
+        with patch('lego_engine.rebrickable_catalog.download_catalog') as download:
+            self.assertFalse(controller.start(only_if_missing=True))
+            self.assertEqual(refresh_catalog(self.database, only_if_missing=True),
+                             snapshot_metadata(self.database))
+            download.assert_not_called()
+        self.assertTrue(controller.status()['can_refresh'])
+
+    def test_missing_snapshot_background_and_manual_refresh(self):
+        destination = self.root / 'new.sqlite3'
+        controller = CatalogRefresh(destination)
+        started, release = Event(), Event()
+
+        def mock_download(directory):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError('Test timed out')
+            for table in TABLES:
+                name = table + '.csv.gz'
+                copyfile(self.root / name, Path(directory) / name)
+
+        with patch('lego_engine.rebrickable_catalog.download_catalog', side_effect=mock_download) as download:
+            try:
+                self.assertTrue(controller.start(only_if_missing=True))
+                self.assertTrue(started.wait(5))
+                self.assertTrue(controller.status()['running'])
+                self.assertFalse(controller.start())
+                self.assertIsNone(snapshot_metadata(destination))
+                with self.assertRaisesRegex(CatalogError, 'already running'):
+                    refresh_catalog(destination)
+            finally:
+                release.set()
+            deadline = monotonic() + 5
+            while controller.status()['running'] and monotonic() < deadline:
+                sleep(.01)
+            self.assertFalse(controller.status()['running'])
+            self.assertFalse(controller.status()['failed'])
+            self.assertFalse(controller.start())  # cooldown
+            self.assertFalse(controller.start(only_if_missing=True))
+            download.assert_called_once()
+        self.assertEqual(snapshot_metadata(destination)['files']['sets']['rows'], 2)
+
+    def test_manual_refresh_replaces_existing_snapshot(self):
+        original = self.database.read_bytes()
+        self.write_fixture(sets=[('42-1', 'Updated root', 2025, 1, 10), FIXTURE['sets'][1]])
+
+        def mock_download(directory):
+            self.assertEqual(self.database.read_bytes(), original)
+            for table in TABLES:
+                name = table + '.csv.gz'
+                copyfile(self.root / name, Path(directory) / name)
+
+        with patch('lego_engine.rebrickable_catalog.download_catalog', side_effect=mock_download):
+            result = refresh_catalog(self.database)
+        self.assertEqual(result, snapshot_metadata(self.database))
+        self.assertEqual(fetch_set_inventory('42', database=self.database)['set_name'], 'Updated root')
+
+    def test_refresh_failure_retains_previous_snapshot(self):
+        original = self.database.read_bytes()
+        controller = CatalogRefresh(self.database)
+        with patch('lego_engine.rebrickable_catalog.download_catalog', side_effect=CatalogError('offline')):
+            with self.assertLogs('lego_engine.rebrickable_catalog', level='ERROR'):
+                self.assertTrue(controller.start())
+                deadline = monotonic() + 5
+                while controller.status()['running'] and monotonic() < deadline:
+                    sleep(.01)
+        self.assertFalse(controller.status()['running'])
+        self.assertTrue(controller.status()['failed'])
+        self.assertFalse(controller.start())
+        self.assertEqual(self.database.read_bytes(), original)
 
     def test_cycle_and_missing_nested_inventory(self):
         self.write_fixture(inventory_sets=[(2, '42-1', 1)])

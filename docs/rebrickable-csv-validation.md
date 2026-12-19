@@ -51,3 +51,21 @@ LDRAW_ROOT=/path/to/ldraw PYTHONPATH=/path/to/formblocks/backend python -m unitt
 6 nya fokuserade syntetiska tester, 4 Coverage- och 3 identitetsregressioner
 PASS lokalt. Livehämtning från CDN och full container/PostgreSQL/MCP-CI
 återstår; ingen licens för redistribution påstås.
+
+## Komplettering – deploy och webbuppdatering
+
+Efter godkänd CI för den första CSV-implementationen (commit
+`0f412ddc8e896df96ef03d7313003ed5a3753242`, körning 50481419971) ändrades
+driftsättningen: automatisk initiering av saknad katalog i en bakgrundstråd,
+ingen nedladdning för befintlig snapshot, samt autentiserad och CSRF-skyddad
+manuell webbuppdatering med delad status. Ingen separat tjänst eller
+schemaläggare. Samtidiga hämtningar avvisas, och webbservern tillåter en ny
+uppdatering först fem minuter efter föregående försök.
+
+Fyra fokuserade katalogtester (återanvändning, bakgrundsinitiering och
+samtidig hämtning, lyckad respektive misslyckad uppdatering) samt ett HTTP-test för
+autentisering, CSRF, origin och uppdateringsstart tillkom. Alla tio
+katalogtester och fem lokalt körbara HTTP/autentiseringstester passerade.
+Tre PostgreSQL-tester hoppades över lokalt. CI:s container-smoke stänger
+av automatisk hämtning för att inte belasta Rebrickable. Full CI för
+kompletteringen och verklig CDN-hämtning återstår.

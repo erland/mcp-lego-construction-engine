@@ -1,4 +1,4 @@
-"""Private, read-only model portal sharing the MCP identity and model store."""
+"""Private model and catalog portal sharing the MCP identity and model store."""
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 from hashlib import sha256
@@ -18,6 +18,7 @@ from .auth import CALLBACK, GOOGLE_AUTHORIZE, LOGIN_SECONDS, NO_CACHE, SESSION_S
 from .oauth_store import token_hash
 from .preview import PreviewUnavailable, preview
 from .thumbnail import ThumbnailCache
+from .rebrickable_catalog import CatalogError, CatalogRefresh, snapshot_metadata
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -40,6 +41,7 @@ main{max-width:1060px;margin:0 auto;padding:32px 20px 56px}
 h1{font-size:clamp(1.6rem,4vw,2.25rem);line-height:1.15;letter-spacing:-.035em;margin:0 0 20px}
 a{color:#185b77}a:focus-visible,button:focus-visible{outline:3px solid #eaaa39;outline-offset:3px}
 button,.button{font:inherit;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;background:#235c72;color:#fff;text-decoration:none;display:inline-block;font-weight:650}
+button:disabled{opacity:.55;cursor:not-allowed}
 header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .login,.empty{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:28px;max-width:520px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
@@ -130,13 +132,14 @@ class WebSessions:
 
 
 class Portal:
-    def __init__(self, engine, oauth, thumbnails=None):
+    def __init__(self, engine, oauth, thumbnails=None, *, catalog_refresh=None):
         self.engine = engine
         self.oauth = oauth
         self.config = oauth.config
         self.sessions = WebSessions(engine.storage, self.config.origin)
         self.logins = {}
         self.thumbnails = thumbnails if thumbnails is not None else ThumbnailCache()
+        self.catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
 
     async def login(self, request: Request):
         now = time()
@@ -233,7 +236,45 @@ class Portal:
             links.append(f'<a href="/?page={number + 1}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
+        content = '<p><a href="/catalog">Rebrickable-katalog</a></p>' + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
+
+    async def catalog(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        state = self.catalog_refresh.status()
+        try:
+            metadata = await to_thread.run_sync(snapshot_metadata, self.catalog_refresh.database)
+        except CatalogError:
+            metadata = None
+        if metadata:
+            description = f'<p>Senaste import: <time>{escape(metadata["imported_at"])}</time></p>'
+        else:
+            description = '<p>Ingen användbar katalog har importerats ännu.</p>'
+        if state['running']:
+            description += '<p role="status">Uppdatering pågår. Ladda om sidan för aktuell status.</p>'
+        elif state['failed']:
+            description += '<p role="status">Uppdateringen misslyckades. En tidigare katalog behålls om den finns.</p>'
+        if not state['running'] and not state['can_refresh']:
+            description += '<p>En ny uppdatering kan startas tidigast fem minuter efter föregående försök.</p>'
+        disabled = '' if state['can_refresh'] else ' disabled'
+        csrf = self.csrf(request.cookies[SESSION_COOKIE])
+        content = (f'<section class="panel">{description}'
+                   f'<form class="actions" method="post" action="/catalog/refresh">'
+                   f'<input type="hidden" name="csrf" value="{csrf}">'
+                   f'<button type="submit"{disabled}>Uppdatera katalog</button>'
+                   '<a href="/catalog">Ladda om status</a></form></section>'
+                   '<p><a href="/">Till modellöversikten</a></p>')
+        return page('Rebrickable-katalog', content, self.account(request, identity[1]))
+
+    async def refresh_catalog(self, request: Request):
+        if await self.identity(request) is None:
+            return PlainTextResponse('Authentication required', 401, headers=HEADERS)
+        if await self.read_form(request) is None:
+            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+        self.catalog_refresh.start()
+        return RedirectResponse('/catalog', status_code=303, headers=HEADERS)
 
     def account(self, request, email):
         return (f'<div class="account"><span>{escape(email)}</span><form method="post" action="/logout">'

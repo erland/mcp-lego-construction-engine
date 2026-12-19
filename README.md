@@ -94,8 +94,27 @@ python -m lego_engine.rebrickable_catalog --download --database /path/to/catalog
 python scripts/analyze-coverage.py --ldraw /path/to/ldraw --set 60383 --rebrickable-catalog /path/to/catalog.sqlite3
 ```
 
-I Coolify: kör följande i engine-containerns terminal (befintlig persistent
-`engine-data:/data` används, som containeranvändaren, inte root):
+I Coolify hämtas och importeras katalogen automatiskt första gången
+engine startar utan lokal snapshot. Hämtningen körs i bakgrunden och
+blockerar inte modellbyggande eller MCP-servern. Vid senare deployments
+återanvänds snapshot i den befintliga persistenta volymen
+`engine-data:/data`. Ingen automatisk hämtning vid analys. Om
+hämtningen misslyckas fortsätter servern att fungera; setanalys är
+otillgänglig tills katalogen installerats. Nästa start försöker igen
+om snapshot saknas. Sätt `REBRICKABLE_AUTO_INIT=false` för installationer
+som inte ska göra automatisk hämtning (t.ex. CI).
+
+I den inloggade webbportalen finns länken **Rebrickable-katalog** från
+modellöversikten. Där visas senaste importtid, eventuell pågående eller
+misslyckad uppdatering och knappen **Uppdatera katalog**. Den startar
+hämtning i bakgrunden. Alla tillåtna webbkonton får uppdatera den gemensamma
+installationskatalogen. En uppdatering åt gången och fem minuters paus efter
+avslutat försök begränsar belastningen. Ladda om statussidan för aktuellt läge.
+Katalogen är fortfarande tillgänglig under uppdatering, och misslyckad import
+ersätter inte föregående snapshot. Ingen periodisk hämtning som standard.
+
+Alternativt kan administratören köra följande i engine-containerns terminal
+(som containeranvändaren, inte root):
 
 ```bash
 python -m lego_engine.rebrickable_catalog --download
@@ -103,11 +122,9 @@ python -m lego_engine.rebrickable_catalog --download
 
 Standarddatabas i containern är `/data/rebrickable/catalog.sqlite3`.
 Lokalt kan `REBRICKABLE_CATALOG_PATH` eller CLI-argument användas.
-Kör samma importkommando vid uppdatering, manuellt eller via installationens
-schemaläggare exempelvis veckovis. Ingen automatisk hämtning vid start eller
-analys. En komplett validerad SQLite-snapshot ersätter den gamla atomiskt;
-misslyckad import behåller tidigare snapshot. Rapporten innehåller importtid,
-filernas SHA-256 och valda inventeringsversioner.
+De nedladdade råfilerna är temporära; den validerade SQLite-snapshoten
+bevaras. Rapporten innehåller importtid, filernas SHA-256 och valda
+inventeringsversioner.
 
 Kort setnummer normaliseras till `60383-1`; ange suffix för annan variant.
 Senaste inventeringsversionen väljs per set/minifigur. Minifigurer och

@@ -3,6 +3,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 export ENGINE_IMAGE=$1
+# Exercise container startup without fetching third-party bulk data in CI.
+export REBRICKABLE_AUTO_INIT=false
 export MCP_PUBLIC_ORIGIN=https://lego.example.org
 export GOOGLE_CLIENT_ID=test-client GOOGLE_CLIENT_SECRET=local-test-value
 export GOOGLE_ALLOWED_EMAILS=test@example.org

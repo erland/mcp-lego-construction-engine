@@ -8,6 +8,7 @@ import tempfile
 from time import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 from re import search
@@ -163,6 +164,35 @@ class HttpAuthTest(unittest.TestCase):
             with running as http:
                 self.assertEqual(tool(http, fresh['access_token'], 'list_models').status_code, 401)
                 self.assertEqual(renew(http, fresh['refresh_token']).json()['error'], 'invalid_grant')
+
+    def test_catalog_refresh_requires_portal_identity_and_csrf(self):
+        from lego_engine.rebrickable_catalog import CatalogRefresh
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({ALICE}),
+                        frozenset({'https://chatgpt.com/'}))
+        with tempfile.TemporaryDirectory() as cache:
+            path = Path(cache)
+            oauth = GoogleOAuth(config, path / 'oauth', SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']).resolve(), path))
+            refresh = CatalogRefresh(path / 'catalog.sqlite3')
+            with TestClient(http_app(engine, oauth, refresh), base_url=ORIGIN, follow_redirects=False) as http:
+                with patch.object(refresh, 'start', return_value=True) as start:
+                    self.assertEqual(http.get('/catalog').status_code, 303)
+                    self.assertEqual(http.post('/catalog/refresh').status_code, 401)
+                    state = query(http.get('/login'))['state']
+                    self.assertEqual(http.get(CALLBACK, params={'code': ALICE, 'state': state}).status_code, 303)
+                    self.assertIn('Rebrickable-katalog', http.get('/').text)
+                    catalog = http.get('/catalog')
+                    self.assertIn('Uppdatera katalog', catalog.text)
+                    self.assertIn('Ingen användbar katalog', catalog.text)
+                    csrf = search(r'name="csrf" value="([^"]+)"', catalog.text).group(1)
+                    self.assertEqual(http.post('/catalog/refresh', data={'csrf': 'wrong'}).status_code, 403)
+                    self.assertEqual(http.post('/catalog/refresh', data={'csrf': csrf},
+                                               headers={'Origin': 'https://other.example'}).status_code, 403)
+                    start.assert_not_called()
+                    response = http.post('/catalog/refresh', data={'csrf': csrf}, headers={'Origin': ORIGIN})
+                    self.assertEqual(response.status_code, 303)
+                    self.assertEqual(response.headers['location'], '/catalog')
+                    start.assert_called_once_with()
 
     def test_web_portal(self):
         self.exercise_portal(False)
