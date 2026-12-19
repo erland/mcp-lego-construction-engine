@@ -1,0 +1,121 @@
+"""CSV catalog and offline set coverage regression tests using synthetic data."""
+import csv
+import gzip
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from lego_engine.rebrickable_catalog import TABLES, CatalogError, import_catalog
+from lego_engine.set_inventory import SetInventoryError, analyze_set_coverage, fetch_set_inventory, normalize_set_number
+
+
+FIXTURE = {
+    'themes': [(1, 'Test theme', '')],
+    'colors': [(1, 'Test color', '123456', 'False'), (2, 'Other', '654321', 'False')],
+    'part_categories': [(1, 'Test parts')],
+    'parts': [('alpha', 'Alpha', 1, 'Plastic'), ('beta', 'Beta', 1, 'Plastic'),
+              ('unknown', 'Unknown', 1, 'Plastic'), ('3004', 'No evidence', 1, 'Plastic')],
+    'sets': [('42-1', 'Root', 2025, 1, 10), ('43-1', 'Child', 2025, 1, 1)],
+    'minifigs': [('fig-1', 'Fig', 2)],
+    'inventories': [(1, 1, '42-1'), (2, 2, '42-1'), (3, 1, '43-1'), (4, 1, 'fig-1')],
+    'inventory_parts': [(1, 'alpha', 1, 99, 'False'), (2, 'alpha', 1, 2, 'False'),
+                        (2, 'alpha', 1, 1, 'True'), (2, '3004', 1, 1, 'False'),
+                        (2, 'unknown', 1, 1, 'False'), (3, 'alpha', 1, 1, 'False'),
+                        (4, 'beta', 1, 2, 'False'), (4, 'beta', 1, 1, 'True')],
+    'inventory_minifigs': [(2, 'fig-1', 2)],
+    'inventory_sets': [(2, '43-1', 2)],
+    'elements': [('100', 'alpha', 1, '3023'), ('101', 'alpha', 2, '3004'),
+                 ('102', 'beta', 1, '3004'), ('103', 'unknown', 1, '')],
+    'part_relationships': [('M', 'unknown', 'alpha')],
+}
+
+
+class FixtureMixin:
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.database = self.root / 'catalog.sqlite3'
+        self.write_fixture()
+        import_catalog(self.root, self.database)
+
+    def write_fixture(self, **overrides):
+        for table, definitions in TABLES.items():
+            columns = [d.split()[0] for d in definitions if not d.startswith('UNIQUE(')]
+            with gzip.open(self.root / f'{table}.csv.gz', 'wt', newline='', encoding='utf-8') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(columns)
+                writer.writerows(overrides.get(table, FIXTURE[table]))
+
+class SetInventoryTest(FixtureMixin, unittest.TestCase):
+    def test_normalization(self):
+        self.assertEqual(normalize_set_number(' 42 '), '42-1')
+        self.assertEqual(normalize_set_number('42-2'), '42-2')
+        for bad in ('', '../sets', '42-0', '42?x=x', '４２'):
+            with self.assertRaises(SetInventoryError):
+                normalize_set_number(bad)
+
+    def test_versions_nested_quantities_spares_and_color_specific_design(self):
+        inventory = fetch_set_inventory('42', database=self.database)
+        self.assertEqual(inventory['inventory_versions']['42-1']['version'], 2)
+        self.assertEqual(inventory['rows'], [
+            {'source': 'rebrickable', 'id': p, 'quantity': q}
+            for p, q in [('3004', 1), ('alpha', 4), ('beta', 4), ('unknown', 1)]])
+        self.assertEqual(inventory['excluded_spare_quantity'], 3)
+        self.assertEqual(inventory['part_metadata']['alpha']['design_ids'], ['3023'])
+        self.assertEqual(len(inventory['catalog_files']), 12)
+        with_spares = fetch_set_inventory('42', database=self.database, include_spares=True)
+        self.assertEqual(sum(r['quantity'] for r in with_spares['rows']), 13)
+        self.assertEqual(with_spares['excluded_spare_quantity'], 0)
+
+    def test_missing_database_and_set(self):
+        missing = self.root / 'none.sqlite3'
+        with self.assertRaises(SetInventoryError):
+            fetch_set_inventory('42', database=missing)
+        self.assertFalse(missing.exists())
+        with self.assertRaises(SetInventoryError):
+            fetch_set_inventory('99', database=self.database)
+
+    def test_failed_import_preserves_snapshot(self):
+        original = self.database.read_bytes()
+        (self.root / 'parts.csv.gz').unlink()
+        with self.assertRaises(CatalogError):
+            import_catalog(self.root, self.database)
+        self.assertEqual(original, self.database.read_bytes())
+        self.write_fixture(inventory_parts=[(2, 'absent', 1, 1, 'False')])
+        with self.assertRaises(CatalogError):
+            import_catalog(self.root, self.database)
+        self.assertEqual(original, self.database.read_bytes())
+
+    def test_cycle_and_missing_nested_inventory(self):
+        self.write_fixture(inventory_sets=[(2, '42-1', 1)])
+        import_catalog(self.root, self.database)
+        with self.assertRaisesRegex(SetInventoryError, 'Cyclic'):
+            fetch_set_inventory('42', database=self.database)
+        self.write_fixture(inventories=[(1, 1, '42-1'), (2, 2, '42-1'), (3, 1, '43-1')],
+                           inventory_parts=FIXTURE['inventory_parts'][:-2])
+        import_catalog(self.root, self.database)
+        with self.assertRaisesRegex(SetInventoryError, 'Missing constituent'):
+            fetch_set_inventory('42', database=self.database)
+
+
+@unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
+class SetCoverageTest(FixtureMixin, unittest.TestCase):
+    def test_coverage_uses_design_evidence_and_preserves_unknowns(self):
+        from lego_engine.mechanics import Mechanics
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        report = analyze_set_coverage(mechanics, '42', database=self.database)
+        self.assertEqual(report['summary']['quantity'], 10)
+        self.assertEqual(report['rebrickable_categories']['Test parts']['quantity'], 10)
+        parts = {r['id']: p for p in report['parts'] for r in p['inputs']}
+        self.assertEqual(parts['alpha']['part_id'], '3023b')
+        self.assertEqual(parts['beta']['part_id'], '3004')
+        self.assertEqual(parts['unknown']['status'], 'unknown_identity')
+        if not mechanics.external_ids.get(('rebrickable', '3004')):
+            self.assertEqual(parts['3004']['status'], 'unknown_identity')
+        self.write_fixture(elements=FIXTURE['elements'] + [('104', 'alpha', 1, '3004')])
+        import_catalog(self.root, self.database)
+        report = analyze_set_coverage(mechanics, '42', database=self.database)
+        parts = {r['id']: p for p in report['parts'] for r in p['inputs']}
+        self.assertEqual(parts['alpha']['status'], 'ambiguous_identity')

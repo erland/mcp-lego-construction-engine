@@ -116,9 +116,12 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   och mekanik. Ingen modellmutation, inga extra runtime-beroenden. Fullt
   mekaniskt stöd får inte påstås från enbart detekterade familjer; delvis stöd
   kräver oberoende förväntningar. Fokuserade regressionsprov och befintlig CI.
-- **DEV-064 – Setinventering:** valfri Rebrickable-integration, serverlagrad
-  nyckel, korrekt paginering, begränsningar och explicit källidentitet;
-  import utan nätberoende. Kontrollera villkor för cache och redistribution.
+- **DEV-064 – Setinventering:** valfri lokal CSV-snapshot från Rebrickables bulkexport,
+  SQLite-import och atomisk uppdatering, inventeringsversioner, minifigurer,
+  delset, reservdelar och explicit källidentitet. Återanvänd samma Coverage;
+  inga API-anrop eller nycklar vid uppslag. Exakta LDraw-nyckelord och
+  dokumenterade design-ID används, osäkerhet bevaras. Katalogen paketeras
+  inte; installationen ansvarar för användningsvillkor.
 - **DEV-065 – Coverage i portalen:** autentiserad analys av set/inventarium
   eller katalog, status- och kategorifilter, detaljer och CSV/JSON-export.
   Begränsa resursåtgång; undvik full kataloggenomgång i vanliga webbanrop.
