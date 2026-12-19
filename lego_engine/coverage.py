@@ -8,6 +8,7 @@ from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_
 from .mechanics import FORMBLOCKS_COMMIT, supported_category
 from .part_identity import InventoryReference, element_mapping, references
 from .coverage_support import support_status, support_summary
+from .coverage_expectations import SourceExpectations, SOURCE, VERSION
 
 
 def _canonical_geometry(headers, part_id):
@@ -49,7 +50,7 @@ def _identity(mechanics, row, external_ids=()):
     return None, raw, targets.pop()
 
 
-def _describe(mechanics, part_id, expectations):
+def _describe(mechanics, part_id, expectations, source_expectations):
     header = mechanics.catalog_headers[part_id]
     category = category_of(header) or 'Unknown'
     kind = kind_of(header)
@@ -63,11 +64,18 @@ def _describe(mechanics, part_id, expectations):
         return {**result, 'status': 'unresolved_geometry'}
     detected = sorted(mechanics.capabilities(part_id))
     result['connections'] = detected
-    if part_id in expectations:
-        expected = expectations[part_id]
-        missing = sorted(set(expected['connections']) - set(detected))
-        result.update(expected_connections=sorted(set(expected['connections'])),
-                      expectation_source=expected['source'], missing_expected_connections=missing)
+    automatic = source_expectations.infer(part_id, header.description)
+    manual = expectations.get(part_id)
+    if automatic:
+        result['automatic_expectations'] = automatic
+    if manual or automatic:
+        expected = set(automatic) | set(manual['connections'] if manual else ())
+        missing = sorted(expected - set(detected))
+        result.update(expected_connections=sorted(expected),
+                      expectation_source=manual['source'] if manual else SOURCE,
+                      missing_expected_connections=missing)
+        if manual:
+            result['manual_expected_connections'] = sorted(set(manual['connections']))
         if missing and detected:
             return {**result, 'status': 'partial'}
         # Matching family names does not prove complete connector positions,
@@ -100,6 +108,7 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         rows = (dict(source='ldraw', id=p, quantity=1)
                 for p, h in mechanics.catalog_headers.items() if kind_of(h) == KIND_PART)
     grouped = {}
+    source_expectations = SourceExpectations(mechanics.root)
     for data in rows:
         row = InventoryReference.model_validate(data)
         if row.quantity == 0:
@@ -113,7 +122,7 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
             grouped[key] = ({'part_id': None, 'category': 'Unknown', 'status': status,
                              'connections': [], 'missing_expected_connections': [],
                              'completeness': 'not_verified'} if status else
-                            _describe(mechanics, part_id, expectations))
+                            _describe(mechanics, part_id, expectations, source_expectations))
             grouped[key].update(quantity=0, inputs=[], support_status=support_status(grouped[key]['status']))
         entry = grouped[key]
         entry['quantity'] += row.quantity
@@ -143,6 +152,7 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         by_category[part['category']].append(part)
     return {'scope': 'canonical_ldraw_parts' if catalog_mode else 'inventory',
             'formblocks_commit': FORMBLOCKS_COMMIT,
+            'expectation_rules_version': VERSION,
             'ldraw_latest_part_update': max((release_of(h) for h in mechanics.catalog_headers.values()), default=''),
             'element_mapping_version': element_mapping()['version'],
             'summary': counts(parts),

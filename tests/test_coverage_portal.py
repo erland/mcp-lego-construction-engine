@@ -51,7 +51,9 @@ class CoveragePortalTest(unittest.TestCase):
     def test_export_escape_and_filter(self):
         part = {'part_id':'x', 'description':'=FORMULA()', 'category':'<script>','quantity':3,
                 'status':'unknown_identity','connections':[], 'missing_expected_connections':[],
-                'inputs':[{'source':'ldraw','id':'<script>','quantity':3}]}
+                'inputs':[{'source':'ldraw','id':'<script>','quantity':3}],
+                'expected_connections':['top_stud'], 'expectation_source':'LDraw',
+                'automatic_expectations':{'top_stud':{'reference':'<script>'}}}
         report = {'scope':'inventory','summary':{'unique_parts':1,'quantity':3,
                     'unique_by_status':{'unknown_identity':1},'quantity_by_status':{'unknown_identity':3}},
                   'categories':{'<script>':{'unique_parts':1,'quantity':3,
@@ -64,6 +66,10 @@ class CoveragePortalTest(unittest.TestCase):
         html = render_result(report, 'abc')
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
+        self.assertIn('Automatisk LDraw-evidens', html)
+        exported = next(csv.DictReader(io.StringIO(csv_export([part]))))
+        self.assertEqual(exported['expected_connections'], 'top_stud')
+        self.assertIn('top_stud', exported['automatic_expectations_json'])
 
 
     def test_support_focus_and_category_quantities(self):

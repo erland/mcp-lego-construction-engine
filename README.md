@@ -75,18 +75,27 @@ oklar). `summary.support` och respektive kategori redovisar andel
 sannolikt stödda fysiska bitar och grupperade deltyper, antal per grupp
 och antal att undersöka. Tom nämnare ger null. Detta är en preliminär
 indikator, inte en uppmätt sannolikhet eller bevis för komplett stöd.
-`--expectations` kan ta en separat JSON-fil
+Analysen härleder automatiskt förväntade kopplingsfamiljer ur explicita
+LDraw-primitiver (inklusive orientering och dimensioner) och smala,
+namngivna familjer (t.ex. vanliga brickor/plattor och gångjärnshalvor).
+Evidensen är oberoende av motorns detekterade kopplingar men härstammar
+från samma LDraw-bibliotek. Inga delnummer undantas eller hårdkodas.
+Förväntningarna är inte uttömmande; generisk geometri, sammansatta delar
+och otydliga källbeskrivningar kan lämna brister oupptäckta.
+`--expectations` kan dessutom ta en separat JSON-fil
 med källbelagda förväntningar på familjer, t.ex.
 `{"3004":{"connections":["top_stud","underside_stud_socket"],"source":"oberoende facit"}}`.
+Manuella förväntningar kombineras med automatiska (union); evidensen
+redovisas per familj och regelversionen i rapportens proveniens.
 Saknade förväntade familjer redovisas, men även om samtliga hittas är
 positioner, antal kopplingar och fysisk passning inte verifierade.
-Ingen sådan komplett förväntanskatalog levereras här. LDraws senaste
+Ingen komplett förväntanskatalog levereras här. LDraws senaste
 deluppdatering, FormBlocks-commit och elementmappningsversion redovisas.
 Hela katalogen kan ta lång tid och använder tillfällig geometritypcache.
 Webbportalen har länken **Täckningsanalys** från modellöversikten. Inloggade
 användare kan analysera ett LEGO-set, ett eget JSON-inventarium eller hela
 LDraw-katalogen. Välj omfattning, ange setnummer eller inventarium vid
-behov och starta analysen. Oberoende förväntningar kan anges som JSON
+behov och starta analysen. Kompletterande förväntningar kan anges som JSON
 i samma format som CLI:n. Resultatet visar preliminär täckningsgrad och
 **Bitar att undersöka** först (delvis, saknat och okänt stöd). Välj
 **Alla bitar** för fullständig lista eller filtrera stödgrupp, råstatus

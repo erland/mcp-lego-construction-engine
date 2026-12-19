@@ -68,6 +68,9 @@ def _parts(report, status, category, support='all'):
             if 'expectation_source' in part:
                 detail.update(expectation_source=part['expectation_source'],
                               expected_connections=part['expected_connections'])
+            for field in ('automatic_expectations', 'manual_expected_connections'):
+                if field in part:
+                    detail[field] = part[field]
             if _size(detail) > PAGE_BYTES // 2:
                 detail = {**essential, 'evidence_omitted': True}
             yield detail
@@ -94,6 +97,8 @@ def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit
                   summary=_counts(report['summary']),
                   provenance={k: report[k] for k in ('formblocks_commit', 'ldraw_latest_part_update',
                                                     'element_mapping_version')})
+    if 'expectation_rules_version' in report:
+        result['provenance']['expectation_rules_version'] = report['expectation_rules_version']
     if 'set_inventory' in report:
         inventory = report['set_inventory']
         result['set_inventory'] = {k: inventory[k] for k in (

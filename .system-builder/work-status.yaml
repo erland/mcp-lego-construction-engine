@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-GAP-FOCUS
+  recommended: CHANGE-COVERAGE-EXPECTED-FAMILIES
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -621,12 +621,16 @@ steps:
 
   CHANGE-COVERAGE-GAP-FOCUS:
     title: Bristorienterad täckningsanalys i webb och MCP
-    status: in_progress
+    status: completed
     verification:
       local_coverage_and_filters: passed
       local_mcp_and_portal_auth_preview: passed
       local_real_set_60383: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 1292da961d07997d6ed454aaf4c632f42aaf42bd
+      workflow_run: 50502842197
+      merged_commit: c6554e72df75c23c71199f1a2603f3a16b7ee327
+      main_workflow_run: 50505289766
     limitations:
       likely_support: preliminary_detected_families
       geometric_expected_families: next_step
@@ -634,7 +638,16 @@ steps:
 
   CHANGE-COVERAGE-EXPECTED-FAMILIES:
     title: Generell källgrundad identifiering av saknade förväntade kopplingar
-    status: planned
+    status: in_progress
+    verification:
+      local_coverage_rules_portal_mcp: passed
+      local_real_sets_60312_60383_31088: passed
+      local_hinge_gap_3937_6134: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      family_expectations: conservative_not_exhaustive
+      physical_fit: not_verified
+      deployed_environment: not_verified
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
