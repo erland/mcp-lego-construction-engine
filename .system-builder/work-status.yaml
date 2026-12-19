@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-WHEEL-IDENTITY
+  recommended: CHANGE-COVERAGE-MOLD-REFERENCE
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -806,19 +806,39 @@ steps:
 
   CHANGE-COVERAGE-WHEEL-IDENTITY:
     title: Hjulvarianter och hjulfästen
-    status: in_progress
+    status: completed
     verification:
       local_offset_rim_tyre_and_holder_placements: passed
       local_wheel_identity_and_coverage_negatives: passed
       local_regressions_46: passed
       local_real_sets_60320_41741_60312_60383_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: c7c11e00f6650f47c9cafe9f600eb811d296f74e
+      workflow_run: 50529465417
+      merged_commit: 8fcefe87f0fc9e6534e059722229e8d375a21d58
+      main_workflow_run: 50530036253
     limitations:
       reinforced_holder_geometry: missing_in_pinned_ldraw
       round_hole_wheel_pin_bore: not_verified
       other_tyre_profiles: not_verified
       exact_inventory_identity: unchanged
       physical_fit: not_verified
+
+  CHANGE-COVERAGE-MOLD-REFERENCE:
+    title: Approximativ geometri från direkta gjutformsrelationer
+    status: in_progress
+    verification:
+      local_set_inventory_18: passed
+      local_coverage_and_exact_identity_regressions_23: passed
+      local_real_sets_60320_41741_60312_60383_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      physical_fit: not_verified
+      exact_identity: unchanged
+      model_inventory_and_building: deferred
+  CHANGE-MOLD-BUILD-INVENTORY:
+    title: Valbara gjutformsreferenser för modellbyggande
+    status: planned
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen

@@ -11,7 +11,8 @@ from mcp.client.stdio import stdio_client
 
 from lego_engine.coverage_mcp import PAGE_BYTES, get_analysis, start_analysis
 from lego_engine.coverage_portal import CoverageJobs, Job
-from test_set_inventory import FixtureMixin
+from test_set_inventory import FIXTURE, FixtureMixin
+from lego_engine.rebrickable_catalog import import_catalog
 
 
 class CoverageMCPTest(unittest.TestCase):
@@ -56,6 +57,11 @@ class CoverageMCPTest(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class CoverageMCPTransportTest(FixtureMixin, unittest.TestCase):
     def test_set_via_stdio(self):
+        self.write_fixture(parts=FIXTURE['parts']+[('67688','Plate 2 x 2 Wheel Holder',1,'Plastic'),
+                                                 ('4488','Plate 2 x 2 Wheel Holder',1,'Plastic')],
+                           inventory_parts=FIXTURE['inventory_parts']+[(2,'67688',1,1,'False')],
+                           part_relationships=FIXTURE['part_relationships']+[('M','67688','4488')])
+        import_catalog(self.root,self.database)
         asyncio.run(self.exercise())
 
     async def exercise(self):
@@ -76,7 +82,7 @@ class CoverageMCPTransportTest(FixtureMixin, unittest.TestCase):
                     break
                 await asyncio.sleep(.1)
             self.assertEqual(report['state'],'complete', report)
-            self.assertEqual(report['summary']['quantity'], 10)
+            self.assertEqual(report['summary']['quantity'], 11)
             self.assertIn('support',report['summary'])
             self.assertIn('expectation_rules_version', report['provenance'])
             self.assertTrue(report['gap_preview'])
@@ -84,7 +90,7 @@ class CoverageMCPTransportTest(FixtureMixin, unittest.TestCase):
             self.assertEqual(gaps['rows'][0]['id'], report['gap_preview'][0]['id'])
             self.assertTrue(all(r['support_status'] != 'likely_supported' for r in gaps['rows']))
             all_rows = await call('get_coverage_analysis', analysis_id=key, view='parts', limit=50)
-            self.assertEqual(sum(r['quantity'] for r in all_rows['rows']),10)
+            self.assertEqual(sum(r['quantity'] for r in all_rows['rows']),11)
             self.assertTrue(any(r.get('automatic_expectations') for r in all_rows['rows']))
             categories = await call('get_coverage_analysis', analysis_id=key, view='categories')
             self.assertIn('Rebrickable: Test parts', [r['category'] for r in categories['rows']])
@@ -92,4 +98,11 @@ class CoverageMCPTransportTest(FixtureMixin, unittest.TestCase):
                               category='Rebrickable: Test parts', status='unknown_identity', limit=50)
             self.assertIn(('unknown', 1), [(r['id'], r['quantity']) for r in rows['rows']])
             self.assertIsNone(rows['next_offset'])
+            approximations = await call('get_coverage_analysis', analysis_id=key, view='gaps',
+                                        status='approximate_mold', support='approximate')
+            self.assertEqual(len(approximations['rows']),1)
+            row = approximations['rows'][0]
+            self.assertEqual((row['id'],row['part_id'],row['support_status']),
+                             ('67688','4488','approximate'))
+            self.assertEqual(row['mechanical_reference']['relation'],'M')
             self.assertEqual((await call('list_models'))['result'], [])

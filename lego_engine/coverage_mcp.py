@@ -16,7 +16,7 @@ LIMITS = {'max_active_jobs_per_process': 1, 'timeout_seconds': JOB_TIMEOUT_SECON
 
 
 def _size(value):
-    return len(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode())
+    return len(json.dumps(value, ensure_ascii=False).encode())
 
 
 def start_analysis(jobs, owner, scope, set_number, inventory, include_spares, expectations):

@@ -76,15 +76,22 @@ statusräkning, detekterade och saknade förväntade kopplingsfamiljer samt
 detaljer per del med ursprungliga ID:n. Statusarna är
 `connections_detected`, `partial`, `no_supported_connections`,
 `unsupported_category`, `unresolved_geometry`, `missing_ldraw_reference`,
-`unknown_identity` och `ambiguous_identity`. Detekterade familjer innebär
+`unknown_identity`, `ambiguous_identity` och `approximate_mold`. Detekterade familjer innebär
 inte fullständigt mekaniskt stöd. Dessutom redovisas samma råstatusar i
-fyra grupper: `likely_supported` (minst en stödd familj, ingen känd brist),
+fem grupper: `likely_supported` (minst en stödd familj, ingen känd brist),
+`approximate` (relaterad gjutvariant med detekterade kopplingar),
 `partial` (belagd saknad förväntad familj), `unsupported` (ingen stödd
 familj detekterad eller ostödd kategori), `unknown` (identitet/geometri
 oklar). `summary.support` och respektive kategori redovisar andel
 sannolikt stödda fysiska bitar och grupperade deltyper, antal per grupp
 och antal att undersöka. Tom nämnare ger null. Detta är en preliminär
 indikator, inte en uppmätt sannolikhet eller bevis för komplett stöd.
+Vid setanalys kan en direkt Rebrickable-gjutformsrelation (`M`) ge en
+unik tillgänglig LDraw-referens när originalets geometri saknas.
+Approximationen redovisas separat, med original-ID och evidens, och
+inkluderas fortfarande bland bitar att undersöka. Den kombinerade andelen
+visas separat. Ingen fysisk passform eller exakt identitet garanteras;
+modellinventarium och placering ändras inte. Se [gjutformsreferenser](docs/coverage-mold-reference.md).
 Analysen härleder automatiskt förväntade kopplingsfamiljer ur explicita
 LDraw-primitiver (inklusive orientering och dimensioner) och smala,
 namngivna familjer (t.ex. vanliga brickor/plattor och gångjärnshalvor).

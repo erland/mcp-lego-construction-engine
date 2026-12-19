@@ -179,6 +179,12 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   Belägg offsetfälgens däckprofil från officiella stela sammansättningar
   och geometri; identifiera endast källbelagd skårad variant i Coverage.
   Förstärkta gjutformer utan LDraw-geometri förblir olösta.
+- **CHANGE-COVERAGE-MOLD-REFERENCE:** direkt Rebrickable M-relation som
+  approximativ geometrireferens när exakt LDraw-geometri saknas.
+  Separat stödstatus och proveniens i webb, MCP och exporter.
+- **CHANGE-MOLD-BUILD-INVENTORY:** valbart approximativt modellinventarium
+  med originalets fysiska ID, separat geometrireferens, kvantiteter och
+  exportproveniens; återanvänd ordinarie placerings- och kollisionskontroll.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
