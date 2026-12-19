@@ -97,6 +97,19 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
                     raise SetInventoryError(f'Empty constituent inventory: {number}')
 
             expand(set_number, 1, ())
+            # Read decoration relationships in the same immutable snapshot.
+            # One scan also works with already deployed unindexed catalogs.
+            for child, parent, name in db.execute(
+                "SELECT r.child_part_num,r.parent_part_num,p.name FROM part_relationships r "
+                "LEFT JOIN parts p ON p.part_num=r.parent_part_num WHERE r.rel_type='P' "
+                "ORDER BY r.child_part_num,r.parent_part_num"
+            ):
+                details = metadata.get(child.casefold())
+                if details is not None:
+                    parents = details.setdefault('print_parents', [])
+                    entry = {'id': parent.casefold(), 'name': name}
+                    if entry not in parents:
+                        parents.append(entry)
     except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
         raise SetInventoryError('Local Rebrickable catalog unavailable or invalid; import CSV files first') from exc
     return {'set_number': set_number, 'set_name': set_info[0], 'catalog_num_parts': set_info[1],
@@ -110,7 +123,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
 
 
 def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares=False, expectations=None):
-    """Use existing exact Rebrickable and design ID resolution, never guess aliases."""
+    """Use exact identity evidence first, then conservative coverage-only geometry fallbacks."""
     from .coverage import analyze_coverage
     from .coverage_support import support_summary
     from .part_identity import references

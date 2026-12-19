@@ -149,6 +149,18 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   stöd utan individuella specialregler eller sänkta verifieringskrav.
   Automatisk primitiv- och namnbaserad evidens med separata manuella
   tillägg; verifiera mot 60312, 60383 och 31088 innan bred baseline.
+- **CHANGE-COVERAGE-GEOMETRY-IDENTITY:** härled mekaniska referenser
+  för setanalys från källgrundade tryckrelationer, identiska nummer med
+  namnevidens och rena LDraw-färgreferenser. Bevara källidentitet och
+  tvetydiga gjutformer. Verifiera med 60383, 60312 och 31088.
+- **CHANGE-COVERAGE-INVERTED-SLOPES:** undersök försänkta undersidesfästen
+  med inre stoppringar och validera generella geometriregler, inklusive 3665a/b.
+- **CHANGE-COVERAGE-MINIFIG-HEAD:** verifiera generell huvud- och
+  huvudbonadsfamilj med studs/hals/huvudbonadskoppling.
+- **CHANGE-COVERAGE-ASSEMBLIES:** källgrundade stela sammansättningar
+  med externa kopplingar utan att exponera interna fästen.
+- **CHANGE-COVERAGE-MINIFIG-BODY:** höfter, överkropp, fötter, händer
+  och tillbehör; verifiera mekaniska familjer före aktivering.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys

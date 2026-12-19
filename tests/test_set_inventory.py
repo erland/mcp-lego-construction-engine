@@ -267,3 +267,41 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
         report = analyze_set_coverage(mechanics, '42', database=self.database)
         parts = {r['id']: p for p in report['parts'] for r in p['inputs']}
         self.assertEqual(parts['alpha']['status'], 'ambiguous_identity')
+
+    def test_geometry_fallbacks_preserve_source_and_reject_ambiguity(self):
+        from lego_engine.mechanics import Mechanics
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        parts = [
+            ('25269', 'Tile Round 1 x 1 Quarter', 1, 'Plastic'),
+            ('15068', 'Brick Curved 2 x 2 x 2/3', 1, 'Plastic'),
+            ('print-a', 'Printed curved brick', 1, 'Plastic'),
+            ('print-b', 'Printed curved brick', 1, 'Plastic'),
+            ('print-conflict', 'Printed curved brick', 1, 'Plastic'),
+            ('mold', 'Mold variant', 1, 'Plastic'),
+            ('steering', 'Steering assembly', 1, 'Plastic'),
+            ('3665', 'Brick Sloped Inverted 45 2 x 1', 1, 'Plastic'),
+        ]
+        self.write_fixture(parts=parts, inventory_parts=[(2,p,1,1,'False') for p, *_ in parts
+                           if p != '15068'], inventory_minifigs=[], inventory_sets=[],
+                           elements=[('100','steering',1,'73081'),('101','3665',1,'3665'),
+                                     ('102','3665',1,'3665b')],
+                           part_relationships=[('P','print-a','15068'),('P','print-b','15068'),
+                                               ('P','print-conflict','15068'),('P','print-conflict','25269'),
+                                               ('M','mold','15068')])
+        import_catalog(self.root, self.database)
+        report = analyze_set_coverage(mechanics, '42', database=self.database)
+        by_id = {r['id']: (p,r) for p in report['parts'] for r in p['inputs']}
+        for identifier, target, method in [('25269','25269','same_number_corroborated'),
+                                           ('print-a','15068','rebrickable_print_parent'),
+                                           ('print-b','15068','rebrickable_print_parent'),
+                                           ('steering','3829c01','physical_colour_shortcut')]:
+            p, row = by_id[identifier]
+            self.assertEqual(p['part_id'], target)
+            self.assertEqual(p['status'], 'connections_detected')
+            self.assertEqual(row['mechanical_reference']['method'], method)
+            self.assertEqual(len(p['inputs']), 1)
+        self.assertEqual(by_id['3665'][0]['status'], 'ambiguous_identity')
+        self.assertEqual(by_id['mold'][0]['status'], 'unknown_identity')
+        self.assertEqual(by_id['print-conflict'][0]['status'], 'unknown_identity')
+        self.assertEqual(report['summary']['quantity'], 7)
+        self.assertEqual(report['summary']['geometry_proxy_quantity'], 4)

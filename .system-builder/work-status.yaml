@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-EXPECTED-FAMILIES
+  recommended: CHANGE-COVERAGE-GEOMETRY-IDENTITY
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -638,16 +638,49 @@ steps:
 
   CHANGE-COVERAGE-EXPECTED-FAMILIES:
     title: Generell källgrundad identifiering av saknade förväntade kopplingar
-    status: in_progress
+    status: completed
     verification:
       local_coverage_rules_portal_mcp: passed
       local_real_sets_60312_60383_31088: passed
       local_hinge_gap_3937_6134: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 99f9e4c2dc755b29d60360b879fd8cb02023da8f
+      workflow_run: 50505945538
+      merged_commit: 9eb5b38e9b4bf6a61e2d6c95202ef570a98709f5
+      main_workflow_run: 50506390792
     limitations:
       family_expectations: conservative_not_exhaustive
       physical_fit: not_verified
       deployed_environment: not_verified
+
+  CHANGE-COVERAGE-GEOMETRY-IDENTITY:
+    title: Källgrundade mekaniska referenser i setanalys
+    status: in_progress
+    verification:
+      local_set_identity_regressions: passed
+      local_coverage_portal_mcp: passed
+      local_real_sets_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      geometry_proxy: not_exact_identity_or_model_import
+      mold_variants: remain_ambiguous
+      physical_fit: not_verified
+
+  CHANGE-COVERAGE-INVERTED-SLOPES:
+    title: Inverterade slopes och stoppringar
+    status: planned
+
+  CHANGE-COVERAGE-MINIFIG-HEAD:
+    title: Minifigurhuvuden och huvudbonader
+    status: planned
+
+  CHANGE-COVERAGE-ASSEMBLIES:
+    title: Stela sammansatta delar
+    status: planned
+
+  CHANGE-COVERAGE-MINIFIG-BODY:
+    title: Minifigurernas mekaniska kopplingsfamiljer
+    status: planned
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

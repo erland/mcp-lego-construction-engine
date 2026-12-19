@@ -53,7 +53,8 @@ class CoveragePortalTest(unittest.TestCase):
                 'status':'unknown_identity','connections':[], 'missing_expected_connections':[],
                 'inputs':[{'source':'ldraw','id':'<script>','quantity':3}],
                 'expected_connections':['top_stud'], 'expectation_source':'LDraw',
-                'automatic_expectations':{'top_stud':{'reference':'<script>'}}}
+                'automatic_expectations':{'top_stud':{'reference':'<script>'}},
+                'mechanical_reference':{'method':'same_number_corroborated','ldraw_id':'x'}}
         report = {'scope':'inventory','summary':{'unique_parts':1,'quantity':3,
                     'unique_by_status':{'unknown_identity':1},'quantity_by_status':{'unknown_identity':3}},
                   'categories':{'<script>':{'unique_parts':1,'quantity':3,
@@ -67,9 +68,11 @@ class CoveragePortalTest(unittest.TestCase):
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
         self.assertIn('Automatisk LDraw-evidens', html)
+        self.assertIn('Mekanisk referens', html)
         exported = next(csv.DictReader(io.StringIO(csv_export([part]))))
         self.assertEqual(exported['expected_connections'], 'top_stud')
         self.assertIn('top_stud', exported['automatic_expectations_json'])
+        self.assertIn('same_number_corroborated', exported['mechanical_reference_json'])
 
 
     def test_support_focus_and_category_quantities(self):

@@ -34,7 +34,7 @@ class CoverageMCPTest(unittest.TestCase):
                                   connections=['stud'], missing_expected_connections=['bar'],
                                   completeness='not_verified', description='x'*3000,
                                   inputs=[dict(source='rebrickable', id=str(i), quantity=1, color=None,
-                                               ldraw_candidates=['3004'], rebrickable_metadata={
+                                               ldraw_candidates=['3004'], mechanical_reference={'method':'rebrickable_print_parent','ldraw_id':'3004'}, rebrickable_metadata={
                                                    'category_name':'A' if i < 30 else 'B'})
                                           for i in range(60)])])
         jobs = CoverageJobs('/unused', '/unused')
@@ -46,6 +46,7 @@ class CoverageMCPTest(unittest.TestCase):
             page = get(offset)
             self.assertEqual(page['total_rows'], 30)
             self.assertLessEqual(len(json.dumps(page, ensure_ascii=False).encode()), PAGE_BYTES)
+            self.assertTrue(all(r['geometry_proxy'] and r['mechanical_reference']['method'] == 'rebrickable_print_parent' for r in page['rows']))
             ids.extend(r['id'] for r in page['rows'])
             offset = page['next_offset']
         self.assertEqual(ids, [str(i) for i in range(30)])

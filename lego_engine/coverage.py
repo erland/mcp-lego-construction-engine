@@ -9,6 +9,7 @@ from .mechanics import FORMBLOCKS_COMMIT, supported_category
 from .part_identity import InventoryReference, element_mapping, references
 from .coverage_support import support_status, support_summary
 from .coverage_expectations import SourceExpectations, SOURCE, VERSION
+from .coverage_identity import fallback
 
 
 def _canonical_geometry(headers, part_id):
@@ -117,7 +118,17 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                            if row.source == 'rebrickable' else None)
         status, candidates, part_id = _identity(mechanics, row,
                                                 source_metadata['ldraw_ids'] if source_metadata else ())
-        key = ('part', part_id) if part_id is not None else (row.source, row.id.strip().casefold())
+        mechanical_reference = (fallback(mechanics, row.id.strip().casefold(), source_metadata,
+                                         status, part_id, _canonical_geometry)
+                                if source_metadata is not None else None)
+        if mechanical_reference:
+            part_id, evidence = mechanical_reference
+            evidence = {**evidence, 'original_identity_status': status or 'resolved'}
+            status = None
+        # A geometry proxy is not an exact part identity; preserve source
+        # variant groups even when they use the same underlying geometry.
+        key = (('geometry_proxy', row.id.strip().casefold()) if mechanical_reference else
+               ('part', part_id) if part_id is not None else (row.source, row.id.strip().casefold()))
         if key not in grouped:
             grouped[key] = ({'part_id': None, 'category': 'Unknown', 'status': status,
                              'connections': [], 'missing_expected_connections': [],
@@ -130,6 +141,9 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                        'ldraw_candidates': candidates}
         if source_metadata is not None:
             input_entry['rebrickable_metadata'] = source_metadata
+        if mechanical_reference:
+            input_entry['mechanical_reference'] = evidence
+            entry['mechanical_reference'] = evidence
         entry['inputs'].append(input_entry)
     parts = sorted(grouped.values(), key=lambda p: (p['category'].casefold(), p['part_id'] or '',
                                                     p['inputs'][0]['source'], p['inputs'][0]['id']))
@@ -145,6 +159,9 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                 'quantity_by_status': dict(sorted(quantity.items())),
                 'connection_family_unique_counts': dict(sorted(connections.items())),
                 'missing_expected_family_unique_counts': dict(sorted(missing.items()))}
+        proxies = [item for item in items if item.get('mechanical_reference')]
+        result['geometry_proxy_quantity'] = sum(item['quantity'] for item in proxies)
+        result['geometry_proxy_unique_parts'] = len(proxies)
         result['support'] = support_summary(result)
         return result
     by_category = defaultdict(list)

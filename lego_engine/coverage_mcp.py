@@ -38,6 +38,7 @@ def start_analysis(jobs, owner, scope, set_number, inventory, include_spares, ex
 
 def _counts(counts):
     return {**{k: counts[k] for k in ('unique_parts', 'quantity', 'unique_by_status', 'quantity_by_status')},
+            **{k: counts[k] for k in ('geometry_proxy_quantity', 'geometry_proxy_unique_parts') if k in counts},
             'support': support_summary(counts)}
 
 
@@ -65,6 +66,9 @@ def _parts(report, status, category, support='all'):
                       'missing_expected_connections': part['missing_expected_connections'],
                       'completeness': part['completeness'],
                       'ldraw_candidates': row['ldraw_candidates']}
+            if 'mechanical_reference' in row:
+                essential['geometry_proxy'] = detail['geometry_proxy'] = True
+                detail['mechanical_reference'] = row['mechanical_reference']
             if 'expectation_source' in part:
                 detail.update(expectation_source=part['expectation_source'],
                               expected_connections=part['expected_connections'])
