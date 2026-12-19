@@ -40,7 +40,7 @@ class CoverageMCPTest(unittest.TestCase):
         jobs = CoverageJobs('/unused', '/unused')
         jobs.jobs['key'] = Job('alice', 'inventory', 'test', 'complete', json.dumps(report).encode())
         def get(offset):
-            return get_analysis(jobs,'alice','key','parts','partial','Rebrickable: A',offset,50)
+            return get_analysis(jobs,'alice','key','gaps','partial','Rebrickable: A',offset,50)
         offset, ids = 0, []
         while offset is not None:
             page = get(offset)
@@ -76,6 +76,13 @@ class CoverageMCPTransportTest(FixtureMixin, unittest.TestCase):
                 await asyncio.sleep(.1)
             self.assertEqual(report['state'],'complete', report)
             self.assertEqual(report['summary']['quantity'], 10)
+            self.assertIn('support',report['summary'])
+            self.assertTrue(report['gap_preview'])
+            gaps = await call('get_coverage_analysis', analysis_id=key, view='gaps', limit=1)
+            self.assertEqual(gaps['rows'][0]['id'], report['gap_preview'][0]['id'])
+            self.assertTrue(all(r['support_status'] != 'likely_supported' for r in gaps['rows']))
+            all_rows = await call('get_coverage_analysis', analysis_id=key, view='parts', limit=50)
+            self.assertEqual(sum(r['quantity'] for r in all_rows['rows']),10)
             categories = await call('get_coverage_analysis', analysis_id=key, view='categories')
             self.assertIn('Rebrickable: Test parts', [r['category'] for r in categories['rows']])
             rows = await call('get_coverage_analysis', analysis_id=key, view='parts',

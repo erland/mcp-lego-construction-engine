@@ -67,7 +67,15 @@ detaljer per del med ursprungliga ID:n. Statusarna är
 `connections_detected`, `partial`, `no_supported_connections`,
 `unsupported_category`, `unresolved_geometry`, `missing_ldraw_reference`,
 `unknown_identity` och `ambiguous_identity`. Detekterade familjer innebär
-inte fullständigt mekaniskt stöd. `--expectations` kan ta en separat JSON-fil
+inte fullständigt mekaniskt stöd. Dessutom redovisas samma råstatusar i
+fyra grupper: `likely_supported` (minst en stödd familj, ingen känd brist),
+`partial` (belagd saknad förväntad familj), `unsupported` (ingen stödd
+familj detekterad eller ostödd kategori), `unknown` (identitet/geometri
+oklar). `summary.support` och respektive kategori redovisar andel
+sannolikt stödda fysiska bitar och grupperade deltyper, antal per grupp
+och antal att undersöka. Tom nämnare ger null. Detta är en preliminär
+indikator, inte en uppmätt sannolikhet eller bevis för komplett stöd.
+`--expectations` kan ta en separat JSON-fil
 med källbelagda förväntningar på familjer, t.ex.
 `{"3004":{"connections":["top_stud","underside_stud_socket"],"source":"oberoende facit"}}`.
 Saknade förväntade familjer redovisas, men även om samtliga hittas är
@@ -79,12 +87,17 @@ Webbportalen har länken **Täckningsanalys** från modellöversikten. Inloggade
 användare kan analysera ett LEGO-set, ett eget JSON-inventarium eller hela
 LDraw-katalogen. Välj omfattning, ange setnummer eller inventarium vid
 behov och starta analysen. Oberoende förväntningar kan anges som JSON
-i samma format som CLI:n. Resultatet visar totalt antal, status per
-kategori (LDraw och vid set även Rebrickable), deldetaljer med käll-ID:n,
-status- och kategorifilter samt sidindelning. En Rebrickable-kategoris
-filter matchar berörda grupperade deltyper; grupper kan innehålla flera
-käll-ID:n. CSV-export omfattar filtrerade delrader, JSON hela rapporten
-inklusive källmetadata.
+i samma format som CLI:n. Resultatet visar preliminär täckningsgrad och
+**Bitar att undersöka** först (delvis, saknat och okänt stöd). Välj
+**Alla bitar** för fullständig lista eller filtrera stödgrupp, råstatus
+och kategori. Deltyper prioriteras efter belagd brist, ostödd och okänd
+status, därefter antal. Rebrickable-kategorier sorteras efter antal
+deltyper att undersöka; LDraw-kategorier redovisas separat. Kategorifilter
+för Rebrickable visar endast kvantiteter från matchande källrader.
+Exakta ID:n och kopplingsevidens finns i deldetaljer; lokal LDraw-bild
+öppnas på begäran för delar med identifierad geometri, och käll-ID kan
+länkas till Rebrickable utan serveranrop. CSV-export följer aktuellt
+filter, JSON innehåller hela rapporten inklusive källmetadata.
 
 Analysen körs i en separat bakgrundsprocess med egen temporär cache,
 så att inga mekaniska kataloggenomgångar görs i vanliga webbanrop.
@@ -98,8 +111,11 @@ MCP erbjuder samma analysjobb genom två read-only-verktyg:
 - `start_coverage_analysis(scope="set", set_number="60383")` (eller
   `scope="inventory"` med `inventory`, eller `scope="catalog"`).
 - `get_coverage_analysis(analysis_id=..., view="summary")`: polla tills
-  `state="complete"`; välj därefter `view="categories"` eller `view="parts"`.
-  Filtrera delrader med `status` och/eller exakt kategorinyckel från
+  `state="complete"`. Summeringen innehåller stödandelar, upp till fem
+  prioriterade bristkategorier och fem exakta källrader att undersöka.
+  Välj `view="gaps"` för paginerade brister, `view="categories"` för
+  prioriterade kategorier eller `view="parts"` för alla delar.
+  Filtrera delrader med `support`, `status` och/eller exakt kategorinyckel från
   kategorivyn, exempelvis `Rebrickable: Plates`. Följ `next_offset` tills
   det är null; max 50 rader och cirka 32 KiB strukturerat JSON per sida.
 

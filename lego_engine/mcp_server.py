@@ -75,7 +75,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
-        'For catalog or set coverage, start_coverage_analysis and poll get_coverage_analysis; inspect paginated source rows and do not infer full support from detected connections. '
+        'For catalog or set coverage, start_coverage_analysis and poll get_coverage_analysis; use view=gaps for prioritized missing/uncertain support and view=parts for all rows; likely support is not complete support. '
         'The engine also supports upright studs, straight axles, Technic pins, City wheels, clips, blind 3.2 mm bar sockets and click hinges.'
     ), **settings)
     if oauth is not None:
@@ -135,20 +135,23 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                              idempotentHint=True, openWorldHint=False))
     def get_coverage_analysis(
         analysis_id: Annotated[str, Field(min_length=1, max_length=80)],
-        view: Literal['summary', 'categories', 'parts'] = 'summary',
+        view: Literal['summary', 'categories', 'parts', 'gaps'] = 'summary',
         status: Literal['connections_detected', 'partial', 'no_supported_connections',
                         'unsupported_category', 'unresolved_geometry', 'missing_ldraw_reference',
                         'unknown_identity', 'ambiguous_identity'] | None = None,
         category: Annotated[str, Field(max_length=250)] | None = None,
         offset: Annotated[int, Field(strict=True, ge=0)] = 0,
         limit: Annotated[int, Field(strict=True, ge=1, le=PAGE_SIZE)] = 25,
+        support: Literal['all', 'gaps', 'likely_supported', 'partial', 'unsupported', 'unknown'] | None = None,
     ) -> dict[str, object]:
         """Poll your own Coverage job or retrieve compact, paginated results.
 
-        Summary counts canonical/grouped part types and physical quantity.
+        Summary gives preliminary support percentages, grouped part/physical counts,
+        top gap categories and a small gap preview. Gaps returns only parts
+        requiring investigation; parts returns all unless filtered by support.
         Categories returns LDraw and (for sets) Rebrickable category counts.
         Parts returns individual source inventory rows, exact IDs, canonical
-        IDs if resolved, status and connection evidence. Filter parts by status
+        IDs if resolved, status and connection evidence. Filter parts or gaps by support group, raw status
         and exact prefixed category from categories view (e.g. LDraw: Plate).
         Advance using next_offset until null; page size may be reduced by the
         byte limit. Full evidence is available through portal JSON export or CLI.
@@ -156,7 +159,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         Detected connections are not proof of complete mechanical support.
         """
         return get_analysis(coverage_jobs, owner() or 'local', analysis_id, view,
-                            status, category, offset, limit)
+                            status, category, offset, limit, support)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def create_model(allowed_parts: list[str] | None = None,

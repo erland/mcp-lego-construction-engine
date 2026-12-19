@@ -16,6 +16,7 @@ from time import monotonic
 
 from .part_identity import InventoryReference
 from .set_inventory import normalize_set_number
+from .coverage_support import matches_support, priority_key, support_status
 
 MAX_FORM_BYTES = 64 * 1024
 MAX_INPUT_ROWS = 256
@@ -177,10 +178,21 @@ def category_keys(part):
             yield 'Rebrickable: ' + row['rebrickable_metadata']['category_name']
 
 
-def filter_parts(report, status='', category=''):
-    return [part for part in report['parts']
-            if (not status or part['status'] == status)
-            and (not category or category in category_keys(part))]
+def filter_parts(report, status='', category='', support='all'):
+    selected = []
+    for part in report['parts']:
+        if (status and part['status'] != status) or not matches_support(part['status'], support):
+            continue
+        if category and category not in category_keys(part):
+            continue
+        if category.startswith('Rebrickable: '):
+            # A canonical group can contain multiple source categories. Only
+            # include matching source quantities in the filtered view/export.
+            inputs = [r for r in part['inputs'] if 'Rebrickable: ' +
+                      r.get('rebrickable_metadata', {}).get('category_name', '') == category]
+            part = {**part, 'inputs': inputs, 'quantity': sum(r['quantity'] for r in inputs)}
+        selected.append(part)
+    return sorted(selected, key=priority_key)
 
 
 def csv_export(parts):
@@ -188,7 +200,7 @@ def csv_export(parts):
     output = io.StringIO(newline='')
     writer = csv.writer(output)
     writer.writerow(['part_id', 'description', 'ldraw_category', 'quantity', 'status',
-                     'connections', 'missing_expected_connections', 'inputs_json'])
+                     'connections', 'missing_expected_connections', 'inputs_json', 'support_status', 'completeness'])
     def cell(value):
         if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
             return "'" + value
@@ -197,7 +209,8 @@ def csv_export(parts):
         writer.writerow([cell(value) for value in (
             part['part_id'] or '', part.get('description', ''), part['category'], part['quantity'],
             part['status'], ', '.join(part['connections']), ', '.join(part['missing_expected_connections']),
-            json.dumps(part['inputs'], ensure_ascii=False))])
+            json.dumps(part['inputs'], ensure_ascii=False), support_status(part['status']),
+            part.get('completeness', 'not_verified'))])
     return output.getvalue()
 
 

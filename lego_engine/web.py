@@ -22,6 +22,8 @@ from .thumbnail import ThumbnailCache
 from .rebrickable_catalog import CatalogError, CatalogRefresh, snapshot_metadata
 from .coverage_portal import CoverageJobs, MAX_FORM_BYTES, parse_job, filter_parts, csv_export, STATUS_LABELS
 from .coverage_views import form as coverage_form, render_result, status_page
+from .coverage_support import SUPPORT_FILTERS
+from .part_preview import catalog_comparison
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -59,6 +61,7 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .panel{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;margin:16px 0}
 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
 select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf;border-radius:8px}textarea{width:100%}
+.support-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:16px 0;background:#e1e4e6}.support-likely_supported{background:#21834c}.support-partial{background:#d79b25}.support-unsupported{background:#bd3434}.support-unknown{background:#9299a3}
 .metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
@@ -339,10 +342,11 @@ class Portal:
         status, category, number = (request.query_params.get('status', ''),
                                     request.query_params.get('category', ''),
                                     request.query_params.get('page', '1'))
-        if (status and status not in STATUS_LABELS or len(category) > 250 or
+        support = request.query_params.get('support', 'all' if status else 'gaps')
+        if (support not in SUPPORT_FILTERS or status and status not in STATUS_LABELS or len(category) > 250 or
                 not number.isascii() or not number.isdecimal() or len(number) > 6 or int(number) < 1):
             raise ValueError('Invalid filters')
-        return status, category, int(number)
+        return status, category, int(number), support
 
     async def coverage_result(self, request: Request):
         identity = await self.identity(request)
@@ -357,10 +361,10 @@ class Portal:
             content = status_page(job, key)
         else:
             try:
-                status, category, number = self.coverage_filters(request)
+                status, category, number, support = self.coverage_filters(request)
             except ValueError:
                 return PlainTextResponse('Invalid filters', 400, headers=HEADERS)
-            content = await to_thread.run_sync(lambda: render_result(json.loads(job.report), key, status, category, number))
+            content = await to_thread.run_sync(lambda: render_result(json.loads(job.report), key, status, category, number, support))
         return page('Täckningsanalys', content, self.account(request, identity[1]))
 
     async def coverage_export(self, request: Request):
@@ -373,12 +377,32 @@ class Portal:
         format = request.path_params['format']
         if format == 'json':
             data, media_type = job.report, 'application/json'
+        elif format == 'preview':
+            part_id = request.query_params.get('part', '')
+            if len(part_id) > 80 or not part_id:
+                return PlainTextResponse('Del saknas', 404, headers=HEADERS)
+            def render_part():
+                report = json.loads(job.report)
+                if not any(p['part_id'] == part_id for p in report['parts']):
+                    return None
+                with self.thumbnails.lock:
+                    rows, image = catalog_comparison(self.engine, [{'ldraw_id': part_id}], view='isometric')
+                return image if rows[0]['preview_available'] else None
+            try:
+                image = await to_thread.run_sync(render_part)
+            except (PreviewUnavailable, ValueError):
+                image = None
+            if image is None:
+                return page('Förhandsvisning saknas', '<p>Ingen lokal LDraw-bild tillgänglig för delen.</p>'
+                            f'<a href="/coverage/{escape(request.path_params["job_id"])}">Tillbaka</a>',
+                            self.account(request, identity[1]), status=404)
+            return Response(image, media_type='image/png', headers=HEADERS)
         elif format == 'csv':
             try:
-                status, category, _ = self.coverage_filters(request)
+                status, category, _, support = self.coverage_filters(request)
             except ValueError:
                 return PlainTextResponse('Invalid filters', 400, headers=HEADERS)
-            data = await to_thread.run_sync(lambda: csv_export(filter_parts(json.loads(job.report), status, category)))
+            data = await to_thread.run_sync(lambda: csv_export(filter_parts(json.loads(job.report), status, category, support)))
             media_type = 'text/csv'
         else:
             return PlainTextResponse('Not found', 404, headers=HEADERS)

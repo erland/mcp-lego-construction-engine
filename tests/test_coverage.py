@@ -29,6 +29,9 @@ class CoverageTest(unittest.TestCase):
         summary = report['summary']
         self.assertEqual(summary['unique_parts'], 5)
         self.assertEqual(summary['quantity'], 15)
+        self.assertEqual(summary['support']['likely_supported_quantity_pct'], 33.33)
+        self.assertEqual(summary['support']['gap_quantity'], 10)
+        self.assertEqual(sum(v['quantity'] for v in summary['support']['by_support'].values()),15)
         self.assertEqual(summary['quantity_by_status']['connections_detected'], 5)
         self.assertEqual(summary['quantity_by_status']['missing_ldraw_reference'], 2)
         self.assertEqual(summary['quantity_by_status']['ambiguous_identity'], 1)
@@ -47,6 +50,7 @@ class CoverageTest(unittest.TestCase):
         report = analyze_coverage(self.mechanics, [row('3004')], expectations=expected)
         part = report['parts'][0]
         self.assertEqual(part['status'], 'partial')
+        self.assertEqual(part['support_status'], 'partial')
         self.assertEqual(part['missing_expected_connections'], ['wheel_pin_bore'])
         self.assertEqual(part['expectation_source'], 'test expectation')
         expected['3004']['connections'] = known
@@ -70,4 +74,6 @@ class CoverageTest(unittest.TestCase):
     def test_invalid_rows_and_empty_inventory(self):
         with self.assertRaises(ValueError):
             analyze_coverage(self.mechanics, [row('3004', -1)])
-        self.assertEqual(analyze_coverage(self.mechanics, [])['summary']['quantity'], 0)
+        empty = analyze_coverage(self.mechanics, [])['summary']
+        self.assertEqual(empty['quantity'], 0)
+        self.assertIsNone(empty['support']['likely_supported_quantity_pct'])

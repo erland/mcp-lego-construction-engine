@@ -55,7 +55,7 @@ class CoveragePortalTest(unittest.TestCase):
         report = {'scope':'inventory','summary':{'unique_parts':1,'quantity':3,
                     'unique_by_status':{'unknown_identity':1},'quantity_by_status':{'unknown_identity':3}},
                   'categories':{'<script>':{'unique_parts':1,'quantity':3,
-                                              'quantity_by_status':{'unknown_identity':3}}},
+                                              'quantity_by_status':{'unknown_identity':3}, 'unique_by_status':{'unknown_identity':1}}},
                   'formblocks_commit':'x','ldraw_latest_part_update':'x','element_mapping_version':'x',
                   'parts':[part]}
         self.assertEqual(filter_parts(report,'connections_detected'), [])
@@ -64,6 +64,38 @@ class CoveragePortalTest(unittest.TestCase):
         html = render_result(report, 'abc')
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
+
+
+    def test_support_focus_and_category_quantities(self):
+        from lego_engine.coverage_support import support_summary
+        def part(id, status, rows):
+            return {'part_id':id,'category':'Brick','status':status,'connections':[],
+                    'missing_expected_connections':[],'completeness':'not_verified',
+                    'inputs': [dict(source='rebrickable',id=name,quantity=q,
+                                    rebrickable_metadata={'name':name,'category_name':cat})
+                               for name,q,cat in rows], 'quantity':sum(q for _,q,_ in rows)}
+        parts = [part('likely-id','connections_detected',[('likely-source',9,'A')]),
+                 part('partial-id','partial',[('partial-source',1,'A'),('other-source',4,'B')]),
+                 part(None,'unknown_identity',[('unknown-source',2,'A')])]
+        counts = dict(unique_parts=3, quantity=16,
+                      unique_by_status={'connections_detected':1,'partial':1,'unknown_identity':1},
+                      quantity_by_status={'connections_detected':9,'partial':5,'unknown_identity':2})
+        report = dict(scope='inventory', summary=counts, categories={'Brick':counts}, parts=parts,
+                      formblocks_commit='x',ldraw_latest_part_update='x',element_mapping_version='x')
+        metrics = support_summary(counts)
+        self.assertEqual(metrics['likely_supported_quantity_pct'],56.25)
+        self.assertEqual(metrics['gap_quantity'],7)
+        self.assertEqual(metrics['gap_unique_parts'],2)
+        filtered = filter_parts(report, category='Rebrickable: A', support='gaps')
+        self.assertEqual([p['quantity'] for p in filtered],[1,2])
+        self.assertEqual([p['inputs'][0]['id'] for p in filtered],['partial-source','unknown-source'])
+        html = render_result(report,'abc')
+        self.assertIn('partial-source', html)
+        self.assertNotIn('likely-source', html)
+        self.assertIn('likely-source',render_result(report,'abc',support='all'))
+        self.assertIn('likely-source',render_result(report,'abc',status='connections_detected'))
+        self.assertIn('Sannolikt stöd', html)
+
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')

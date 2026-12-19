@@ -140,6 +140,13 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   statistik samt diagnostik för identifierade ofullständiga set.
 - **REPAIR-PORTAL-FORM-ORIGIN:** säker referrer-policy för webbportalens
   formulär, bibehållen CSRF/originkontroll och begripligt fel vid avvisning.
+- **CHANGE-COVERAGE-GAP-FOCUS:** gemensamma preliminära stödgrupper,
+  andelar för bitar och grupperade deltyper, prioriterade bristkategorier
+  och exakta delnummer. Förvald bristlista, filter, lokal bild på begäran
+  och MCP summary/gaps; behåll råstatusar och full rapport.
+- **CHANGE-COVERAGE-EXPECTED-FAMILIES:** källgrundade generella
+  förväntningar på kopplingsfamiljer för bättre identifiering av delvis
+  stöd utan individuella specialregler eller sänkta verifieringskrav.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys

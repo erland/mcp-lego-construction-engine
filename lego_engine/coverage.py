@@ -7,6 +7,7 @@ from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_
 
 from .mechanics import FORMBLOCKS_COMMIT, supported_category
 from .part_identity import InventoryReference, element_mapping, references
+from .coverage_support import support_status, support_summary
 
 
 def _canonical_geometry(headers, part_id):
@@ -113,7 +114,7 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                              'connections': [], 'missing_expected_connections': [],
                              'completeness': 'not_verified'} if status else
                             _describe(mechanics, part_id, expectations))
-            grouped[key].update(quantity=0, inputs=[])
+            grouped[key].update(quantity=0, inputs=[], support_status=support_status(grouped[key]['status']))
         entry = grouped[key]
         entry['quantity'] += row.quantity
         input_entry = {'source': row.source, 'id': row.id, 'quantity': row.quantity, 'color': row.color,
@@ -130,11 +131,13 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
             quantity[item['status']] += item['quantity']
             connections.update(item['connections'])
             missing.update(item['missing_expected_connections'])
-        return {'unique_parts': sum(unique.values()), 'quantity': sum(quantity.values()),
+        result = {'unique_parts': sum(unique.values()), 'quantity': sum(quantity.values()),
                 'unique_by_status': dict(sorted(unique.items())),
                 'quantity_by_status': dict(sorted(quantity.items())),
                 'connection_family_unique_counts': dict(sorted(connections.items())),
                 'missing_expected_family_unique_counts': dict(sorted(missing.items()))}
+        result['support'] = support_summary(result)
+        return result
     by_category = defaultdict(list)
     for part in parts:
         by_category[part['category']].append(part)
