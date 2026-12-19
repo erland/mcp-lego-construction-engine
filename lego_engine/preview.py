@@ -22,7 +22,7 @@ def preview(engine, model_id, revision, owner):
     return preview_snapshot(engine, model)
 
 
-def preview_snapshot(engine, model, *, solid_rgb=None):
+def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=()):
     if not model['pieces']:
         raise PreviewUnavailable('Modellen har inga delar ännu.')
 
@@ -49,7 +49,7 @@ def preview_snapshot(engine, model, *, solid_rgb=None):
             code = current
         color = colours.describe(code)
         value = '#A0A5A9' if code == 16 else color.value
-        return (*bytes.fromhex(value[1:]), 255)  # opaque preview; no material simulation
+        return (*bytes.fromhex(value[1:]), color.alpha if code != 16 else 255)
 
     vertices = np.empty(count * 3, dtype=VERTEX)
     offset = 0
@@ -60,7 +60,9 @@ def preview_snapshot(engine, model, *, solid_rgb=None):
         target = vertices[offset:offset + n]
         target['position'] = mesh.positions @ transform[:3, :3].T + transform[:3, 3]
         target['normal'] = mesh.normals @ transform[:3, :3].T
-        if solid_rgb is not None:
+        if piece.get('instance_id') in highlight_ids:
+            target['color'] = (255, 80, 175, 255)
+        elif solid_rgb is not None and not piece.get('_keep_color',False):
             target['color'] = (*solid_rgb, 255)
         else:
             for code in np.unique(mesh.colours):

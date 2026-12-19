@@ -420,21 +420,28 @@ class Engine:
         model.pair_candidates.clear()
         return {'revision': model.revision}
 
-    def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=()):
+    def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=(), *, include_change_summary=False):
         piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
         placed = self.mechanics.placed(piece.id, len(model.pieces), part_id, pose)
         model.index.put(placed)
         model.pieces.append(piece)
-        return {'instance_id': piece.id, **self._changed(model_id, model)}
+        return {'instance_id': piece.id, **self._changed(model_id, model),
+                **({'change_summary':self._addition_summary([piece])} if include_change_summary else {})}
 
-    def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None):
+    @staticmethod
+    def _addition_summary(pieces):
+        return {'added':[{'instance_id':p.id,'part_id':p.part_id,'color':p.color,
+                         'position_ldu':p.pose.translation,'rotation_ldraw':p.pose.rotation,
+                         'contacts':p.contacts} for p in pieces]}
+
+    def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
             self._require_inventory(model, part_id, color, 1)
-            return self._append(model_id, model, part_id, color, Pose())
+            return self._append(model_id, model, part_id, color, Pose(), include_change_summary=include_change_summary)
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
@@ -846,7 +853,7 @@ class Engine:
             for piece in seats:
                 trial.remove(piece.id)
 
-    def add_placement_pair(self, model_id, expected_revision, pair_id, *, owner=None):
+    def add_placement_pair(self, model_id, expected_revision, pair_id, *, owner=None, include_change_summary=False):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             seats = model.pair_candidates.get(pair_id)
@@ -862,7 +869,8 @@ class Engine:
                     model.index.remove(piece.key)
                 raise
             model.pieces.extend(seats)
-            return {'instance_ids': [p.id for p in seats], **self._changed(model_id, model)}
+            return {'instance_ids': [p.id for p in seats], **self._changed(model_id, model),
+                    **({'change_summary':self._addition_summary(seats)} if include_change_summary else {})}
 
     @staticmethod
     def _quarter_turns(pose):
@@ -881,7 +889,7 @@ class Engine:
                 'formblocks_overlap': 'verified' if connection_types else 'not_applicable',
                 'assembly_path': 'unknown', 'physical_build': 'not_tested'}
 
-    def add_part(self, model_id, expected_revision, placement_id, *, owner=None):
+    def add_part(self, model_id, expected_revision, placement_id, *, owner=None, include_change_summary=False):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             candidate = model.candidates.get(placement_id)
@@ -892,7 +900,7 @@ class Engine:
             contacts, collision, connection_types, hinge_angles = self.mechanics.check(candidate.part_id, candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
-            return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles)
+            return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles, include_change_summary=include_change_summary)
 
     def transform_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
         """Validate requested final poses in a private index before a single revision commit."""
@@ -1137,7 +1145,7 @@ class Engine:
             if not 1 <= len(placement_ids) <= 4 or len(set(placement_ids)) != len(placement_ids):
                 raise ValueError('Provide one to four distinct placement IDs')
             def row(piece):
-                return {'part_id': piece.part_id, 'ldraw_id': self.mechanics.catalog_part(piece.part_id).ldraw_id,
+                return {'instance_id':piece.id, 'part_id': piece.part_id, 'ldraw_id': self.mechanics.catalog_part(piece.part_id).ldraw_id,
                         'color': piece.color, 'position_ldu': piece.pose.translation,
                         'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose),
                         **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
@@ -1150,13 +1158,59 @@ class Engine:
                 else:
                     raise ValueError('Unknown placement at this revision; search again')
                 alternatives.append({'placement_id': placement_id, 'kind': kind,
-                                     'pieces': [row(piece) for piece in pieces]})
+                                     'pieces': [{k:v for k,v in row(piece).items() if k != 'instance_id'} for piece in pieces]})
             return {'revision': model.revision, 'pieces': [row(piece) for piece in model.pieces],
                     'reference_frame': model.reference_frame.data() if model.reference_frame else None}, alternatives
 
-    def inspect_model(self, model_id, *, include_geometry=False, owner=None):
+    def transform_preview_snapshot(self, model_id, expected_revision, alternatives, *, owner=None):
+        """Use actual dry-run rows to produce detached validated snapshots."""
         with self.lock:
-            model = self._model(model_id, owner=owner)
+            self._model(model_id, expected_revision, owner=owner)
+            if not 1 <= len(alternatives) <= 4:
+                raise ValueError('Provide one to four transform alternatives')
+            base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+            results = []
+            for changes in alternatives:
+                result = self.transform_parts(model_id,expected_revision,changes,dry_run=True,owner=owner)
+                updated = None
+                if result['valid']:
+                    rows = {r['instance_id']:r for r in result['changes']}
+                    updated = {**base, 'pieces':[{**p, **{k:r[k] for k in ('position_ldu','rotation_ldraw')}
+                        } if (r:=rows.get(p['instance_id'])) else p for p in base['pieces']]}
+                results.append((result,updated))
+            return base, results
+
+    def inspect_model(self, model_id, *, include_geometry=False, owner=None, expected_revision=None,
+                      instance_ids=None, bounds_ldu=None, limit=None, offset=0):
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            filtered = instance_ids is not None or bounds_ldu is not None or limit is not None or offset != 0
+            pieces = model.pieces
+            unknown_bounds = 0
+            if filtered:
+                if limit is None:
+                    limit = 64
+                if not 1 <= limit <= 128 or offset < 0:
+                    raise ValueError('Inspection limit must be 1–128 and offset non-negative')
+                if instance_ids is not None:
+                    if not 1 <= len(instance_ids) <= 64 or len(set(instance_ids)) != len(instance_ids):
+                        raise ValueError('Provide one to 64 distinct instance IDs')
+                    if not set(instance_ids) <= {p.id for p in pieces}:
+                        raise ValueError('Unknown inspection instance')
+                    pieces = [p for p in pieces if p.id in instance_ids]
+                if bounds_ldu is not None:
+                    from .visual_feedback import intersects, validate_bounds
+                    validate_bounds(bounds_ldu)
+                    matched = []
+                    for p in pieces:
+                        bounds = geometry(model.index.get(p.id))['bounds_model_ldu']
+                        if bounds is None:
+                            unknown_bounds += 1
+                        elif intersects(bounds,bounds_ldu):
+                            matched.append(p)
+                    pieces = matched
+                total = len(pieces)
+                pieces = pieces[offset:offset+limit]
             result = {'revision': model.revision, 'pieces': [
                 {'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self.mechanics.catalog_part(p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
@@ -1164,8 +1218,11 @@ class Engine:
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
                  **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}
-                for p in model.pieces
+                for p in pieces
             ]}
+            if filtered:
+                result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
+                                       'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}
             result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
             if self._stock(model) is not None:
                 result['inventory'] = self._inventory(model)

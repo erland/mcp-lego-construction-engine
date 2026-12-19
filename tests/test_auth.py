@@ -588,6 +588,8 @@ class HttpAuthTest(unittest.TestCase):
             ('replace_parts', {'expected_revision':1, 'changes':[{'instance_id':'other','color':4}]}),
             ('undo', {'expected_revision': 1}), ('export_model', {'expected_revision': 1}),
             ('preview_model', {'expected_revision': 1}),
+            ('preview_model', {'expected_revision':1,'selection':{'highlight_recent':1}}),
+            ('preview_transforms', {'expected_revision':1,'alternatives':[[{'instance_id':'other','rotate_y_deg':90}]]}),
             ('preview_placements', {'expected_revision': 1, 'placement_ids': [candidate_id]}),
         ):
             with self.subTest(tool=name):

@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-057
+  recommended: DEV-058
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -459,15 +459,24 @@ steps:
 
   DEV-057:
     title: Placeringsdiagnostik
-    status: in_progress
+    status: completed
     verification:
       local_exact_pose_and_readonly_diagnostics: passed
       local_seated_stud_cavity_and_priority_regressions: passed
-      full_mcp_postgres_container_ci: pending
+      local_mcp_construction_regression: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 486708196a6a9584d365c0561afaf906889d3d84
+      workflow_run: 50443176452
 
   DEV-058:
     title: Förbättrad visuell återkoppling
-    status: planned
+    status: in_progress
+    verification:
+      local_thumbnail_regression: passed
+      local_visual_feedback_mcp_and_transparency: passed
+      local_http_auth_and_ownership: passed
+      full_mcp_postgres_container_ci: pending
+      practical_phase_1_build_trial: pending_after_deployment
 
   DEV-059:
     title: Atomära byggsteg
