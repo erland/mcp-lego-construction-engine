@@ -347,6 +347,29 @@ ett hårt ramintervall och försök igen. `all_proposals_filtered` avser
 hårda filter, `no_verified_placement` avser en avslutad sökning utan
 verifierad placering. Sökningen ändrar inte monterade delar eller revision.
 
+### Förklara en exakt placering utan att montera
+
+`diagnose_placement` använder samma mekaniska validator som placeringssökning och montering.
+Ange aktuell modellrevision, del, färg och exakt `position_ldu` (LDraw x/y/z) eller
+`position_frame_ldu` (right/up/forward i modellens referensram). `rotation_ldraw`
+är en explicit 3×3-rotationsmatris i LDraw-koordinater (standard: identitet).
+Valfria ankare, rotations-/positionsgränser och relativa villkor fungerar som hårda krav.
+
+Svaret skiljer på `valid` (samtliga krav inklusive inventarium), `mechanical_status`,
+`collision_check`, `reasons` och `filtered_by`. Evidensen innehåller instans-ID,
+kopplingsindex, kopplingstyper och positioner, eventuella blockerande kopplingar,
+rått överlappsdjup/-volym och accepterade geometriska förfiningar. Rå överlappning
+är inte alltid en slutlig kollision; konservativ slab-fallback eller saknade solider
+redovisas som okänd verifierbarhet, inte verifierad fysisk kollision.
+Kollisionskontrollen avslutas vid första blockerande paret och evidenslistorna
+begränsas till 32 rader vardera. Kontrollen bevisar inte fysisk monteringsväg.
+
+Vid ogiltig pose kan `suggestion_radius_ldu` (0–80) ge upp till tre verifierade
+alternativ, rangordnade på avstånd och därefter orientering inom befintliga sökbudgetar.
+`suggestion_search` anger filtrering, budget och eventuell avbruten sökning.
+Alternativen har inga placerings-ID:n; sök vald pose på nytt innan montering.
+Diagnostiken ändrar inte delar, revision, inventarium eller registrerade kandidater.
+
 ### Korrigera monterade delar utan att bygga om modellen
 
 Använd `transform_parts(model_id, expected_revision, changes, dry_run=false)`.

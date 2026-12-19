@@ -4,11 +4,12 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from heapq import nsmallest
 from itertools import islice
-from math import isclose, isfinite
+from math import isclose, isfinite, dist
 from threading import RLock
 from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
+from app.connect.vec import determinant, dot
 
 from .inventory import ColorInventoryEntry
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
@@ -19,6 +20,7 @@ from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
 
 MAX_POSES = 256
 MAX_PREFERENCE_PROPOSALS = 16384
+MAX_DIAGNOSTIC_SUGGESTIONS = 3
 PositionLDU = tuple[float, float, float]
 RotationLDraw = tuple[float, float, float, float, float, float, float, float, float]
 
@@ -435,7 +437,8 @@ class Engine:
             return self._append(model_id, model, part_id, color, Pose())
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
-                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None):
+                        side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
+                        diagnostic_target=None, diagnostic_radius=40):
         with self.lock:
             model = self._model(model_id, expected_revision, owner=owner)
             self._part(model, part_id, color)
@@ -471,6 +474,13 @@ class Engine:
                 preferences.prepare(model.reference_frame, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
                 return shortage
+            ranked_search = preferences is not None or diagnostic_target is not None
+            def target_rank(pose):
+                if diagnostic_target is None:
+                    return ()
+                return (dist(pose.translation, diagnostic_target.translation),
+                        sum((a-b)**2 for a,b in zip(pose.rotation,diagnostic_target.rotation)))
+
             found = []
             rejected = Counter()
             filtered_by = Counter()
@@ -483,10 +493,13 @@ class Engine:
                 for pose in proposals:
                     # Only the optional look-ahead/ranking pass needs a separate
                     # enumeration cap; preserve existing exact-search behavior.
-                    if preferences is not None and proposals_seen == MAX_PREFERENCE_PROPOSALS:
+                    if ranked_search and proposals_seen == MAX_PREFERENCE_PROPOSALS:
                         proposal_budget_reached = True
                         break
                     proposals_seen += 1
+                    if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
+                        filtered_by['diagnostic_radius'] += 1
+                        continue
                     if placement_filter is not None and not placement_filter.matches(pose):
                         filtered_by['ldraw'] += 1
                         continue
@@ -514,19 +527,22 @@ class Engine:
             # Consider the most promising eligible poses before spending the
             # expensive mechanical-check budget; bounded heap, stable ties.
             options = eligible()
-            if preferences is not None:
+            if ranked_search:
                 options = nsmallest(MAX_POSES + 1, options,
-                                    key=lambda entry: (entry[3], entry[0].translation, entry[0].rotation))
+                                    key=lambda entry: (target_rank(entry[0]), entry[3], entry[0].translation, entry[0].rotation))
             for pose, relative, constraint_result, preference_rank in options:
                 if checked == MAX_POSES:
                     budget_reached = True
                     break
                 checked += 1
+                trace = {} if diagnostic_target is not None else None
                 contacts, collision, connection_types, hinge_angles = self.mechanics.check(
                     part_id, pose, model.index, side_anchor=anchor_id if side_studs_only else None,
-                    top_anchor=top_anchor)
+                    top_anchor=top_anchor, evidence=trace)
                 if collision != 'verified':
-                    rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
+                    solid_rejection = collision == 'rejected' and (
+                        trace is None or trace.get('blocking_collision',{}).get('geometry_basis') == 'solid_overlap')
+                    rejected['collision' if solid_rejection else 'collision_unknown'] += 1
                 elif (not contacts or (anchor_id is not None and anchor_id not in contacts)
                       or (side_studs_only and 'side_stud' not in connection_types)):
                     rejected['no_free_contact'] += 1
@@ -536,7 +552,7 @@ class Engine:
 
             def rank(result):
                 pose, contacts, _, _, relative, _, preference_rank = result
-                return (preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
+                return (target_rank(pose), preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
                         sum(v*v for v in pose.translation), pose.translation, pose.rotation)
 
             found.sort(key=rank)
@@ -544,9 +560,11 @@ class Engine:
             for pose, contacts, connection_types, hinge_angles, relative, constraint_result, preference_rank in found[:limit]:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
-                model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
+                if diagnostic_target is None:
+                    model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
                 candidates.append({
-                    'placement_id': candidate_id, 'position_ldu': pose.translation,
+                    **({'placement_id': candidate_id} if diagnostic_target is None else
+                       {'distance_ldu': target_rank(pose)[0]}), 'position_ldu': pose.translation,
                     'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
                     'contacts': contacts, 'checks': self._checks(connection_types),
                     'hinge_angles_deg': hinge_angles,
@@ -569,7 +587,7 @@ class Engine:
                     'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
                     'checked': checked, 'verified': len(found),
                     'pose_budget': MAX_POSES,
-                    'proposal_budget': MAX_PREFERENCE_PROPOSALS if preferences is not None else None,
+                    'proposal_budget': MAX_PREFERENCE_PROPOSALS if ranked_search else None,
                     'truncation_reasons': [reason for reason, active in (
                         ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
                         ('result_limit', len(found) > limit)) if active],
@@ -578,6 +596,123 @@ class Engine:
                                    else 'all_proposals_filtered' if proposals_seen and not checked
                                    else 'no_verified_placement')} if not candidates else {}),
             }
+
+    def diagnose_placement(self, model_id, expected_revision, part_id, color=16, *,
+                           position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],
+                           anchor_id=None, side_studs_only=False, placement_filter=None,
+                           frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, owner=None):
+        """Read-only exact pose check, optionally followed by bounded nearby search."""
+        with self.lock:
+            model = self._model(model_id, expected_revision, owner=owner)
+            if not model.pieces:
+                raise ValueError('Seed the model before diagnosing a placement')
+            if (position_ldu is None) == (position_frame_ldu is None):
+                raise ValueError('Provide exactly one of position_ldu or position_frame_ldu')
+            if position_frame_ldu is not None:
+                if model.reference_frame is None:
+                    raise ValueError('Set the model reference frame before using frame position')
+                if len(position_frame_ldu) != 3 or not all(map(isfinite,position_frame_ldu)):
+                    raise ValueError('Position must contain three finite LDU coordinates')
+                r,u,f = model.reference_frame.vectors
+                position_ldu = tuple(model.reference_frame.origin_ldu[i] + sum(
+                    v * axis[i] for v,axis in zip(position_frame_ldu,(r,u,f))) for i in range(3))
+            if len(position_ldu) != 3 or not all(map(isfinite,position_ldu)):
+                raise ValueError('Position must contain three finite LDU coordinates')
+            if len(rotation_ldraw) != 9 or not all(map(isfinite,rotation_ldraw)):
+                raise ValueError('Rotation must contain nine finite values')
+            axes = [rotation_ldraw[i:i+3] for i in range(0,9,3)]
+            if (any(abs(dot(a,b)-(i==j)) > 1e-6 for i,a in enumerate(axes) for j,b in enumerate(axes))
+                    or abs(determinant(rotation_ldraw)-1) > 1e-6):
+                raise ValueError('Rotation must be a proper orthonormal matrix')
+            if not isfinite(suggestion_radius_ldu) or not 0 <= suggestion_radius_ldu <= 80:
+                raise ValueError('Suggestion radius must be between 0 and 80 LDU')
+            if anchor_id is not None and model.index.get(anchor_id) is None:
+                raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
+            if frame_filter is not None and model.reference_frame is None:
+                raise ValueError('Set the model reference frame before using frame filters')
+            pose = Pose.from_ldraw(position_ldu,rotation_ldraw)
+            result = {'revision':model.revision, 'part_id':part_id, 'color':color,
+                      'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
+                      **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
+                      'valid':False, 'reasons':[], 'suggestions':[]}
+            if model.allowed is not None and part_id not in model.allowed:
+                return {**result, 'reasons':['part_not_allowed'], 'mechanical_status':'not_checked'}
+            self._validate_color(color)
+            if not self.mechanics.capabilities(part_id):
+                info = self.mechanics.catalog_part(part_id)
+                return {**result, 'reasons':['unsupported_part' if info is not None else 'unknown_or_unsupported_part'],
+                        'mechanical_status':'unknown', 'catalog_metadata_available':info is not None}
+            shortage = self._inventory_shortage(model,part_id,color,1)
+            if shortage is not None:
+                result['inventory'] = shortage
+                result['reasons'].append('insufficient_inventory')
+            filtered = []
+            if placement_filter is not None and not placement_filter.matches(pose):
+                filtered.append('ldraw')
+            if frame_filter is not None:
+                data = model.reference_frame.pose_data(pose)
+                if not frame_filter.matches(data['position_frame_ldu'],data['quarter_turns_frame']):
+                    filtered.append('frame')
+            top_anchor = None
+            if anchor_intent is not None:
+                if anchor_id is None:
+                    raise ValueError('anchor_id is required for relative placement')
+                if anchor_intent.top_region is not None and side_studs_only:
+                    raise ValueError('Anchor top region conflicts with side_studs_only')
+                anchor = model.index.get(anchor_id)
+                moving = self.mechanics.info(part_id)
+                anchor_intent.validate(anchor,moving)
+                alignment = anchor_intent.evaluate(pose,anchor.pose.inverse(),anchor.shape.bounds,moving.shape.bounds)
+                if alignment is None:
+                    filtered.append('anchor')
+                else:
+                    result['anchor_alignment'] = alignment
+                if anchor_intent.top_region is not None:
+                    top_anchor = anchor_id
+            if constraints is not None:
+                bounds = self.mechanics.info(part_id).shape.bounds
+                refs = constraints.prepare(model.reference_frame,model.index,bounds)
+                match = constraints.evaluate(model.reference_frame,pose,bounds,refs)
+                if match is None:
+                    filtered.append('constraints')
+                else:
+                    result['constraints'] = match
+            result['filtered_by'] = filtered
+            if filtered:
+                result['reasons'].append('hard_filter')
+            evidence = {}
+            contacts, collision, kinds, hinges = self.mechanics.check(
+                part_id,pose,model.index,side_anchor=anchor_id if side_studs_only else None,
+                top_anchor=top_anchor,evidence=evidence)
+            if collision == 'rejected':
+                # The validator also rejects its conservative slab fallback.
+                # That is not evidence of a verified solid collision.
+                reason = ('collision' if evidence.get('blocking_collision',{}).get('geometry_basis') == 'solid_overlap'
+                          else 'collision_unknown')
+            elif collision == 'unknown':
+                reason = 'collision_unknown'
+            elif evidence.get('contact_check') == 'required_anchor_contact_missing':
+                reason = 'required_anchor_contact_missing'
+            elif not contacts or (side_studs_only and 'side_stud' not in kinds):
+                reason = 'no_free_contact'
+            elif anchor_id is not None and anchor_id not in contacts:
+                reason = 'required_anchor_contact_missing'
+            else:
+                reason = None
+            if reason:
+                result['reasons'].append(reason)
+            result.update({'valid':not result['reasons'], 'mechanical_status':reason or 'verified',
+                           'collision_check':collision, 'contacts':contacts,
+                           'checks':{**self._checks(kinds), 'formblocks_overlap':collision},
+                           'hinge_angles_deg':hinges, 'evidence':evidence})
+            if suggestion_radius_ldu and not result['valid'] and shortage is None:
+                search = self.find_placements(model_id,expected_revision,part_id,color,anchor_id,
+                             MAX_DIAGNOSTIC_SUGGESTIONS,side_studs_only=side_studs_only,
+                             placement_filter=placement_filter,frame_filter=frame_filter,constraints=constraints,
+                             anchor_intent=anchor_intent,owner=owner,diagnostic_target=pose,diagnostic_radius=suggestion_radius_ldu)
+                result['suggestions'] = search.pop('candidates')
+                result['suggestion_search'] = search
+            return result
 
     def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,
                                   mirror_axis=None, anchor_end=None, negative_quarter_turns=None,
