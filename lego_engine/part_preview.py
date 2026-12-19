@@ -6,7 +6,7 @@ from app.mesh.scene import TO_SCENE
 from app.connect import Pose
 
 from .mechanics import ROTATIONS
-from .preview import preview_snapshot, mesh_bounds
+from .preview import preview_snapshot, mesh_bounds, PreviewUnavailable
 from .thumbnail import (COMPARISON_WIDTH, COMPARISON_HEIGHT, camera_axes,
                         thumbnail_pixels, comparison_sheet, axis_panel, PANEL_WIDTH)
 
@@ -58,3 +58,24 @@ def part_comparison(engine, part_id, color, turns, views, *, show_connectors=Fal
             tiles.append(np.concatenate([pixels, axis_panel(view, ROTATIONS[turn])], axis=1))
         images[view] = comparison_sheet(tiles, labels=turns)
     return metadata, images
+
+
+def catalog_comparison(engine, rows, *, view, color=16):
+    """Compare a bounded catalog page, using each part's own viewing scale."""
+    if not 1 <= len(rows) <= 6:
+        raise ValueError('Provide one to six catalog rows')
+    tiles, metadata = [], []
+    for i, row in enumerate(rows):
+        display_color = row.get('color', color)
+        entry = {**row, 'number':i+1, 'row':i//2+1, 'column':i%2+1,
+                 'preview_color':display_color, 'preview_available':True}
+        try:
+            mesh = preview_snapshot(engine, {'pieces':[{'ldraw_id':row['ldraw_id'],
+                'color':display_color, 'position_ldu':(0,0,0), 'rotation_ldraw':ROTATIONS[0]}]})
+            tile = thumbnail_pixels(mesh, view, COMPARISON_WIDTH, COMPARISON_HEIGHT)
+        except PreviewUnavailable:
+            tile = np.full((COMPARISON_HEIGHT, COMPARISON_WIDTH, 3), 248, dtype=np.uint8)
+            entry['preview_available'] = False
+        tiles.append(tile)
+        metadata.append(entry)
+    return metadata, comparison_sheet(tiles)

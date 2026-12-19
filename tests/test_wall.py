@@ -46,6 +46,7 @@ class WallTest(unittest.TestCase):
         all_parts = (await call('create_model'))['model_id']
         self.assertIn('3001', [p['part_id'] for p in (await call('list_parts', model_id=all_parts, query='3001'))['result']])
         await self.exercise_part_preview(call, session, all_parts)
+        await self.exercise_identity_import(call, session)
         await self.exercise_model_frame(call, session)
         await self.exercise_transform_parts(call, session)
         await self.exercise_pivot_rotation(call)
@@ -511,6 +512,40 @@ class WallTest(unittest.TestCase):
         await call('preview_part', expect_error='Unknown or unsupported catalog part', part_id='nonexistent')
         await call('preview_part', expect_error='invalid LDraw part color', part_id='3829c01', color=24)
         self.assertEqual(await call('inspect_model', model_id=model_id), snapshot)
+
+    async def exercise_identity_import(self, call, session):
+        from lego_engine.thumbnail import DIGITS, BACKGROUND
+        rows = [{'source':'element','id':'302301','quantity':2},
+                {'source':'element','id':'300421','quantity':1},
+                {'source':'ldraw','id':'3024','color':1,'quantity':1}]
+        result = await call('resolve_inventory', rows=rows)
+        self.assertTrue(result['complete'],result)
+        ref = {'model_id':(await call('create_model', color_inventory=result['color_inventory']))['model_id']}
+        before = await call('inspect_model', **ref)
+        listed = (await call('list_parts', **ref))['result']
+        response = await session.call_tool('preview_catalog_parts',{**ref,'limit':3})
+        self.assertFalse(response.isError,response.content)
+        meta = json.loads(response.content[0].text)
+        self.assertEqual([r['part_id'] for r in meta['rows']],[r['part_id'] for r in listed])
+        self.assertEqual([r['preview_color'] for r in meta['rows']],[r['color'] for r in listed])
+        self.assertEqual([r['number'] for r in meta['rows']],[1,2,3])
+        self.assertTrue(all(r['preview_available'] for r in meta['rows']))
+        pixels = read_png(b64decode(response.content[1].data))
+        self.assertEqual(pixels.shape,(648,960,3))
+        for i in range(3):
+            y,x = (i//2)*324,(i%2)*480
+            glyph = np.array([[c=='1' for c in r] for r in DIGITS[i+1].split()])
+            glyph = np.repeat(np.repeat(glyph,3,axis=0),3,axis=1)
+            self.assertTrue(np.array_equal(np.all(pixels[y+4:y+19,x+12:x+21]==(28,39,49),axis=2),glyph))
+            self.assertGreater(np.count_nonzero(np.any(pixels[y+24:y+324,x:x+480]!=BACKGROUND,axis=2)),100)
+        self.assertEqual(await call('inspect_model', **ref),before)
+        empty = await session.call_tool('preview_catalog_parts',{**ref,'query':'no-such-part'})
+        self.assertFalse(empty.isError)
+        self.assertEqual(len(empty.content),1)
+        self.assertEqual(json.loads(empty.content[0].text)['rows'],[])
+        await call('preview_catalog_parts', **ref, limit=7, expect_error='validation error')
+        await call('resolve_inventory', rows=[{'source':'element','id':'302301','quantity':True}],
+                   expect_error='validation error')
 
     async def exercise_axles(self, call, ldraw):
         parts = ['3034', '3700', '3706', '3482c01']

@@ -89,6 +89,67 @@ Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
 Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
 JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
 
+#### Identifiera delar och importera en dellista
+
+`resolve_inventory(rows=[...])` är ett läsverktyg utan modell-ID. Angivna ID:n
+tolkas **endast inom vald källa** (ingen gissning baserat på antal siffror).
+Varje rad har `source`, `id` (sträng), `quantity` och vid behov `color`
+(fysisk LDraw-färgkod). Exempel:
+
+```json
+{"rows":[
+  {"source":"element","id":"302301","quantity":2},
+  {"source":"ldraw","id":"3020.dat","color":4,"quantity":1},
+  {"source":"bricklink","id":"3010pb332","color":15,"quantity":2}
+]}
+```
+
+- `ldraw`: exakt fil-ID (valfritt .dat). Motsvarande alias/flyttar normaliseras
+  till den kanoniska lageridentiteten.
+- `design`: exakta numeriska LDraw-ID:n enligt LDraws namnspecifikation,
+  plus uttryckliga numeriska LEGO-nyckelord i LDraw-headern. Detta är inte en
+  fullständig officiell Design ID-katalog. Ingen suffix- eller mönstergissning.
+- `bricklink`, `rebrickable`: exakta nyckelord från LDraw; även
+  kända men ej stödda alternativa träffar räknas vid tvetydighet.
+- `element`: lokalt versionshanterade källbelagda poster i
+  `lego_engine/element_ids.json` (11 i första versionen). Element ID
+  identifierar både design och färg. Ingen härledning från siffror eller
+  gissning av färg. Ett angivet motstridigt färgnummer avvisas.
+
+Svaret bevarar ursprunglig rad, antal, källbelägg, matchande fil-ID:n och status:
+`resolved`, `unknown_id`, `ambiguous_id`, `unsupported_part`,
+`missing_color`, `color_conflict`, `invalid_color` eller
+`duplicate_combination`. Max 256 rader per anrop. Två rader för samma
+kanoniska del/färg markeras båda som dublett; om de faktiskt avser olika
+fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
+`resolved` returneras en färdig `color_inventory` för `create_model`.
+Vid fel returneras null i stället för en partiell import. Ingen modell
+skapas eller ändras av uppslagningen.
+
+**Källor och begränsningar (2026-12-19):** [LDraws delnummerstandard](https://www.ldraw.org/part-number-spec.html)
+skiljer design- och Element ID; LDraw har ingen generell färgspecifik
+Element ID-tabell. Den lilla initiala mappningen bygger på standardens
+exempel samt individuellt verifierade del-/färgfakta från LEGO Pick a Brick
+(käll-URL per rad). LEGO-färgnamn översätts via LEGOID-kommentarerna i
+LDraws LDConfig.ldr. LDraws metadata och licensattribution levereras genom
+befintligt bibliotek ([licensinformation](https://library.ldraw.org/documentation/licenses-and-legal/legal-information)).
+Rebrickable erbjuder nedladdningsbara CSV-kataloger och autentiserat API,
+men en tillräckligt verifierad aktuell licens för redistribution av
+Element ID-tabellen har inte fastställts här; ingen sådan data kopieras
+eller hämtas i runtime. BrickLink/Rebrickable-korsreferenser kommer enbart
+från LDraw, inte deras livekataloger. Täckningen av Element ID är därför
+avsiktligt liten, inte generell för byggbeskrivningar eller hela referensset.
+Nya verifierade poster kan tillföras i den versionshanterade filen.
+
+`preview_catalog_parts(model_id, query="", category=null, color=null,
+minimum_quantity=null, limit=6, offset=0, view="isometric")` återanvänder
+katalogsökningen med modellens urval och lager. Svaret är en numrerad PNG
+och JSON med samma rader och nummer/position. Varje del visas i sin egen
+skala; använd `size_ldu` för dimensioner och `preview_part` för att
+undersöka orientering/kopplingar. Saknad visningsgeometri markeras som
+`preview_available=false` utan att flytta numreringen. En tom sida har
+bara metadata. Inget anrop monterar delar eller ändrar revisionen.
+
 ### Placera relativt en befintlig del
 
 `inspect_model(include_geometry=true)` visar varje dels lokala och globala LDraw-gränser samt positionerna för identifierade toppstuds i delens lokala koordinater. Fältet `anchor_top_regions_available` visar om instansen kan användas som referens för en toppregion.

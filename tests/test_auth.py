@@ -527,6 +527,20 @@ class HttpAuthTest(unittest.TestCase):
         for access in (alice_access, bob_access):
             self.assertEqual(tool(access, 'list_models')['structuredContent']['result'], [])
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
+        for name in ('resolve_inventory','preview_catalog_parts'):
+            definition = next(t for t in available if t['name']==name)
+            self.assertTrue(definition['annotations']['readOnlyHint'])
+            self.assertEqual(definition['_meta']['securitySchemes'][0]['scopes'],[SCOPE])
+            args = ({'rows':[{'source':'element','id':'302301','quantity':1}]}
+                    if name=='resolve_inventory' else {'model_id':model_id})
+            self.assertEqual(mcp('tools/call', {'name':name,'arguments':args}).status_code,401)
+        self.assertTrue(tool(alice_access,'resolve_inventory',rows=[
+            {'source':'element','id':'302301','quantity':1}])['structuredContent']['complete'])
+        self.assertTrue(tool(bob_access,'preview_catalog_parts',model_id=model_id).get('isError',False))
+        owner_preview = tool(alice_access,'preview_catalog_parts',model_id=model_id)
+        self.assertFalse(owner_preview.get('isError',False))
+        self.assertEqual(json.loads(owner_preview['content'][0]['text'])['rows'][0]['part_id'],'3023')
+
         frame_args = {'model_id':model_id, 'expected_revision':0, 'forward':'-z', 'up':'-y', 'right':'+x'}
         self.assertEqual(mcp('tools/call', {'name':'set_model_frame','arguments':frame_args}).status_code, 401)
         denied = tool(bob_access, 'set_model_frame', **frame_args)
