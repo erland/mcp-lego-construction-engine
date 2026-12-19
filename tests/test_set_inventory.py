@@ -315,10 +315,69 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(row['mechanical_reference']['ldraw_ids'],['3665a','3665b'])
         self.assertNotIn(by_id['3665'][0],filter_parts(report,support='gaps'))
         self.assertIn('mechanical_variant_consensus',csv_export([by_id['3665'][0]]))
-        self.assertEqual(by_id['mold'][0]['status'], 'unknown_identity')
+        self.assertEqual(by_id['mold'][0]['status'], 'approximate_mold')
+        self.assertEqual(by_id['mold'][1]['mechanical_reference']['relation'], 'M')
         self.assertEqual(by_id['print-conflict'][0]['status'], 'unknown_identity')
         self.assertEqual(report['summary']['quantity'], 7)
-        self.assertEqual(report['summary']['geometry_proxy_quantity'], 5)
+        self.assertEqual(report['summary']['geometry_proxy_quantity'], 6)
+
+    def test_direct_mold_references_are_approximate_and_keep_inventory_identity(self):
+        from lego_engine.mechanics import Mechanics
+        from lego_engine.part_identity import references
+        from lego_engine.coverage_views import render_result
+        from lego_engine.coverage_portal import filter_parts, csv_export
+        from lego_engine.coverage_mcp import _parts
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        parts = [
+            ('67688','Plate Special 2 x 2 with Wheel Holder with Widened Center Pin',1,'Plastic'),
+            ('4488','Plate Special 2 x 2 with Wheel Holder',1,'Plastic'),
+            ('66897','Plate Special 1 x 2 with Wheel Holder Reinforced Underside',1,'Plastic'),
+            ('21445','Plate Special 1 x 2 with Wheel Holder, Single Slit',1,'Plastic'),
+            ('35336','Windscreen 2 x 6 x 2, Thin Top',1,'Plastic'),
+            ('4176','Windscreen 2 x 6 x 2, Wide Top',1,'Plastic'),
+            ('mold-conflict','Plate 2 x 2',1,'Plastic'),
+            ('mold-chain','Plate 2 x 2',1,'Plastic'),
+            ('mold-cross','Plate 2 x 2',2,'Plastic'),
+            ('mold-explicit','Plate 2 x 2',1,'Plastic'),
+            ('3023b','Plate 1 x 2',1,'Plastic'),
+        ]
+        ids = ['67688','66897','35336','mold-conflict','mold-chain','mold-cross','mold-explicit','3023b']
+        self.write_fixture(part_categories=[(1,'Test parts'),(2,'Other parts')],parts=parts,
+            inventory_parts=[(2,p,1,4 if p=='67688' else 1,'False') for p in ids],
+            inventory_minifigs=[], inventory_sets=[],
+            elements=[('100','mold-explicit',1,'3004'),('101','mold-explicit',1,'3023')],
+            part_relationships=[('M','67688','4488'),('M','21445','66897'),
+                ('M','35336','4176'),('M','mold-conflict','4488'),('M','mold-conflict','21445'),
+                ('M','mold-chain','67688'),('M','mold-cross','4488'),('M','mold-explicit','4488'),
+                ('M','3023b','4488')])
+        import_catalog(self.root,self.database)
+        report = analyze_set_coverage(mechanics,'42',database=self.database)
+        by_id = {r['id']:(part,r) for part in report['parts'] for r in part['inputs']}
+        for source,target,direction in [('67688','4488','child_to_parent'),
+                                       ('66897','21445','parent_to_child'),
+                                       ('35336','4176','child_to_parent')]:
+            part,row = by_id[source]
+            self.assertEqual(part['status'],'approximate_mold')
+            self.assertEqual(part['support_status'],'approximate')
+            self.assertEqual(part['part_id'],target)
+            self.assertEqual(part['completeness'],'not_verified')
+            self.assertEqual(row['mechanical_reference']['related_parts'][0]['direction'],direction)
+            self.assertEqual(row['ldraw_candidates'],[])
+            self.assertFalse(references(mechanics,'rebrickable',source))
+        for source in ('mold-conflict','mold-chain','mold-cross'):
+            self.assertEqual(by_id[source][0]['status'],'unknown_identity')
+        self.assertEqual(by_id['mold-explicit'][0]['status'],'ambiguous_identity')
+        self.assertNotEqual(by_id['3023b'][0]['status'],'approximate_mold')
+        metrics = report['summary']['support']
+        self.assertEqual(metrics['by_support']['approximate']['quantity'],6)
+        self.assertEqual(len(filter_parts(report,support='approximate')),3)
+        self.assertIn('67688',render_result(report,'test',support='approximate'))
+        self.assertIn('Approximativ gjutvariant',render_result(report,'test',support='approximate'))
+        self.assertIn('rebrickable_mold_reference',csv_export(filter_parts(report,support='approximate')))
+        row = next(r for r in _parts(report,None,None,'approximate') if r['id']=='67688')
+        self.assertEqual(row['quantity'],4)
+        self.assertEqual(row['part_id'],'4488')
+        self.assertEqual(row['original_identity_status'],'unknown_identity')
 
     def test_named_family_and_print_parent_references_preserve_exact_identity(self):
         from lego_engine.mechanics import Mechanics

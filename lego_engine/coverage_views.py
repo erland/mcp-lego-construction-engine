@@ -58,10 +58,11 @@ def category_table(categories, prefix, key, *, physical_label):
         rows.append(f'<tr><td><a href="{h(url)}">{h(category)}</a></td><td>{data["unique_parts"]}</td>'
                     f'<td>{data["quantity"]}</td><td>{pct(support["likely_supported_quantity_pct"])}</td>'
                     f'<td>{pct(support["likely_supported_unique_pct"])}</td>'
+                    f'<td>{support["by_support"]["approximate"]["quantity"]}</td>'
                     f'<td>{support["gap_unique_parts"]}</td><td>{support["gap_quantity"]}</td></tr>')
     return ('<div class="table-wrap"><table><thead><tr><th>Kategori</th><th>Deltyper</th>'
             f'<th>{h(physical_label)}</th><th>Sannolikt stöd (antal)</th><th>Sannolikt stöd (deltyper)</th>'
-            '<th>Deltyper att undersöka</th><th>Antal att undersöka</th>'
+            '<th>Approximativt antal</th><th>Deltyper att undersöka</th><th>Antal att undersöka</th>'
             '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
 
 
@@ -91,6 +92,8 @@ def render_result(report, key, status='', category='', number=1, support=None):
         f'<p>{by["likely_supported"]["quantity"]} av {qty}</p></article>'
         f'<article class="card"><h2>Sannolikt stöd (deltyper)</h2><p class="metric">{pct(metrics["likely_supported_unique_pct"])}</p>'
         f'<p>{by["likely_supported"]["unique_parts"]} av {unique}</p></article>'
+        f'<article class="card"><h2>Sannolikt eller approximativt stöd</h2><p class="metric">{pct(metrics["likely_or_approximate_quantity_pct"])}</p>'
+        f'<p>{by["approximate"]["quantity"]} via relaterad gjutvariant</p></article>'
         f'<article class="card"><h2>Att undersöka</h2><p class="metric">{metrics["gap_unique_parts"]} deltyper</p>'
         f'<p>{metrics["gap_quantity"]} delar</p></article></section>'
         f'<div class="support-bar" aria-hidden="true">{segments}</div>'
@@ -98,6 +101,7 @@ def render_result(report, key, status='', category='', number=1, support=None):
         '<tbody>' + status_rows + '</tbody></table></div>'
         '<p>Sannolikt stöd är en preliminär uppskattning: minst en stödd kopplingsfamilj och ingen känd brist. '
         'Det är inte bevis för komplett mekaniskt stöd. Delvis stöd kräver källbelagda förväntningar. Automatiska LDraw-regler är inte uttömmande. '
+        'Approximativt stöd bedömer endast en relaterad gjutvariant; passform för originaldelen är inte verifierad. '
         'Okänt stöd är inte konstaterat saknat stöd. Mekaniska referenser är inte verifierad exakt delidentitet.</p>')
     if summary.get('geometry_proxy_quantity'):
         counts += f'<p>{summary["geometry_proxy_quantity"]} bitar bedömda via mekanisk referens, utan verifierad exakt delidentitet.</p>'
@@ -146,6 +150,8 @@ def render_result(report, key, status='', category='', number=1, support=None):
             reference = part['mechanical_reference']
             if reference['method'] == 'mechanical_variant_consensus':
                 source += '<p>Gemensam verifierad kopplingsprofil – ingen variant vald: ' + h(', '.join(reference['ldraw_ids'])) + '</p>'
+            elif reference['method'] == 'rebrickable_mold_reference':
+                source += '<p>Approximativ gjutvariant – originaldelens passform ej verifierad</p>'
             else:
                 source += '<p>Mekanisk referens – exakt delidentitet ej verifierad</p>'
         cats = sorted(set(category_keys(part)))

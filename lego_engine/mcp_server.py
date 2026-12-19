@@ -136,13 +136,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     def get_coverage_analysis(
         analysis_id: Annotated[str, Field(min_length=1, max_length=80)],
         view: Literal['summary', 'categories', 'parts', 'gaps'] = 'summary',
-        status: Literal['connections_detected', 'partial', 'no_supported_connections',
+        status: Literal['connections_detected', 'approximate_mold', 'partial', 'no_supported_connections',
                         'unsupported_category', 'unresolved_geometry', 'missing_ldraw_reference',
                         'unknown_identity', 'ambiguous_identity'] | None = None,
         category: Annotated[str, Field(max_length=250)] | None = None,
         offset: Annotated[int, Field(strict=True, ge=0)] = 0,
         limit: Annotated[int, Field(strict=True, ge=1, le=PAGE_SIZE)] = 25,
-        support: Literal['all', 'gaps', 'likely_supported', 'partial', 'unsupported', 'unknown'] | None = None,
+        support: Literal['all', 'gaps', 'likely_supported', 'approximate', 'partial', 'unsupported', 'unknown'] | None = None,
     ) -> dict[str, object]:
         """Poll your own Coverage job or retrieve compact, paginated results.
 

@@ -10,6 +10,7 @@ from .part_identity import InventoryReference, element_mapping, references
 from .coverage_support import support_status, support_summary
 from .coverage_expectations import SourceExpectations, SOURCE, VERSION
 from .coverage_identity import fallback
+from .coverage_molds import mold_reference
 
 
 def _canonical_geometry(headers, part_id):
@@ -171,6 +172,9 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         mechanical_reference = (fallback(mechanics, row.id.strip().casefold(), source_metadata,
                                          status, part_id, _canonical_geometry)
                                 if source_metadata is not None else None)
+        if not consensus and not mechanical_reference and source_metadata is not None:
+            mechanical_reference = mold_reference(mechanics,row.id.strip().casefold(),
+                                                 source_metadata,status,_canonical_geometry)
         if consensus:
             consensus_result,evidence = consensus
             consensus_result['description'] = source_metadata.get('name','')
@@ -188,6 +192,12 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
                              'connections': [], 'missing_expected_connections': [],
                              'completeness': 'not_verified'} if status else
                             _describe(mechanics, part_id, expectations, source_expectations))
+            if mechanical_reference and evidence['method'] == 'rebrickable_mold_reference':
+                detail = grouped[key]
+                evidence['reference_status'] = detail['status']
+                if detail['status'] == 'connections_detected':
+                    detail['status'] = 'approximate_mold'
+                detail['completeness'] = 'not_verified'
             grouped[key].update(quantity=0, inputs=[], support_status=support_status(grouped[key]['status']))
         entry = grouped[key]
         entry['quantity'] += row.quantity
@@ -196,6 +206,8 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         if source_metadata is not None:
             input_entry['rebrickable_metadata'] = source_metadata
         if mechanical_reference:
+            if evidence['method'] == 'rebrickable_mold_reference' and 'reference_status' not in evidence:
+                evidence['reference_status'] = entry['mechanical_reference']['reference_status']
             input_entry['mechanical_reference'] = evidence
             entry['mechanical_reference'] = evidence
         entry['inputs'].append(input_entry)

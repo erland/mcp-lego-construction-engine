@@ -29,6 +29,7 @@ PAGE_SIZE = 50
 
 STATUS_LABELS = {
     'connections_detected': 'Kopplingar detekterade',
+    'approximate_mold': 'Relaterad gjutvariant',
     'partial': 'Delvis stöd (belagt)',
     'no_supported_connections': 'Inga stödda kopplingar',
     'unsupported_category': 'Kategori stöds inte',
