@@ -168,6 +168,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
 - **CHANGE-COVERAGE-VARIANT-IDENTITY:** källbelagd gemensam studprofil för
   samtliga explicita gjutformsalternativ och neutral mekanisk färgvariant
   för standardben, utan att välja exakt identitet. Verifiera förlängda studs.
+- **CHANGE-COVERAGE-RIGID-CATEGORIES:** aktivera Cone, Dish, Fence, Plane,
+  Rock och Tail med befintliga kontakter och kollisionskontroll. Underlag
+  från 41741 och 60320; inga nya kopplingsregler.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

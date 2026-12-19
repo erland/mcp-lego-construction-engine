@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-COVERAGE-MINIFIG-HEAD
+  recommended: CHANGE-COVERAGE-RIGID-CATEGORIES
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -750,17 +750,35 @@ steps:
 
   CHANGE-COVERAGE-VARIANT-IDENTITY:
     title: Mekanisk täckning för källbelagda gjutforms- och färgvarianter
-    status: in_progress
+    status: completed
     verification:
       local_elongated_stud_placement_and_variant_consensus: passed
       local_colour_sibling_and_exact_inventory_negatives: passed
       local_coverage_portal_mcp_csv_and_catalog_regressions: passed
       local_real_sets_60383_60312_31088: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 1dab2e8b8c58ddf7745ca378e00d092041e949e8
+      workflow_run: 50524044812
+      merged_commit: 2ad70106e3ebda6ea6cd73d0950d2c08aeb5d8b3
+      main_workflow_run: 50524516362
     limitations:
       exact_variant_identity: not_resolved
       profile_consensus: standard_stud_only
       colour_proxy: standard_plain_lower_body_only
+      physical_fit: not_verified
+
+  CHANGE-COVERAGE-RIGID-CATEGORIES:
+    title: Sex befintliga stela LDraw-kategorier
+    status: in_progress
+    verification:
+      local_category_placements_and_negatives: passed
+      local_coverage_inventory_wheel_bar_regressions_36: passed
+      local_real_sets_60320_41741_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      category_admission_only: true
+      all_category_variants: not_verified
+      new_connector_families: not_added
       physical_fit: not_verified
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
