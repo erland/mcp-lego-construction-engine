@@ -183,13 +183,30 @@ class HttpAuthTest(unittest.TestCase):
                 login(ALICE)
                 view = http.get('/coverage')
                 self.assertIn('Starta analys', view.text)
+                # Referrer-Policy: no-referrer makes native browser POSTs
+                # send Origin: null; don't regress that policy on HTML pages.
+                self.assertEqual(view.headers['referrer-policy'], 'same-origin')
+                self.assertEqual(view.headers['cache-control'], 'no-store')
                 csrf = search(r'name="csrf" value="([^"]+)"', view.text).group(1)
                 form = {'csrf': csrf, 'scope': 'inventory', 'inventory': json.dumps([
                     {'source':'ldraw','id':'3023','quantity':3}, {'source':'rebrickable','id':'not-a-real-id','quantity':2}])}
                 self.assertEqual(http.post('/coverage', data={**form,'csrf':'wrong'}).status_code, 403)
                 self.assertEqual(http.post('/coverage', data=form, headers={'Origin':'https://other.example'}).status_code, 403)
+                rejected = http.post('/coverage', data=form, headers={'Origin':'null'})
+                self.assertEqual(rejected.status_code, 403)
+                self.assertIn('Tillbaka till analysen', rejected.text)
+                from lego_engine.coverage_portal import CoverageJobs
+                with patch.object(CoverageJobs, 'start', return_value='set-analysis') as start:
+                    browser_form = {'csrf': csrf, 'scope': 'set', 'set_number': '60383',
+                                    'inventory': '', 'expectations': ''}
+                    accepted = http.post('/coverage', data=browser_form,
+                                         headers={'Origin': ORIGIN, 'Referer': ORIGIN + '/coverage'})
+                    self.assertEqual(accepted.status_code, 303)
+                    self.assertEqual(accepted.headers['location'], '/coverage/set-analysis')
+                    self.assertEqual(start.call_args.args[1], {'scope':'set', 'set_number':'60383-1',
+                                                              'include_spares':False})
                 self.assertEqual(http.post('/coverage', data={**form,'inventory':'[]'}).status_code, 400)
-                result = http.post('/coverage', data=form)
+                result = http.post('/coverage', data=form, headers={'Origin':ORIGIN})
                 self.assertEqual(result.status_code, 303)
                 url = result.headers['location']
                 deadline = monotonic()+30

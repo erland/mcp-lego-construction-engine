@@ -29,6 +29,10 @@ STATE_PREFIX = 'web-'
 PAGE_SIZE = 32
 HEADERS = {
     **NO_CACHE,
+    # A navigation POST with no-referrer can carry Origin: null, which the
+    # CSRF origin check correctly rejects. Same-origin keeps cross-site
+    # referrers private while preserving the origin of native portal forms.
+    'Referrer-Policy': 'same-origin',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
 }
@@ -315,7 +319,10 @@ class Portal:
             return PlainTextResponse('Authentication required', 401, headers=HEADERS)
         form = await self.read_form(request, max_bytes=MAX_FORM_BYTES)
         if form is None:
-            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+            return page('Analysen kunde inte startas',
+                        '<p>Formuläret kunde inte verifieras. Ladda om analyssidan och försök igen. '
+                        'Logga in på nytt om problemet kvarstår.</p><p><a href="/coverage">Tillbaka till analysen</a></p>',
+                        self.account(request, identity[1]), status=403)
         try:
             spec = parse_job(form)
         except ValueError as error:
