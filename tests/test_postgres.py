@@ -33,6 +33,28 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_submodel_attachment_survives_restart_and_source_deletion(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e=restart()
+            model=e.create_model(inventory={'3031':1,'3023':1,'3024':1},owner=owner)['model_id']
+            anchor=e.seed_part(model,0,'3031',owner=owner)['instance_id']
+            child=e.create_submodel(model,1,'Modul',owner=owner)['model_id']
+            seed=e.seed_part(child,0,'3023',owner=owner)['instance_id']
+            option=e.find_placements(child,1,'3024',anchor_id=seed,owner=owner)['candidates'][0]
+            e.add_part(child,1,option['placement_id'],owner=owner)
+            option=e.find_submodel_placements(model,1,child,2,anchor,source_anchor_id=seed,limit=1,owner=owner)['candidates'][0]
+            group=e.add_submodel(model,1,option['placement_id'],owner=owner)
+            expected=e.export_model(model,2,owner=owner)
+            e.delete_model(child,2,owner=owner)
+            second=restart()
+            self.assertEqual(second.export_model(model,2,owner=owner),expected)
+            self.assertEqual(second.undo(model,2,owner=owner)['instance_ids'],group['instance_ids'])
+            self.assertEqual(len(restart().inspect_model(model,owner=owner)['pieces']),1)
+            second.delete_model(model,3,owner=owner)
+
     def test_mold_inventory_survives_restart_without_catalog(self):
         from lego_engine.rebrickable_catalog import import_catalog
         from test_set_inventory import FixtureMixin

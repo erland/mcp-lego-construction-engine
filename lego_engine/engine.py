@@ -12,6 +12,7 @@ from app.connect import Pose, SpatialHash
 from app.connect.vec import determinant, dot
 
 from .inventory import ColorInventoryEntry
+from . import submodels
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .model_frame import ModelFrame
@@ -78,6 +79,7 @@ class Piece:
     contacts: tuple[str, ...] = ()
     connection_types: tuple[str, ...] = ()
     hinge_angles: tuple[float, ...] = ()
+    submodel_id: str | None = None
 
 
 @dataclass
@@ -95,6 +97,8 @@ class Model:
     pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
     transform_undo: list[dict] | None = None
     mold_references: dict = field(default_factory=dict)
+    submodels: dict = field(default_factory=dict)
+    submodel_candidates: dict = field(default_factory=dict)
 
 
 class Engine:
@@ -153,6 +157,7 @@ class Engine:
                                     for (part, color), count in sorted(model.color_inventory.items())]}
                if model.color_inventory is not None else {}),
             **({'mold_references': model.mold_references} if model.mold_references else {}),
+            **({'submodels': model.submodels} if model.submodels else {}),
             'name': model.name,
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
             'pieces': Engine._piece_rows(model.pieces),
@@ -162,7 +167,8 @@ class Engine:
     @staticmethod
     def _piece_rows(pieces):
         return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
-                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles}
+                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
+                 **({'submodel_id': p.submodel_id} if p.submodel_id else {})}
                 for p in pieces]
 
     def _restore(self, owner, revision, snapshot):
@@ -174,11 +180,12 @@ class Engine:
                                        if snapshot.get('color_inventory') is not None else None),
                       revision=revision, name=snapshot.get('name'),
                       reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
-                      transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}))
+                      transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
+                      submodels=snapshot.get('submodels', {}))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
-                          tuple(row['connection_types']), tuple(row['hinge_angles']))
+                          tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'))
             model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self._geometry_id(model, piece.part_id), pose))
             model.pieces.append(piece)
         return model
@@ -242,7 +249,12 @@ class Engine:
             snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
             snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
             ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
+            groups = {group: uuid4().hex for group in model.submodels}
+            if groups:
+                snapshot['submodels'] = {groups[k]: dict(v) for k,v in model.submodels.items()}
             for row in snapshot['pieces']:
+                if 'submodel_id' in row:
+                    row['submodel_id'] = groups[row['submodel_id']]
                 row['id'] = ids[row['id']]
                 row['contacts'] = [ids[contact] for contact in row['contacts']]
             new_id = uuid4().hex
@@ -326,6 +338,7 @@ class Engine:
                     'piece_count': len(model.pieces), 'bom': self._bom(model),
                     'inventory': self._inventory(model), 'inventory_mode': self._inventory_mode(model),
                     **({'mold_references': model.mold_references} if model.mold_references else {}),
+                    **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
                     'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
 
     def _part(self, model, part_id, color):
@@ -458,6 +471,7 @@ class Engine:
         model.revision += 1
         model.candidates.clear()
         model.pair_candidates.clear()
+        model.submodel_candidates.clear()
         return {'revision': model.revision}
 
     def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=(), *, include_change_summary=False):
@@ -473,6 +487,76 @@ class Engine:
         return {'added':[{'instance_id':p.id,'part_id':p.part_id,'color':p.color,
                          'position_ldu':p.pose.translation,'rotation_ldraw':p.pose.rotation,
                          'contacts':p.contacts} for p in pieces]}
+
+    @staticmethod
+    def _submodel_rows(model):
+        members = {}
+        for piece in model.pieces:
+            if piece.submodel_id:
+                members.setdefault(piece.submodel_id, []).append(piece.id)
+        return [{'submodel_id': group, **details, 'piece_count': len(members[group]),
+                 'instance_ids': members[group]} for group, details in model.submodels.items()]
+
+    def create_submodel(self, model_id, expected_revision, name=None, *, owner=None):
+        """Create an independent draft from the parent's current remaining stock."""
+        with self.lock:
+            parent = self._model(model_id, expected_revision, owner=owner)
+            used = self._usage(parent, parent.pieces) if self._stock(parent) is not None else Counter()
+            stock = self._stock(parent)
+            remaining = None if stock is None else {key: count-used[key] for key,count in stock.items()}
+            child = Model(parent.allowed, owner=owner,
+                          inventory=remaining if parent.inventory is not None else None,
+                          color_inventory=remaining if parent.color_inventory is not None else None,
+                          name=self._name(name) or 'Delmodell',
+                          mold_references=dict(parent.mold_references))
+            child_id = uuid4().hex
+            if self.storage is not None:
+                self.storage.create(child_id, owner, self._snapshot(child))
+            self.models[child_id] = child
+            return {'model_id': child_id, 'revision': 0, 'parent_revision': parent.revision,
+                    'inventory_reserved': False}
+
+    def find_submodel_placements(self, model_id, expected_revision, submodel_id, submodel_revision,
+                                 anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None):
+        with self.lock:
+            if model_id == submodel_id:
+                raise ValueError('Cannot mount a model on itself')
+            parent = self._model(model_id, expected_revision, owner=owner)
+            source = self._model(submodel_id, submodel_revision, owner=owner)
+            return submodels.search(self, model_id, parent, submodel_id, source, anchor_id,
+                                    source_anchor_id, placement_filter, frame_filter, limit)
+
+    def add_submodel(self, model_id, expected_revision, placement_id, *, owner=None):
+        """Atomically mount a revision-bound, independently validated copy."""
+        with self.lock:
+            parent = self._model(model_id, expected_revision, owner=owner)
+            candidate = parent.submodel_candidates.get(placement_id)
+            if candidate is None:
+                raise ValueError('Unknown submodel placement at this revision; search again')
+            source = self._model(candidate.source_id, candidate.source_revision, owner=owner)
+            if submodels.validate_source(self, parent, source):
+                raise ValueError('Insufficient parent inventory for submodel')
+            if parent.index.get(candidate.anchor_id) is None:
+                raise ValueError('Unknown parent anchor instance')
+            group_id = uuid4().hex
+            trial = SpatialHash()
+            trial.extend(parent.index.all())
+            evaluated, reason = submodels.evaluate(self, parent, source, candidate.pose,
+                                                candidate.anchor_id, trial, group_id, candidate.source_anchor_id)
+            if evaluated is None:
+                raise ValueError(f'Submodel placement no longer passes validation: {reason}')
+            pieces, contacts = evaluated
+            for i, piece in enumerate(pieces):
+                trial.put(self.mechanics.placed(piece.id, len(parent.pieces)+i,
+                          self._geometry_id(parent, piece.part_id), piece.pose))
+            parent.pieces.extend(pieces)
+            parent.index = trial
+            parent.submodels[group_id] = {'name': source.name or 'Delmodell',
+                                           'source_model_id': candidate.source_id,
+                                           'source_revision': candidate.source_revision}
+            return {'submodel_id': group_id, 'instance_ids': [p.id for p in pieces],
+                    'contacts': contacts, 'piece_count': len(pieces),
+                    **self._geometry_notice(parent), **self._changed(model_id, parent)}
 
     def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
         with self.lock:
@@ -1055,7 +1139,7 @@ class Engine:
             recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
             if recheck and order != 0:
                 contacts, collision, kinds, hinges = self.mechanics.check(self._geometry_id(model, updated.part_id), pose, trial)
-                if collision != 'verified' or not contacts:
+                if collision != 'verified' or (not contacts and updated.submodel_id is None):
                     reason = ('collision' if collision == 'rejected' else 'collision_unknown'
                               if collision != 'verified' else 'no_free_contact')
                     return {**result, 'valid':False, 'diagnostic':{
@@ -1073,6 +1157,10 @@ class Engine:
                     row.update(previous_part_id=piece.part_id, part_id=updated.part_id,
                                previous_color=piece.color, color=updated.color)
                 result['changes'].append(row)
+        if model.submodels and (failure := submodels.group_contact_failure(rebuilt)):
+            instance, reason = failure
+            return {**result, 'valid':False, 'diagnostic':{'instance_id':instance, 'reason':reason,
+                    'selected':instance in edits}}, None, None
         return result, rebuilt, trial
 
     def _snap_transform(self, model, targets, snaps, exact_failure):
@@ -1179,6 +1267,17 @@ class Engine:
                 return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **self._changed(model_id, model)}
             if not model.pieces:
                 raise ValueError('Model is empty')
+            last = model.pieces[-1]
+            if last.submodel_id:
+                group = last.submodel_id
+                removed = []
+                while model.pieces and model.pieces[-1].submodel_id == group:
+                    piece = model.pieces.pop()
+                    model.index.remove(piece.id)
+                    removed.append(piece.id)
+                del model.submodels[group]
+                return {'undone':'submodel', 'submodel_id':group, 'instance_ids':list(reversed(removed)),
+                        **self._changed(model_id, model)}
             piece = model.pieces.pop()
             model.index.remove(piece.id)
             return {'instance_id': piece.id, **self._changed(model_id, model)}
@@ -1200,6 +1299,18 @@ class Engine:
                     kind, pieces = 'single', (model.candidates[placement_id],)
                 elif placement_id in model.pair_candidates:
                     kind, pieces = 'pair', model.pair_candidates[placement_id]
+                elif placement_id in model.submodel_candidates:
+                    candidate = model.submodel_candidates[placement_id]
+                    source = self._model(candidate.source_id, candidate.source_revision, owner=owner)
+                    if submodels.validate_source(self, model, source):
+                        raise ValueError('Insufficient parent inventory for submodel')
+                    trial = SpatialHash()
+                    trial.extend(model.index.all())
+                    evaluated, reason = submodels.evaluate(self, model, source, candidate.pose,
+                        candidate.anchor_id, trial, None, candidate.source_anchor_id)
+                    if evaluated is None:
+                        raise ValueError(f'Submodel placement no longer passes validation: {reason}')
+                    kind, pieces = 'submodel', evaluated[0]
                 else:
                     raise ValueError('Unknown placement at this revision; search again')
                 alternatives.append({'placement_id': placement_id, 'kind': kind,
@@ -1259,6 +1370,7 @@ class Engine:
             result = {**self._geometry_notice(model), 'revision': model.revision, 'pieces': [
                 {**self._reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self._catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
+                 **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
@@ -1269,6 +1381,8 @@ class Engine:
                 result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
                                        'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}
             result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
+            if model.submodels:
+                result['submodels'] = self._submodel_rows(model)
             if self._stock(model) is not None:
                 result['inventory'] = self._inventory(model)
                 if model.color_inventory is not None:
@@ -1282,21 +1396,13 @@ class Engine:
             model = self._model(model_id, expected_revision, owner=owner)
             if not model.pieces:
                 raise ValueError('Model is empty')
-            lines = ['0 FILE model.ldr', '0 LEGO Construction Engine model']
-            for step, piece in enumerate(model.pieces):
-                if step:
-                    lines.append('0 STEP')
-                transform = ' '.join(f'{value + 0.0:.9g}' for value in piece.pose.as_list())
-                ldraw_id = self._catalog_part(model, piece.part_id).ldraw_id
-                if piece.part_id in model.mold_references:
-                    lines.append(f'0 !LEGO_ENGINE MOLD_REFERENCE {piece.part_id} {ldraw_id} APPROXIMATE')
-                lines.append(f'1 {piece.color} {transform} {ldraw_id}.dat')
-            lines.append('0 NOFILE')
+            lines = submodels.export_lines(self, model)
             mpd = '\n'.join(lines) + '\n'
             return {
                 'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
                 'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
                 'bom': self._bom(model),
+                **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
                 **({'inventory': self._inventory(model), 'inventory_mode': 'color'}
                    if model.color_inventory is not None else {}),
                 'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
