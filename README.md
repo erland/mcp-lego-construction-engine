@@ -228,7 +228,9 @@ design-ID-resolver används som spårbar evidens. Identiska Rebrickable- och
 LDraw-nummer räcker inte ensamma. Vid saknad exakt identitet får
 setanalysen använda en mekanisk referens, med spårbar
 `mechanical_reference`: samma nummer med matchande namnfamilj och
-dimensioner för brickor, plattor och tiles; entydig direkt tryckrelation
+dimensioner för brickor, plattor och tiles; samma direkt native delnummer och
+källbelagd namnsignatur för paneler, dörr-/fönsterramar, behållare med
+lockhållare samt standardminifigurhuvuden med angiven studtyp; entydig direkt tryckrelation
 (`P`) från part_relationships.csv till en identifierad grunddel; eller en
 explicit LDraw-färgreferens med exakt en oförflyttad komponent.
 Detta är inte exakt delidentitet, modellimport eller en visuell ersättning.
@@ -241,7 +243,8 @@ För standardminifigurens höft och ben kan ett källbelagt gemensamt design-ID
 och en explicit färgsyskonreferens ge en modern stående mekanisk referens
 i stället för en föråldrad färgreferens. Båda reglerna gäller endast
 täckningsanalys; exakt modellimport och export förändras inte. Se
-[variantidentifiering](docs/coverage-variant-identity.md).
+[variantidentifiering](docs/coverage-variant-identity.md) och
+[utökad namnidentifiering](docs/coverage-named-identity.md).
 Webb, MCP och exporter visar evidensen;
 summeringen anger antal bitar bedömda via mekaniska referenser.
 Rebrickable-kategorier redovisas separat (även vid okänd LDraw-identitet).

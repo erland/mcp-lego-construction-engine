@@ -320,6 +320,42 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(report['summary']['quantity'], 7)
         self.assertEqual(report['summary']['geometry_proxy_quantity'], 5)
 
+    def test_named_family_and_print_parent_references_preserve_exact_identity(self):
+        from lego_engine.mechanics import Mechanics
+        from lego_engine.part_identity import references
+        mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
+        parts = [
+            ('4865b','Panel 1 x 2 x 1 [Rounded Corners]',1,'Plastic'),
+            ('93095','Panel 1 x 2 x 1 with Rounded Corners and Central Divider',1,'Plastic'),
+            ('60596','Door Frame 1 x 4 x 6 Type 2',1,'Plastic'),
+            ('92926','Trash Can with 4 Cover Holders',1,'Plastic'),
+            ('3626c','Minifig Head [Plain] [Hollow Stud]',1,'Plastic'),
+            ('print-a','Printed head',1,'Plastic'),
+            ('print-b','Printed head',1,'Plastic'),
+            ('print-conflict','Printed head',1,'Plastic'),
+        ]
+        self.write_fixture(parts=parts, inventory_parts=[(2,p,1,1,'False')
+                           for p, *_ in parts if p != '3626c'],
+                           inventory_minifigs=[], inventory_sets=[], elements=[],
+                           part_relationships=[('P','print-a','3626c'),('P','print-b','3626c'),
+                                               ('P','print-conflict','3626c'),('P','print-conflict','4865b')])
+        import_catalog(self.root,self.database)
+        report = analyze_set_coverage(mechanics,'42',database=self.database)
+        by_id = {r['id']:(part,r) for part in report['parts'] for r in part['inputs']}
+        for identifier, target in [('4865b','4865b'),('93095','93095'),('60596','60596'),
+                                   ('92926','92926'),('print-a','3626c'),('print-b','3626c')]:
+            with self.subTest(identifier=identifier):
+                part,row = by_id[identifier]
+                self.assertEqual(part['part_id'],target)
+                self.assertEqual(part['status'],'connections_detected')
+                self.assertEqual(row['mechanical_reference']['original_identity_status'],'unknown_identity')
+                self.assertEqual(row['ldraw_candidates'],[])
+                self.assertEqual(len(part['inputs']),1)
+                self.assertFalse(references(mechanics,'rebrickable',identifier))
+        self.assertEqual(by_id['print-conflict'][0]['status'],'unknown_identity')
+        self.assertEqual(report['summary']['geometry_proxy_quantity'],6)
+        self.assertEqual(report['summary']['quantity'],7)
+
     def test_plain_lower_body_colour_reference_preserves_exact_source(self):
         from lego_engine.mechanics import Mechanics
         mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), self.root / 'cache')
