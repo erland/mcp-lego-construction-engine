@@ -21,7 +21,7 @@ class MinifigHeadwearTest(unittest.TestCase):
         for head in ('3626a', '3626b', '3626c', '3626cp79'):
             with self.subTest(head=head):
                 m = self.mechanics
-                self.assertEqual(set(m.capabilities(head)), {'top_stud','underside_stud_socket'})
+                self.assertEqual(set(m.capabilities(head)), {'top_stud','underside_stud_socket','minifig_neck_socket'})
                 engine = Engine(m)
                 model = engine.create_model()['model_id']
                 base = engine.seed_part(model,0,'3024')['instance_id']
@@ -56,8 +56,6 @@ class MinifigHeadwearTest(unittest.TestCase):
 
     def test_remaining_gaps_are_not_accepted(self):
         m = self.mechanics
-        self.assertFalse(m.capabilities('76382'))  # body connection families, next step
-        self.assertIsNone(m.catalog_part('973'))  # torso
         self.assertFalse(m.capabilities('10908'))  # visor without verified socket
         engine = Engine(m)
         model = engine.create_model()['model_id']

@@ -9,7 +9,7 @@ from re import fullmatch, search
 
 from app.connect.vec import columns, dot, matmul
 
-VERSION = 'ldraw-expected-families-v2'
+VERSION = 'ldraw-expected-families-v3'
 SOURCE = 'LDraw connector primitives and explicit part families'
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 STUDS = frozenset({'stud.dat', 'studa.dat', 'stud2.dat', 'stud2a.dat', 'stud6.dat',
@@ -104,6 +104,26 @@ class SourceExpectations:
                 search(r'\b(?:top pin hole|pin hole on top)\b', description.casefold())):
             record('headwear_accessory_pin_socket', kind='part_description',
                    reference=root, description=description)
+
+        # Standard minifigure body nomenclature identifies independent
+        # external interfaces. Do not count individual internal limb pivots
+        # against a fixed-pose assembly.
+        desc = description.casefold()
+        body_expected = ()
+        if search(r'^minifig torso with arms and hands\b', desc):
+            body_expected = ('minifig_neck', 'minifig_waist_socket', 'clip')
+        elif search(r'^minifig torso\b', desc):
+            body_expected = ('minifig_neck', 'minifig_waist_socket', 'minifig_arm_mount')
+        elif search(r'^minifig hips and legs\b', desc):
+            body_expected = ('minifig_hip', 'underside_stud_socket', 'side_stud_socket')
+        elif search(r'^minifig hips\b', desc):
+            body_expected = ('minifig_hip', 'minifig_leg_pivot')
+        elif search(r'^minifig leg (?:left|right)\b', desc):
+            body_expected = ('underside_stud_socket', 'side_stud_socket', 'minifig_leg_pivot')
+        elif search(r'^minifig hand\b', desc):
+            body_expected = ('clip', 'minifig_wrist_mount')
+        for family in body_expected:
+            record(family, kind='part_description', reference=root, description=description)
 
         visited = 0
         def walk(path, matrix, chain, inverted=False):

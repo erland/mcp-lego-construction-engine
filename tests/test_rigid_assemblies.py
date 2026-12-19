@@ -89,8 +89,6 @@ class RigidAssembliesTest(unittest.TestCase):
 
     def test_incomplete_support_remains_visible(self):
         m = self.real
-        self.assertFalse(m.capabilities('76382'))
-        self.assertFalse(m.capabilities('73200b-f1'))
         self.assertIsNone(m.catalog_part('3815c01'))
         report = analyze_coverage(m,[{'source':'ldraw','id':'30175c01','quantity':1}])
         self.assertEqual(report['parts'][0]['status'],'connections_detected')

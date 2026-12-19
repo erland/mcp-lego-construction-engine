@@ -710,13 +710,17 @@ steps:
 
   CHANGE-COVERAGE-ASSEMBLIES:
     title: Stela sammansatta delar
-    status: in_progress
+    status: completed
     verification:
       local_rigid_assembly_transform_and_obstruction: passed
       local_headwear_12_entries_8_contacts_6_placements: passed_with_remaining_gaps
       local_coverage_identity_headwear_regressions: passed
       local_real_sets_60383_60312_31088: unchanged
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: c23b5f00d0f14bbe62171781aff425389e4d7caf
+      workflow_run: 50518806896
+      merged_commit: 929c2a1b7c769858c9c6b4d21e140199054d6c74
+      main_workflow_run: 50520652226
     limitations:
       scope: newly_admitted_minifig_shortcuts_standard_stud_contacts
       non_stud_body_families: next_step
@@ -726,7 +730,19 @@ steps:
 
   CHANGE-COVERAGE-MINIFIG-BODY:
     title: Minifigurernas mekaniska kopplingsfamiljer
-    status: planned
+    status: in_progress
+    verification:
+      local_full_rigid_figure_and_angled_accessory_placement: passed
+      local_body_contact_negatives_and_coverage: passed
+      local_mcp_smoke_and_coverage_identity_wheel_headwear_assembly_regressions: passed
+      local_real_sets_60383_60312_31088: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      individual_limb_wrist_shoulder_pivots: not_supported
+      arbitrary_articulated_poses: not_supported
+      obsolete_legs_exact_identity: unresolved
+      all_minifig_variants: not_verified
+      physical_fit: not_verified
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
