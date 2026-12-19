@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-066
+  recommended: REPAIR-REBRICKABLE-IMPORT
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -570,17 +570,35 @@ steps:
 
   DEV-066:
     title: Coverage via MCP
-    status: in_progress
+    status: completed
     verification:
       local_mcp_stdio_set_and_paging: passed
       local_real_set_60383_via_stdio: passed
       local_http_oauth_and_shared_portal_ownership: passed
       local_coverage_identity_catalog_regressions: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 148262eca886487df4c1d94f392e9b2ac5b771ef
+      workflow_run: 50484788094
+      merged_commit: 859d0c6b2cb7b7866fbd9f59b717896afc756e76
+      main_workflow_run: 50490508182
     limitations:
       reports: ephemeral_bounded
       broad_catalog_baseline: dev067
       deployed_connector: not_verified
+
+  REPAIR-REBRICKABLE-IMPORT:
+    title: Persistenta CSV-filer och feltolerant import
+    status: in_progress
+    verification:
+      local_catalog_fixture_and_reimport: passed
+      local_coverage_mcp_portal_regressions: passed
+      local_portal_auth_csrf: passed
+      local_real_csv_import: passed
+      local_real_csv_with_injected_orphan: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      live_cdn_snapshot: not_verified
+      unidentifiable_bad_rows: global_warning
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

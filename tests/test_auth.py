@@ -240,6 +240,11 @@ class HttpAuthTest(unittest.TestCase):
                     self.assertEqual(response.status_code, 303)
                     self.assertEqual(response.headers['location'], '/catalog')
                     start.assert_called_once_with()
+                    start.reset_mock()
+                    self.assertIn('Importera om sparade CSV-filer', catalog.text)
+                    self.assertEqual(http.post('/catalog/refresh', data={'csrf':csrf,'action':'cached'},
+                                               headers={'Origin':ORIGIN}).status_code, 303)
+                    start.assert_called_once_with(cached_only=True)
 
     def test_web_portal(self):
         self.exercise_portal(False)

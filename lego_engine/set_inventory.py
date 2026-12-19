@@ -5,7 +5,7 @@ import json
 from re import fullmatch
 import sqlite3
 
-from .rebrickable_catalog import catalog_path, SCHEMA_VERSION
+from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
 
 MAX_ROWS = 100000
 MAX_QUANTITY = 1000000
@@ -31,7 +31,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
     try:
         # mode=ro prevents accidentally creating an empty database during lookup.
         with closing(sqlite3.connect(catalog_path(database).resolve().as_uri() + '?mode=ro', uri=True)) as db:
-            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+            if db.execute('PRAGMA user_version').fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
                 raise SetInventoryError('Unsupported Rebrickable catalog schema; reimport CSV files')
             snapshot = json.loads(db.execute('SELECT metadata FROM snapshot').fetchone()[0])
             set_info = db.execute('SELECT name, num_parts, theme_id FROM sets WHERE set_num=?', (set_number,)).fetchone()
@@ -42,11 +42,19 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
                 nonlocal seen_rows, excluded, total
                 if number in ancestors or len(ancestors) >= MAX_DEPTH or multiplier > MAX_QUANTITY:
                     raise SetInventoryError('Cyclic or oversized constituent inventory')
+                if snapshot.get('tracks_affected_inventories') and db.execute(
+                    "SELECT 1 FROM import_affected WHERE kind='set_num' AND key=?", (number,)
+                ).fetchone():
+                    raise SetInventoryError(f'Incomplete constituent inventory after CSV import: {number}')
                 inventory = db.execute('SELECT id, version FROM inventories WHERE set_num=? '
                                        'ORDER BY version DESC LIMIT 1', (number,)).fetchone()
                 if inventory is None:
                     raise SetInventoryError(f'Missing constituent inventory: {number}')
                 inv_id, version = inventory
+                if snapshot.get('tracks_affected_inventories') and db.execute(
+                    "SELECT 1 FROM import_affected WHERE kind='inventory_id' AND key=?", (str(inv_id),)
+                ).fetchone():
+                    raise SetInventoryError(f'Incomplete constituent inventory after CSV import: {number}')
                 versions[number] = {'inventory_id': inv_id, 'version': version}
                 found = False
                 for part, color, qty, spare, name, category, category_name in db.execute(
@@ -94,6 +102,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
     return {'set_number': set_number, 'set_name': set_info[0], 'catalog_num_parts': set_info[1],
             'theme_id': set_info[2], 'source': 'rebrickable', 'source_url': snapshot['source_url'],
             'catalog_imported_at': snapshot['imported_at'], 'catalog_files': snapshot['files'],
+            'catalog_skipped_rows': snapshot.get('skipped_rows', 0),
             'inventory_versions': versions, 'include_minifig_parts': True, 'include_spares': include_spares,
             'excluded_spare_quantity': excluded, 'source_rows': seen_rows,
             'rows': [{'source': 'rebrickable', 'id': p, 'quantity': quantities[p]} for p in sorted(quantities)],

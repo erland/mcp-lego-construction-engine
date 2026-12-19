@@ -2,6 +2,8 @@
 import csv
 import gzip
 import os
+import sqlite3
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -11,7 +13,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 
 from lego_engine.rebrickable_catalog import (TABLES, CatalogError, CatalogRefresh,
-                                             import_catalog, refresh_catalog, snapshot_metadata)
+                                             import_catalog, refresh_catalog, snapshot_metadata, cached_source)
 from lego_engine.set_inventory import SetInventoryError, analyze_set_coverage, fetch_set_inventory, normalize_set_number
 
 
@@ -92,6 +94,75 @@ class SetInventoryTest(FixtureMixin, unittest.TestCase):
         with self.assertRaises(CatalogError):
             import_catalog(self.root, self.database)
         self.assertEqual(original, self.database.read_bytes())
+
+    def test_partial_import_orphan_and_affected_set(self):
+        self.write_fixture(inventory_minifigs=FIXTURE['inventory_minifigs'] + [(9999, 'fig-1', 1)],
+                           inventory_parts=FIXTURE['inventory_parts'] + [(2, 'absent', 1, 1, 'False'),
+                                                                       (3, 'alpha', 1, 'bad', 'False')])
+        report = import_catalog(self.root, self.database)
+        self.assertEqual(report['skipped_rows'], 3)
+        self.assertEqual(report['files']['inventory_minifigs']['issues'], {'missing_inventories': 1})
+        self.assertEqual(report['files']['inventory_parts']['issues'], {'malformed':1, 'missing_parts':1})
+        with self.assertRaisesRegex(SetInventoryError, 'Incomplete constituent'):
+            fetch_set_inventory('42', database=self.database)
+        with self.assertRaisesRegex(SetInventoryError, 'Incomplete constituent'):
+            fetch_set_inventory('43', database=self.database)
+        # An orphan parent alone does not make an unrelated valid set unusable.
+        self.write_fixture(inventory_minifigs=FIXTURE['inventory_minifigs'] + [(9999, 'fig-1', 1)])
+        report = import_catalog(self.root, self.database)
+        self.assertEqual(report['skipped_rows'], 1)
+        result = fetch_set_inventory('42', database=self.database)
+        self.assertEqual(sum(r['quantity'] for r in result['rows']), 10)
+        self.assertEqual(result['catalog_skipped_rows'], 1)
+
+    def test_constraint_replay_and_legacy_snapshot(self):
+        self.write_fixture(inventory_parts=FIXTURE['inventory_parts'] + [(2, 'alpha', 1, 0, 'False')])
+        report = import_catalog(self.root, self.database)
+        self.assertEqual(report['files']['inventory_parts']['issues'], {'constraint':1})
+        self.assertEqual(report['files']['inventory_parts']['imported_rows'], len(FIXTURE['inventory_parts']))
+        with self.assertRaisesRegex(SetInventoryError, 'Incomplete constituent'):
+            fetch_set_inventory('42', database=self.database)
+        self.assertEqual(sum(r['quantity'] for r in fetch_set_inventory('43', database=self.database)['rows']),1)
+        self.write_fixture()
+        import_catalog(self.root, self.database)
+        with sqlite3.connect(self.database) as db:
+            db.execute('PRAGMA user_version=1')
+            db.execute('DROP TABLE import_affected')
+            manifest = json.loads(db.execute('SELECT metadata FROM snapshot').fetchone()[0])
+            del manifest['tracks_affected_inventories']
+            del manifest['skipped_rows']
+            db.execute('UPDATE snapshot SET metadata=?',(json.dumps(manifest),))
+        self.assertIsNotNone(snapshot_metadata(self.database))
+        self.assertEqual(fetch_set_inventory('42', database=self.database)['catalog_skipped_rows'],0)
+
+    def test_cached_batch_survives_import_failure_and_reuses_without_network(self):
+        def download(directory):
+            for table in TABLES:
+                name = table + '.csv.gz'
+                copyfile(self.root / name, Path(directory) / name)
+        original = self.database.read_bytes()
+        # A corrupt file is not tolerable; raw download is still retained.
+        (self.root / 'parts.csv.gz').write_bytes(b'bad gzip')
+        with patch('lego_engine.rebrickable_catalog.download_catalog', side_effect=download) as mock:
+            with self.assertRaises(CatalogError):
+                refresh_catalog(self.database)
+            self.assertEqual(self.database.read_bytes(), original)
+            cache = cached_source(self.database)
+            self.assertIsNotNone(cache)
+            self.assertEqual((cache / 'parts.csv.gz').read_bytes(), b'bad gzip')
+            self.write_fixture()
+            copyfile(self.root / 'parts.csv.gz', cache / 'parts.csv.gz')
+            result = refresh_catalog(self.database, cached_only=True)
+            self.assertEqual(result['skipped_rows'], 0)
+            self.database.unlink()
+            result = refresh_catalog(self.database, only_if_missing=True)
+            self.assertEqual(result['skipped_rows'], 0)
+            mock.assert_called_once()
+        with patch('lego_engine.rebrickable_catalog.download_catalog', side_effect=CatalogError('offline')):
+            with self.assertRaises(CatalogError):
+                refresh_catalog(self.database)
+        self.assertEqual(cached_source(self.database).resolve(), cache.resolve())
+        self.assertEqual(fetch_set_inventory('42', database=self.database)['set_name'], 'Root')
 
     def test_deploy_reuses_existing_snapshot(self):
         controller = CatalogRefresh(self.database)

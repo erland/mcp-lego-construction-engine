@@ -135,6 +135,9 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   summering, paginerade kategorier och exakta källrader, statusfilter och
   explicita begränsningar. Samma ägarbundna bakgrundsjobb som portalen;
   inga nya mekaniska regler eller nätanrop.
+- **REPAIR-REBRICKABLE-IMPORT:** spara komplett råfilsbatch även efter
+  misslyckad import, explicit lokal omimport, radvis felhantering med
+  statistik samt diagnostik för identifierade ofullständiga set.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,
   41318, 60283, 43208, 60453, 60369, 41712, 31173 samt LDraw-katalogen;
   jämför och prioritera generella mekaniska familjer. Kör full kataloganalys
