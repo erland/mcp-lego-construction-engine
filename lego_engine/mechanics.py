@@ -21,7 +21,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, rigid_assemblies, stud_cavities, stud_clearance
+from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, minifig_body, rigid_assemblies, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
@@ -56,10 +56,10 @@ def supported_category(header, category):
     if category in {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}:
         if rigid_assemblies.admitted(header, category):
             return True
-        # Individual torso/limb mechanical families remain a separate step.
-        if header.org_type.casefold() != 'part' or category in {'minifig upper', 'minifig lower'}:
+        # Only named physical body families may enter the catalog.
+        if header.org_type.casefold() != 'part':
             return False
-        return category == 'minifig headwear' or bool(search(r'^minifig head\b', name))
+        return category == 'minifig headwear' or minifig_body.family(name) is not None
     if category in ADDITIONAL_RIGID_CATEGORIES and search(
         r'^~?\s*(?:duplo|quatro|primo)\b', name
     ):
@@ -134,6 +134,8 @@ class Mechanics:
         self.root = self.library.require().root
         registry = Registry(dict(load().kinds))
         for kind in (city_wheels.WheelPin(), city_wheels.WheelBore(), city_wheels.TyreSeat(), city_wheels.TyreBore(), bar_sockets.BarSocket()):
+            registry.register(kind)
+        for kind in (minifig_body.Neck(), minifig_body.NeckSocket(), minifig_body.Hip(), minifig_body.Waist()):
             registry.register(kind)
         self.service = ConnectService(self.library, cache, registry=registry)
         self.solids = solid.for_library(self.library, cache)
@@ -266,7 +268,7 @@ class Mechanics:
         hinges = {c.kind for c in info.connectors if c.kind in click_hinges.CLICK_KINDS
                   and c.ref is not None
                   and (c.kind == click_hinges.SINGLE or click_hinges.click_angles(self.root, c.source))}
-        wheels = {c.kind for c in info.connectors if c.kind in city_wheels.WHEEL_CONTACTS}
+        wheels = {c.kind for c in info.connectors if c.kind in city_wheels.WHEEL_CONTACTS | minifig_body.KINDS}
         return studs + tuple(sorted(shafts | hinges | wheels))
 
     @lru_cache(maxsize=1024)
@@ -287,8 +289,14 @@ class Mechanics:
             header = read_header(self.root / 'parts' / f'{canonical}.dat')
             if rigid_assemblies.admitted(header, part.category.casefold()):
                 # Preserve native alias/move poses, not the canonical file's pose.
-                contacts = rigid_assemblies.external_studs(self, f'{part_id}.dat')
+                contacts = rigid_assemblies.external_contacts(self, f'{part_id}.dat')
                 return replace(info, connectors=contacts)
+            if part.category.casefold() != 'minifig headwear':
+                body = minifig_body.connectors(self.root, self.service, info, part.description)
+                # Body leaf contacts require explicit source evidence; heads
+                # retain their existing verified standard studs.
+                existing = info.connectors if minifig_body.family(part.description) == 'head' else ()
+                return replace(info, connectors=tuple(merge((*existing, *body))))
         if (part is not None and info.found
                 and (part.category.casefold() == 'wing'
                      or (part.category.casefold() in {'car', 'bracket'}
@@ -522,7 +530,16 @@ class Mechanics:
                     for block in option.blocked:
                         record('blocked_connectors', block.as_dict())
             evidence['seat_correction_ldu'] = None if seat is None else seat.correction
-        if seat is None or any(abs(value) > 1e-6 for value in seat.correction):
+        # FormBlocks rounds transformed connector positions to 0.001 LDU.
+        # Angled minifig grips use that numeric resolution, only for a
+        # grip/bar-only seat. Other contacts retain the original exact gate.
+        grip_seat = seat is not None and bool(seat.pairs) and all(
+            pair.key is not None and minifig_body.grip_pair(
+                info.connectors[pair.held], nearby[pair.key].model_connectors[pair.index])
+            for pair in seat.pairs)
+        correction_limit = minifig_body.GRIP_POSITION_EPSILON if grip_seat else 1e-6
+        if seat is None or (sum(value**2 for value in seat.correction) > correction_limit**2
+                            if grip_seat else any(abs(value) > 1e-6 for value in seat.correction)):
             if evidence is not None:
                 evidence['contact_check'] = 'no_seat' if seat is None else 'nonzero_correction'
             return (), collision, (), ()
@@ -544,16 +561,21 @@ class Mechanics:
                 kinds.update(('stud', 'side_stud'))
                 pair_kind = 'side_stud'
                 side_contacts.add(pair.key)
-            elif wheel := city_wheels.WHEEL_PAIRS.get(frozenset({moving.kind, anchor.kind})):
+            elif seated_family := (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS).get(frozenset({moving.kind, anchor.kind})):
                 mate = self.service.registry.mate(moving, anchor)
                 if mate is None or mate.residual >= 1e-6:
                     continue
-                kinds.add(wheel)
-                pair_kind = wheel
+                kinds.add(seated_family)
+                pair_kind = seated_family
             elif kind := linear_connection(moving, anchor):
                 if kind == bar_sockets.SOCKET:
                     mate = self.service.registry.mate(moving, anchor)
                     if mate is None or mate.residual >= 1e-6:
+                        continue
+                if minifig_body.grip_pair(moving,anchor):
+                    mate = self.service.registry.mate(moving,anchor)
+                    if (mate is None or mate.residual > minifig_body.GRIP_POSITION_EPSILON
+                            or abs(dot(moving.axis,anchor.axis)) < 1-1e-8):
                         continue
                 kinds.add(kind)
                 pair_kind = kind
@@ -621,7 +643,7 @@ class Mechanics:
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
-                    if frozenset({moving.kind, fixed.kind}) in city_wheels.WHEEL_PAIRS:
+                    if frozenset({moving.kind, fixed.kind}) in (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS):
                         for rotation in ORTHOGONAL_ROTATIONS:
                             start = sub(fixed.position, apply(rotation, moving.position))
                             pose = Pose(rotation, start)
@@ -631,7 +653,10 @@ class Mechanics:
                     family = linear_connection(moving, fixed)
                     if family is None:
                         continue
-                    for rotation in ORTHOGONAL_ROTATIONS:
+                    rotations = ORTHOGONAL_ROTATIONS
+                    if family == 'clip' and minifig_body.grip_pair(moving, fixed):
+                        rotations = (*rotations, *minifig_body.aligned_rotations(moving, fixed))
+                    for rotation in rotations:
                         start = sub(fixed.position, apply(rotation, moving.position))
                         initial = moving.placed(Pose(rotation, start))
                         shaft = fixed if fixed.kind in SHAFT_KINDS else initial

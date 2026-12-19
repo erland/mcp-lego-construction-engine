@@ -1,4 +1,4 @@
-"""External standard-stud contacts of source-defined fixed-pose shortcuts.
+"""External verified contacts of source-defined fixed-pose shortcuts.
 
 A shortcut is a single rigid inventory item, not an articulated submodel.
 Use complete child-part geometry and the exact source transforms; never use
@@ -12,11 +12,12 @@ import numpy as np
 from app.connect.connector import merge
 from app.connect.vec import Pose, columns, cross, determinant, dot, normalise
 from app.library.headers import read_header
+from . import minifig_body
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, KIND_PHYSICAL_COLOUR, kind_of
 
 MAX_DEPTH = 8
 MAX_LEAVES = 64
-STUD_KINDS = frozenset({'stud', 'anti_stud'})
+EXTERNAL_KINDS = frozenset({'stud', 'anti_stud', 'clip'}) | minifig_body.KINDS
 
 
 def admitted(header, category):
@@ -81,7 +82,6 @@ def contact_volume(connector):
     # bearing plane itself. This is a conservative screening probe, not a
     # replacement for the engine's full overlap validation.
     depths = np.arange(.5, 4, .5)
-    insertion = depths if connector.kind == 'stud' else -depths
     def cylinder(layers, radius):
         grid = np.arange(-radius, radius + .01, .5)
         u, v = np.meshgrid(grid, grid)
@@ -90,11 +90,23 @@ def contact_volume(connector):
         ring = uv[:, :1] * radial + uv[:, 1:] * tangent
         return (centre + layers[:, None, None] * axis
                 + ring[None, :, :]).reshape(-1, 3)
+    if connector.kind == 'clip':
+        return cylinder(np.arange(-connector.length/2+.5, connector.length/2, .5), 4)
+    if connector.kind in minifig_body.KINDS:
+        insert = np.arange(.5, connector.length, .5)
+        if connector.kind in {minifig_body.HEAD, minifig_body.WAIST}:
+            insert = -insert
+        probes = np.concatenate((cylinder(insert, 6), cylinder(depths, 7.5)))
+        if connector.kind in {minifig_body.HIP, minifig_body.WAIST}:
+            offset = np.asarray(connector.ref)*10
+            return np.concatenate((probes-offset,probes+offset))
+        return probes
+    insertion = depths if connector.kind == 'stud' else -depths
     return np.concatenate((cylinder(insertion, 6), cylinder(depths, 7.5)))
 
 
 
-def external_studs(mechanics, reference):
+def external_contacts(mechanics, reference):
     walker, _ = mechanics.service.walker()
     leaves = components(mechanics.root, walker, reference)
     if not leaves:
@@ -116,7 +128,7 @@ def external_studs(mechanics, reference):
         info = mechanics.info(child)
         if not info.found or info.missing or info.shape.bounds is None:
             return ()
-        contacts.extend((index, c.placed(pose)) for c in info.connectors if c.kind in STUD_KINDS)
+        contacts.extend((index, c.placed(pose)) for c in info.connectors if c.kind in EXTERNAL_KINDS and (c.kind != 'clip' or minifig_body.is_grip(c)))
 
     available = []
     registry = mechanics.service.registry

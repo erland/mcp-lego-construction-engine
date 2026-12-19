@@ -39,6 +39,8 @@ LDraw-kategorierna `Support`, `Cylinder`, `Exhaust` och `Plant` använder samma 
 
 En frivillig inventeringskontroll för sex referensset (60312, 60383, 60453, 60283, 60287 och 60369) finns i `tests/fixtures/reference-inventories.json`, med källor och avgränsning. Kör från projektroten med samma PYTHONPATH som testsviten: `python scripts/audit-reference-inventories.py --ldraw /path/to/ldraw`. Den rapporterar källtrogna del-ID:n, identifierade kopplingsgränssnitt och kvarstående poster; det är inte en provbyggnad av seten, och klistermärkesposter ingår där de finns i inventeringsunderlaget.
 
+Standardminifigurer kan byggas av en stel överkropp, höft/ben-sammansättning, huvud, huvudbonad och tillbehör. Motorn skiljer på halsens djupa tapp, det nycklade dubbla höftfästet, studfästen under fötterna och på benens baksida samt handens vinklade clip/bar-grepp. Sammansatta delar behåller sina interna LDraw-transformer; upptagna interna kopplingar exponeras inte. Placeringssvaren visar `minifig_neck_contact` och `minifig_hip_contact`. En komplett upprätt figur och greppade bartillbehör är digitalt verifierade, men individuella axel-, handleds- och benleder samt rörliga figurer stöds inte generellt. Se [minifigurernas mekanik](docs/minifig-body.md).
+
 ### Part Coverage Analysis (lokal diagnostik)
 
 `lego_engine.coverage.analyze_coverage` är en gemensam read-only analysfunktion
