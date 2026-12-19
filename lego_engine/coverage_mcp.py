@@ -69,6 +69,7 @@ def _parts(report, status, category, support='all'):
             if 'mechanical_reference' in row:
                 essential['geometry_proxy'] = detail['geometry_proxy'] = True
                 detail['mechanical_reference'] = row['mechanical_reference']
+                essential['original_identity_status'] = detail['original_identity_status'] = row['mechanical_reference'].get('original_identity_status')
             if 'expectation_source' in part:
                 detail.update(expectation_source=part['expectation_source'],
                               expected_connections=part['expected_connections'])

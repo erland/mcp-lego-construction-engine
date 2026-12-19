@@ -143,7 +143,11 @@ def render_result(report, key, status='', category='', number=1, support=None):
                 links.append(f'<a rel="noreferrer" href="https://rebrickable.com/parts/{quote(row["id"], safe="")}/">{h(row["id"])}</a>')
         source = ' · '.join(links)
         if part.get('mechanical_reference'):
-            source += '<p>Mekanisk referens – exakt delidentitet ej verifierad</p>'
+            reference = part['mechanical_reference']
+            if reference['method'] == 'mechanical_variant_consensus':
+                source += '<p>Gemensam verifierad kopplingsprofil – ingen variant vald: ' + h(', '.join(reference['ldraw_ids'])) + '</p>'
+            else:
+                source += '<p>Mekanisk referens – exakt delidentitet ej verifierad</p>'
         cats = sorted(set(category_keys(part)))
         detail_rows.append(
             f'<tr><td><strong>{h(part["part_id"] or "—")}</strong><p>{h(ids[:200])}</p>{source}'

@@ -21,7 +21,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, minifig_body, rigid_assemblies, stud_cavities, stud_clearance
+from . import bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, stud_clearance
 
 FORMBLOCKS_COMMIT = '792ae9e274b6dd62220626e7ab301c2a181bffb2'
 ADDITIONAL_RIGID_CATEGORIES = frozenset({'cylinder', 'exhaust', 'plant', 'support'})
@@ -332,6 +332,10 @@ class Mechanics:
                                  bool(search(r'\binverted\b', part.description.casefold()))))
                 if sockets:
                     info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
+        if part is not None and info.found and part.category.casefold() == 'slope':
+            studs = raised_studs.connectors(self.root,self.service,info)
+            if studs:
+                info = replace(info,connectors=tuple(merge((*info.connectors,*studs))))
         if part is not None and info.found and part.category.casefold() == 'minifig headwear':
             extra = headwear.sockets(self.service, info)
             # FormBlocks may settle a recessed tube down to the skirt,
