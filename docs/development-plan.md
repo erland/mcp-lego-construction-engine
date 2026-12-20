@@ -112,6 +112,19 @@ separat från utebliven match. Exakta poser fungerar även i A:s
 - **Verifiering:** ett steg med alternativa val där första lokala lösningen blockerar nästa; positivt och negativt fall med övergripande budget, intern referens, lager, collision_unknown, stale revision och deterministisk ranking.
 - **Klart:** full CI PASS; inga delvisa commits ens när sökningen avbryts.
 
+**Implementerat i C:** `find_build_steps` söker 1–8 ordnade,
+blandade exakta/sökta delar med tidigare lokala ankare och
+relativa referenser. Privat temporärt index/lager per gren, samma
+katalog- och slutposevalidatorer; deterministisk djupet-först-sökning
+över lokalt rankade kandidater med gemensam budget, konservativ
+begränsningsdiagnos och högst fyra kompletta exakta steg.
+`preview_build_steps` återvaliderar exakta steg för gemensam
+bildjämförelse, `build_step` återvaliderar och committar vid samma
+revision. Ingen ny persistent kandidattabell eller alternativ
+mekanisk validator. Gränser är operationsantal, inte tidsgräns.
+Ingen fysisk monteringsväg, fri text/PDF-tolkning eller global
+optimering; praktisk nyttokontroll hör till D.
+
 #### DEV-059D – Praktisk nyttokontroll
 
 - **Mål:** mät nyttan för Direct Mode, PDF-bygge och originalmodell från text. **Beroende:** A–C.

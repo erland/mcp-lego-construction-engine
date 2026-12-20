@@ -134,8 +134,8 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
         proposal_allowance = max(1, (budget.max_proposals-seen)//remaining_rows)
         color = row.get('color', part.color if part.color is not None else 16)
         attempted += 1
-        result = engine.find_placements(model_id, model.revision, row['part_id'], color, limit=limit,
-                                        owner=owner, **options, _pose_budget=pose_allowance,
+        result = engine._find_placements(model_id, model, row['part_id'], color, limit=limit,
+                                        **options, _pose_budget=pose_allowance,
                                         _proposal_budget=proposal_allowance, _candidate_sink=sink)
         if 'search' not in result:
             rejected[result.get('diagnostic','part_unavailable')] += 1

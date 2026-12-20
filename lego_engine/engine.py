@@ -12,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels, build_steps, construction_options
+from . import submodels, build_steps, construction_options, step_search
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -238,144 +238,155 @@ class Engine:
                         _proposal_budget=None, _candidate_sink=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            self._inventory_rules.part(model, part_id, color)
-            if frame_filter is not None and model.reference_frame is None:
-                raise ValueError('Set the model reference frame before using frame filters')
-            if not model.pieces:
-                raise ValueError('Seed the model before searching')
-            if not 1 <= limit <= 64:
-                raise ValueError('Limit must be between 1 and 64')
-            if anchor_id is None:
-                anchors = model.index.all()
-            else:
-                anchor = model.index.get(anchor_id)
-                if anchor is None:
-                    raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
-                anchors = [anchor]
-            filters = PreparedPlacementFilters.prepare(
-                model.reference_frame, model.index,
-                lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
-                side_studs_only=side_studs_only, placement_filter=placement_filter,
-                frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
-            if preferences is not None:
-                moving_bounds = self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).shape.bounds
-                preferences.prepare(model.reference_frame, moving_bounds)
-            if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
-                return shortage
-            ranked_search = preferences is not None or diagnostic_target is not None
-            pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
-            proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search else None
+            return self._find_placements(model_id, model, part_id, color, anchor_id, limit,
+                side_studs_only=side_studs_only, placement_filter=placement_filter, anchor_intent=anchor_intent,
+                frame_filter=frame_filter, constraints=constraints, preferences=preferences,
+                diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
+                _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink)
+
+    def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
+                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
+                         constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40,
+                         _pose_budget=None, _proposal_budget=None, _candidate_sink=None):
+        """Search an authorized current or isolated trial model; caller holds lock."""
+        self._inventory_rules.part(model, part_id, color)
+        if frame_filter is not None and model.reference_frame is None:
+            raise ValueError('Set the model reference frame before using frame filters')
+        if not model.pieces:
+            raise ValueError('Seed the model before searching')
+        if not 1 <= limit <= 64:
+            raise ValueError('Limit must be between 1 and 64')
+        if anchor_id is None:
+            anchors = model.index.all()
+        else:
+            anchor = model.index.get(anchor_id)
+            if anchor is None:
+                raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
+            anchors = [anchor]
+        filters = PreparedPlacementFilters.prepare(
+            model.reference_frame, model.index,
+            lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
+            side_studs_only=side_studs_only, placement_filter=placement_filter,
+            frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
+        if preferences is not None:
+            moving_bounds = self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).shape.bounds
+            preferences.prepare(model.reference_frame, moving_bounds)
+        if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
+            return shortage
+        ranked_search = preferences is not None or diagnostic_target is not None
+        pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
+        proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search else None
+        if _proposal_budget is not None:
+            proposal_budget = _proposal_budget
+        def target_rank(pose):
+            if diagnostic_target is None:
+                return ()
+            return (dist(pose.translation, diagnostic_target.translation),
+                    sum((a-b)**2 for a,b in zip(pose.rotation,diagnostic_target.rotation)))
+
+        found = []
+        rejected = Counter()
+        filtered_by = Counter()
+        budget_reached = proposal_budget_reached = False
+        proposals_seen = checked = 0
+
+        def eligible():
+            nonlocal proposals_seen, proposal_budget_reached
+            proposals = self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
             if _proposal_budget is not None:
-                proposal_budget = _proposal_budget
-            def target_rank(pose):
-                if diagnostic_target is None:
-                    return ()
-                return (dist(pose.translation, diagnostic_target.translation),
-                        sum((a-b)**2 for a,b in zip(pose.rotation,diagnostic_target.rotation)))
-
-            found = []
-            rejected = Counter()
-            filtered_by = Counter()
-            budget_reached = proposal_budget_reached = False
-            proposals_seen = checked = 0
-
-            def eligible():
-                nonlocal proposals_seen, proposal_budget_reached
-                proposals = self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
-                if _proposal_budget is not None:
-                    # No uncounted look-ahead in a shared multi-part budget.
-                    proposals = islice(proposals, proposal_budget)
-                for pose in proposals:
-                    # Preserve the existing single-part ranked look-ahead.
-                    if _proposal_budget is None and ranked_search and proposals_seen == proposal_budget:
-                        proposal_budget_reached = True
-                        break
-                    proposals_seen += 1
-                    if _proposal_budget is not None and proposals_seen == proposal_budget:
-                        # Conservative at the exact cap: exhaustion is not known.
-                        proposal_budget_reached = True
-                    if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
-                        filtered_by['diagnostic_radius'] += 1
-                        continue
-                    matched = filters.evaluate(pose)
-                    if matched.failed:
-                        filtered_by[matched.failed[0]] += 1
-                        continue
-                    preference_rank = () if preferences is None else preferences.rank(
-                        model.reference_frame, pose, moving_bounds)
-                    yield pose, matched.anchor_alignment, matched.constraints, preference_rank
-
-            # Consider the most promising eligible poses before spending the
-            # expensive mechanical-check budget; bounded heap, stable ties.
-            options = eligible()
-            if ranked_search:
-                options = nsmallest(pose_budget + 1, options,
-                                    key=lambda entry: (target_rank(entry[0]), entry[3], entry[0].translation, entry[0].rotation))
-            for pose, relative, constraint_result, preference_rank in options:
-                if checked == pose_budget:
-                    budget_reached = True
+                # No uncounted look-ahead in a shared multi-part budget.
+                proposals = islice(proposals, proposal_budget)
+            for pose in proposals:
+                # Preserve the existing single-part ranked look-ahead.
+                if _proposal_budget is None and ranked_search and proposals_seen == proposal_budget:
+                    proposal_budget_reached = True
                     break
-                checked += 1
-                trace = {} if diagnostic_target is not None else None
-                contacts, collision, connection_types, hinge_angles = self.mechanics.check(
-                    self._inventory_rules.geometry_id(model, part_id), pose, model.index, side_anchor=anchor_id if side_studs_only else None,
-                    top_anchor=filters.top_anchor, evidence=trace)
-                reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
-                                              side_studs_only, evidence=trace)
-                if reason:
-                    rejected[reason] += 1
-                else:
-                    found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result,
-                                  preference_rank))
+                proposals_seen += 1
+                if _proposal_budget is not None and proposals_seen == proposal_budget:
+                    # Conservative at the exact cap: exhaustion is not known.
+                    proposal_budget_reached = True
+                if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
+                    filtered_by['diagnostic_radius'] += 1
+                    continue
+                matched = filters.evaluate(pose)
+                if matched.failed:
+                    filtered_by[matched.failed[0]] += 1
+                    continue
+                preference_rank = () if preferences is None else preferences.rank(
+                    model.reference_frame, pose, moving_bounds)
+                yield pose, matched.anchor_alignment, matched.constraints, preference_rank
 
-            def rank(result):
-                pose, contacts, _, _, relative, _, preference_rank = result
-                return (target_rank(pose), preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
-                        sum(v*v for v in pose.translation), pose.translation, pose.rotation)
+        # Consider the most promising eligible poses before spending the
+        # expensive mechanical-check budget; bounded heap, stable ties.
+        options = eligible()
+        if ranked_search:
+            options = nsmallest(pose_budget + 1, options,
+                                key=lambda entry: (target_rank(entry[0]), entry[3], entry[0].translation, entry[0].rotation))
+        for pose, relative, constraint_result, preference_rank in options:
+            if checked == pose_budget:
+                budget_reached = True
+                break
+            checked += 1
+            trace = {} if diagnostic_target is not None else None
+            contacts, collision, connection_types, hinge_angles = self.mechanics.check(
+                self._inventory_rules.geometry_id(model, part_id), pose, model.index, side_anchor=anchor_id if side_studs_only else None,
+                top_anchor=filters.top_anchor, evidence=trace)
+            reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
+                                          side_studs_only, evidence=trace)
+            if reason:
+                rejected[reason] += 1
+            else:
+                found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result,
+                              preference_rank))
 
-            found.sort(key=rank)
-            candidates = []
-            for pose, contacts, connection_types, hinge_angles, relative, constraint_result, preference_rank in found[:limit]:
-                key = repr((model_id, model.revision, part_id, color, pose)).encode()
-                candidate_id = sha256(key).hexdigest()
-                if diagnostic_target is None:
-                    sink = model.candidates if _candidate_sink is None else _candidate_sink
-                    sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
-                candidates.append({
-                    **({'placement_id': candidate_id} if diagnostic_target is None else
-                       {'distance_ldu': target_rank(pose)[0]}), 'position_ldu': pose.translation,
-                    'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
-                    'contacts': contacts, 'checks': self._checks(connection_types),
-                    'hinge_angles_deg': hinge_angles,
-                })
-                if relative is not None:
-                    candidates[-1]['anchor_alignment'] = relative
-                if constraint_result is not None:
-                    candidates[-1]['constraints'] = constraint_result
-                if preferences is not None:
-                    candidates[-1]['preference_rank'] = preference_rank
-                if model.reference_frame is not None:
-                    candidates[-1].update(model.reference_frame.pose_data(pose))
-            return {
-                **self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id),
-                'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
-                'filtered_out': sum(filtered_by.values()),
-                'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
-                'truncated_by': ('pose_budget' if budget_reached else 'proposal_budget' if proposal_budget_reached
-                                 else 'result_limit' if len(found) > limit else None),
-                'search': {
-                    'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
-                    'checked': checked, 'verified': len(found),
-                    'pose_budget': pose_budget,
-                    'proposal_budget': proposal_budget,
-                    'truncation_reasons': [reason for reason, active in (
-                        ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
-                        ('result_limit', len(found) > limit)) if active],
-                },
-                **({'diagnostic': ('search_incomplete' if budget_reached or proposal_budget_reached
-                                   else 'all_proposals_filtered' if proposals_seen and not checked
-                                   else 'no_verified_placement')} if not candidates else {}),
-            }
+        def rank(result):
+            pose, contacts, _, _, relative, _, preference_rank = result
+            return (target_rank(pose), preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
+                    sum(v*v for v in pose.translation), pose.translation, pose.rotation)
+
+        found.sort(key=rank)
+        candidates = []
+        for pose, contacts, connection_types, hinge_angles, relative, constraint_result, preference_rank in found[:limit]:
+            key = repr((model_id, model.revision, part_id, color, pose)).encode()
+            candidate_id = sha256(key).hexdigest()
+            if diagnostic_target is None:
+                sink = model.candidates if _candidate_sink is None else _candidate_sink
+                sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
+            candidates.append({
+                **({'placement_id': candidate_id} if diagnostic_target is None else
+                   {'distance_ldu': target_rank(pose)[0]}), 'position_ldu': pose.translation,
+                'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
+                'contacts': contacts, 'checks': self._checks(connection_types),
+                'hinge_angles_deg': hinge_angles,
+            })
+            if relative is not None:
+                candidates[-1]['anchor_alignment'] = relative
+            if constraint_result is not None:
+                candidates[-1]['constraints'] = constraint_result
+            if preferences is not None:
+                candidates[-1]['preference_rank'] = preference_rank
+            if model.reference_frame is not None:
+                candidates[-1].update(model.reference_frame.pose_data(pose))
+        return {
+            **self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id),
+            'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
+            'filtered_out': sum(filtered_by.values()),
+            'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
+            'truncated_by': ('pose_budget' if budget_reached else 'proposal_budget' if proposal_budget_reached
+                             else 'result_limit' if len(found) > limit else None),
+            'search': {
+                'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
+                'checked': checked, 'verified': len(found),
+                'pose_budget': pose_budget,
+                'proposal_budget': proposal_budget,
+                'truncation_reasons': [reason for reason, active in (
+                    ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
+                    ('result_limit', len(found) > limit)) if active],
+            },
+            **({'diagnostic': ('search_incomplete' if budget_reached or proposal_budget_reached
+                               else 'all_proposals_filtered' if proposals_seen and not checked
+                               else 'no_verified_placement')} if not candidates else {}),
+        }
 
     def find_construction_options(self, model_id, expected_revision, part, placement=None,
                                   *, limit=8, budget=None, owner=None):
@@ -383,6 +394,28 @@ class Engine:
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             return construction_options.search(self, model_id, model, part, placement, limit, budget, owner)
+
+    def find_build_steps(self, model_id, expected_revision, parts, *, limit=2, budget=None, owner=None):
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            return step_search.search(self, model_id, model, parts, limit, budget)
+
+    def build_step_preview_snapshot(self, model_id, expected_revision, alternatives, *, owner=None):
+        """Revalidate exact steps against the current revision for a detached preview."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            if not 1 <= len(alternatives) <= 4:
+                raise ValueError('Provide one to four build step alternatives')
+            base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+            results = []
+            for parts in alternatives:
+                result, pieces, _ = build_steps.evaluate(self, model, parts)
+                if not result['valid']:
+                    raise ValueError(f"Invalid build step: {result['diagnostic']}")
+                results.append({'kind':'build_step', 'parts':result['parts'], 'pieces':[
+                    {**r, 'ldraw_id':self._inventory_rules.catalog_part(model, p.part_id).ldraw_id}
+                    for r,p in zip(result['parts'],pieces)]})
+            return base, results
 
     def diagnose_placement(self, model_id, expected_revision, part_id, color=16, *,
                            position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],

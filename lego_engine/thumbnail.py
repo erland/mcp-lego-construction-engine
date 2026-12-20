@@ -284,14 +284,15 @@ def placement_comparison(engine, base, alternatives, views, *, highlight_new_par
     """Render each alternative with identical framing per view, independently of other candidates."""
     if not 1 <= len(views) <= 2 or len(set(views)) != len(views):
         raise ValueError('Provide one or two distinct views')
-    base_mesh = preview_snapshot(engine, base, solid_rgb=DIM_RGB if dim_existing_parts else None)
+    base_mesh = (preview_snapshot(engine, base, solid_rgb=DIM_RGB if dim_existing_parts else None)
+                 if base['pieces'] else None)
     additions = [preview_snapshot(engine, alt, solid_rgb=HIGHLIGHT_RGB if highlight_new_parts else None)
                  for alt in alternatives]
-    frame = mesh_bounds([base_mesh, *additions])
+    frame = mesh_bounds(([base_mesh] if base_mesh is not None else []) + additions)
     reference = ModelFrame(**base['reference_frame']) if base.get('reference_frame') else None
     tiles = {view: [] for view in views}
     for addition in additions:
-        mesh = combine_meshes(base_mesh, addition)
+        mesh = combine_meshes(base_mesh, addition) if base_mesh is not None else addition
         for view in views:
             tiles[view].append(model_pixels(mesh, view, COMPARISON_WIDTH, COMPARISON_HEIGHT,
                                                 frame=reference, frame_bounds=frame))
