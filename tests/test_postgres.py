@@ -33,6 +33,36 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_submodel_edits_survive_restart_and_undo(self):
+        from lego_engine.part_transform import SubmodelTransform
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e=restart()
+            model=e.create_model(inventory={'3031':1,'3023':1,'3024':1},owner=owner)['model_id']
+            anchor=e.seed_part(model,0,'3031',owner=owner)['instance_id']
+            child=e.create_submodel(model,1,'Modul',owner=owner)['model_id']
+            seed=e.seed_part(child,0,'3023',owner=owner)['instance_id']
+            option=e.find_placements(child,1,'3024',anchor_id=seed,owner=owner)['candidates'][0]
+            e.add_part(child,1,option['placement_id'],owner=owner)
+            option=e.find_submodel_placements(model,1,child,2,anchor,source_anchor_id=seed,
+                placement_filter=PlacementFilter(position_ldu=(0,-8,-10),quarter_turns=[0]),owner=owner)['candidates'][0]
+            group=e.add_submodel(model,1,option['placement_id'],owner=owner)['submodel_id']
+            e.set_model_frame(model,2,ModelFrame('-z','-y','+x'),owner=owner)
+            before=e.inspect_model(model,owner=owner)
+            self.assertTrue(e.transform_submodel(model,3,group,SubmodelTransform(rotate_y_deg=180),owner=owner)['applied'])
+            e=restart()
+            self.assertEqual(e.undo(model,4,owner=owner)['undone'],'submodel_transform')
+            self.assertEqual(e.inspect_model(model,owner=owner),{**before,'revision':5})
+            self.assertTrue(e.detach_submodel(model,5,group,owner=owner)['applied'])
+            e=restart()
+            self.assertNotIn('submodels',e.inspect_model(model,owner=owner))
+            self.assertEqual(e.undo(model,6,owner=owner)['undone'],'submodel_detach')
+            self.assertEqual(e.inspect_model(model,owner=owner),{**before,'revision':7})
+            e.delete_model(model,7,owner=owner)
+            e.delete_model(child,2,owner=owner)
+
     def test_submodel_attachment_survives_restart_and_source_deletion(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:
