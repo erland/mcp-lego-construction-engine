@@ -178,11 +178,25 @@ optimering; praktisk nyttokontroll hör till D.
 - **Verifiering:** registrera genomförda byggmoment, korrekt inventarium, manuella korrigeringar, sökbegränsningar, MCP-anrop, tidsåtgång och tokenförbrukning där mätbar; redovisa baseline och versioner. Målsättning inga felaktiga del-/färgkombinationer i strikt lager och inga kringgångar av validatorn; färre anrop och korrigeringar än uppmätt baseline. Om baseline saknas redovisas detta, inte påhittad förbättringsprocent. Mekanisk verifiering är inte fysisk byggtest.
 - **Klart:** evidensrapport, reproducerbara relevanta regressioner och beslut om fortsättning; praktiska acceptansbrister förblir öppna.
 
+### DEV-069 – LEGO-element-ID från lokal Rebrickable-katalog
+
+- **Mål:** kunna läsa inventarielistan i officiella PDF-instruktioner
+  utan separat manuellt element- och färguppslag.
+- **Omfattning:** komplettera befintliga `resolve_inventory` med batchuppslag
+  i lokal CSV-snapshot, entydig källidentitet och LDraw-färgöversättning,
+  bibehållen kuraterad fallback, explicit opt-in för befintligt gjutformsstöd,
+  detaljerad diagnostik vid saknad/tvetydig identitet eller färg.
+- **Verifiering:** syntetisk importerad CSV, verklig 60383-inventering,
+  negativt fall, äldre statisk mapping, MCP och regression. Ingen ny
+  API-integration, ingen förändring av strikt lagerimport eller mekanik.
+- **Nästa möjliga steg:** direkt setbaserad lagerinitiering från lokal
+  katalog med motsvarande spårbarhet, utan mellanliggande PDF-element-ID.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-068 är uttryckligen prioriterat efter DEV-059C; därefter DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-069 prioriteras för PDF-inventarier efter DEV-068; därefter utvärderas direkt setbaserad lagerinitiering samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

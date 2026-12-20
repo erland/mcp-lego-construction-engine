@@ -267,11 +267,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
 
         Provide source, id (string), quantity and optional physical LDraw color.
-        Element IDs get color from the small versioned, source-evidenced mapping;
-        other sources require explicit color. Unknown, ambiguous, unsupported,
+        Element IDs use the local Rebrickable CSV element/colour catalog, with
+        the small curated mapping as fallback when no CSV row exists. Other
+        sources require explicit LDraw color. Unmapped element colours are
+        reported, never guessed. Unknown, ambiguous, unsupported,
         conflicting and duplicate combinations are reported individually. Do not
         guess a match. Only complete=true returns a color_inventory array ready
-        for create_model. With allow_mold_references=true, unknown Rebrickable IDs
+        for create_model. With allow_mold_references=true, unknown Rebrickable IDs and CSV-backed element IDs
         can resolve as resolved_approximate through a direct CSV mould relation;
         use the returned allow_mold_references flag and color_inventory at creation.
         No model is created or modified.
