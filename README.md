@@ -328,6 +328,56 @@ Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
 Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
 JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
 
+#### Kombinerat del- och placeringsval
+
+`find_construction_options(model_id, expected_revision, part, placement, limit=8, budget=...)`
+söker efter en del **och** en användbar pose i samma anrop. Klienten
+anger strukturerade krav, till exempel:
+
+```json
+{
+  "part": {
+    "category": "Plate",
+    "color": 4,
+    "required_connections": ["underside_stud_socket"],
+    "max_size_ldu": [40, 20, 40]
+  },
+  "placement": {
+    "anchor_id": "<instance_id>",
+    "position_ldu": [10, -8, 10],
+    "quarter_turns": [0, 2]
+  },
+  "limit": 4
+}
+```
+
+Ange modell-ID och aktuell revision utöver exemplet. Delurvalet stöder även
+exakt `part_id` eller `query`, minsta storlek, horisontell rotation vid
+storleksjämförelse och minsta kvarvarande antal. Vid obegränsat lager utan
+tillåtelselista krävs part_id, query eller category. I färgbundet lager
+prövas enbart tillgängliga del-/färgrader; vid äldre färgobundet lager
+används angiven färg eller LDraw-färg 16. Placeringen stöder samma
+råa och semantiska positionskrav, ankare, relativa villkor och
+preferenser som singelsökningen.
+
+Resultatet innehåller verifierade del-/färgkombinationer, poser,
+kontakter, kvarvarande antal, placerings-ID:n och sökdiagnostik.
+Använd `preview_placements` för bild eller `add_part` för att montera
+ett valt placerings-ID vid samma revision (lager och pose kontrolleras
+på nytt); exakta poser kan också användas i `build_step`. Sökningen
+ändrar inte modellen eller lagret.
+
+Standardbudgeten är 12 del-/färgrader (max 24), 1 024 råa katalograder
+(max 4 096), 8 192 genererade poseförslag (max 16 384) och 256 mekaniska
+kontroller (max 256), delad över alla part-/färgalternativ. Detta är
+antal operationer, inte en tidsgräns. `limit` begränsar svaret till
+1–16 alternativ. `complete=false` och `search.truncation_reasons`
+visar om sökningen eller resultatuppsättningen begränsats; en tom
+ofullständig sökning betyder inte att ingen lösning finns. Resultat
+är verifierade slutposer, inte verifierad fysisk monteringsväg eller
+globalt optimala val. Verktyget tolkar inte fri text eller PDF och
+söker efter **en** del åt gången.
+
 #### Atomärt byggmoment med exakta poser
 
 `build_step(model_id, expected_revision, parts, dry_run=true)` validerar

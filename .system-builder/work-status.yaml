@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-059A
+  recommended: DEV-059B
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -506,7 +506,7 @@ steps:
     status: in_progress
   DEV-059A:
     title: Atomärt konkret byggmoment
-    status: in_progress
+    status: completed
     verification:
       local_engine_and_mcp_build_steps_5: passed
       local_regression_207_14_skipped: passed
@@ -514,11 +514,24 @@ steps:
       local_renderer_preflight_25_legacy_mpd: passed
       legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
       grouped_mpd_3_parts_2_steps_preflight: passed
-      postgres_restart_group_undo: pending_ci
-      full_mcp_postgres_container_ci: pending
+      postgres_restart_group_undo: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: da1b04f2a9bbca1cb85d43b6a66ce3ca1e3b3a20
+      workflow_run: 50596770492
+      merge_commit: a972b0b961cd7801e4611754cc93086f7488ae28
+      main_workflow_run: 50597277344
+      main_ci: passed
   DEV-059B:
     title: Kombinerat del- och placeringsval för en avsikt
-    status: planned
+    status: in_progress
+    verification:
+      local_combined_search_engine_and_mcp_5: passed
+      local_catalog_proposal_and_pose_budget: passed
+      local_color_inventory_and_single_search_equivalence: passed
+      local_regression_212_14_skipped: passed
+      local_renderer_preflight_25_legacy_mpd: passed
+      legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      full_mcp_postgres_container_ci: pending
   DEV-059C:
     title: Bunden sökning inom atomärt byggmoment
     status: planned
