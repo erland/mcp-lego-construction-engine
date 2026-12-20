@@ -176,6 +176,7 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
                                catalog_status=catalog_status,imported_at=imported_at) for row in inputs]
     if allow_mold_references:
         from .mold_inventory import PREFIX, resolve_mold_references, source_id
+        from .design_variants import METHOD
         def mold_source(row):
             if row.get('set_evidence'):
                 info = row['set_evidence']
@@ -186,12 +187,22 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             if row['input']['source']=='element' and info.get('source')=='rebrickable_csv':
                 return info['part_num'],info['ldraw_color']
             return None,None
-        eligible = [(r,*mold_source(r)) for r in results if r['status'] in ('unknown_id','unresolved_element_part','unresolved_set_part')]
+        def eligible_row(r):
+            if r['status'] in ('unknown_id','unresolved_element_part','unresolved_set_part'):
+                return True
+            return (r['status']=='ambiguous_id' and len(r.get('candidates',[]))<=1
+                    and bool(r.get('set_evidence') or r.get('element_evidence')))
+        eligible = [(r,*mold_source(r)) for r in results if eligible_row(r)]
         eligible = [(r,i,c) for r,i,c in eligible if i and source_id(PREFIX+i) is not None]
         evidence = resolve_mold_references(engine.mechanics,[i for _,i,_ in eligible],database=database)
         for row, identifier, color in eligible:
             part_id = PREFIX + identifier
             if part_id not in evidence:
+                continue
+            reference = evidence[part_id]
+            if row['status']=='ambiguous_id' and (
+                    reference.get('method')!=METHOD
+                    or any(p!=reference['ldraw_id'] for p in row.get('candidates',[]))):
                 continue
             source_evidence = row.get('set_evidence') or row.get('element_evidence',{})
             if (source_evidence.get('source')=='rebrickable_csv'
