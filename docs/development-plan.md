@@ -195,8 +195,10 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   som enhet med validering av efterföljande delar och lager. Exakt
   rigid korrigering, valbar pivot, dry-run, bildförhandsvisning och
   atomär återställning; ingen automatisk snap eller kedjedemontering.
-- **CHANGE-SUBMODEL-NESTING:** nästlade grupper samt praktisk verifiering
-  av bygginstruktioner genom LEGO Renderer.
+- **CHANGE-SUBMODEL-NESTING:** nästlade grupper, oberoende kopior,
+  mekanisk validering i varje byggkontext, rekursiv MPD-export och
+  automatiserad verifiering av byggsekvens i LEGO Renderer. Praktisk
+  acceptans av renderad instruktions-PDF görs separat efter deploy.
 - **CHANGE-COVERAGE-HEADWEAR-PIN:** små accessoarpinnar och tillhörande
   hål, separat från 3.2 mm bar och Technic-pin.
 - **DEV-067 – Bred täckningsbaseline:** 31088, 60383, 41013, 41098, 60320,

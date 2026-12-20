@@ -318,7 +318,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         into parent LDraw coordinates, not to an individual piece. Semantic
         frame filters use the parent model reference frame. All rigid
         poses are checked for parent collision, internal/external contacts and
-        remaining inventory. No automatic nesting. Incomplete searches do
+        remaining inventory, including nested groups. Incomplete searches do
         not prove there is no placement. Preview with preview_placements.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
@@ -335,7 +335,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """Mount a rigid copy of the validated draft in one parent revision.
 
         Both revisions and inventory are rechecked. All parts retain individual
-        instance IDs, with a shared submodel group for inspection, undo and MPD.
+        instance IDs. Nested groups retain their hierarchy with new group IDs.
+        inspect_model reports parent_submodel_id for nested groups; group
+        instance_ids include all descendants. MPD preserves their build order.
         The source draft remains unchanged. Undo removes the entire attachment.
         """
         return engine.add_submodel(model_id, expected_revision, placement_id, owner=owner())
@@ -525,7 +527,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_submodel(model_id: str, expected_revision: int, submodel_id: str,
                            transform: SubmodelTransform, dry_run: bool = False) -> dict[str, object]:
-        """Move/rotate every member of a mounted group by one rigid transform.
+        """Move/rotate every member (including descendants) of a mounted group rigidly.
 
         Use the mounted submodel_id from add_submodel/inspect_model, not the
         draft model ID. Set the parent model frame first. Quarter-turn
@@ -543,7 +545,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     @server.tool(structured_output=True, meta=tool_meta)
     def detach_submodel(model_id: str, expected_revision: int, submodel_id: str,
                         dry_run: bool = False) -> dict[str, object]:
-        """Remove a mounted group atomically and release its physical stock.
+        """Remove a mounted group and its descendants atomically, releasing physical stock.
 
         Reject if any remaining piece or submodel loses its required contact.
         Does not detach/move dependent parts automatically or modify the

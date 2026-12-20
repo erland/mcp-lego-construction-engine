@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: CHANGE-SUBMODEL-EDIT
+  recommended: CHANGE-SUBMODEL-NESTING
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -879,12 +879,16 @@ steps:
       physical_assembly_path: not_tested
   CHANGE-SUBMODEL-EDIT:
     title: Transformera och lossa monterade delmodeller
-    status: in_progress
+    status: completed
     verification:
       local_rigid_transform_detach_undo_and_mcp_preview: passed
       local_regression_147_12_skipped: passed
-      postgres_group_edit_restart: pending_ci
-      full_mcp_postgres_container_ci: pending
+      postgres_group_edit_restart: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: aebcb3bfed20727fbcff8bfd59a4ad498f61b038
+      workflow_run: 50550401417
+      merged_commit: 19346153004dd64b1904dfa083f1508481248c8c
+      main_workflow_run: 50587679925
     limitations:
       rigid_group_snap: not_added
       dependent_parts_automatic_removal: not_added
@@ -892,7 +896,19 @@ steps:
       physical_assembly_path: not_tested
   CHANGE-SUBMODEL-NESTING:
     title: Nästlade delmodeller och bygginstruktioner
-    status: planned
+    status: in_progress
+    verification:
+      local_nested_mechanics_mpd_restore_and_mcp: passed
+      local_regression_before_jsonb_order_fix_152_13_skipped: passed
+      local_submodel_regression_after_jsonb_order_fix_16: passed
+      local_renderer_preflight_four_parts_six_steps: passed
+      postgres_nested_restart: pending_ci
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      max_physical_parts_per_group: 32
+      max_mounted_levels: 31
+      actual_instruction_pdf: not_tested
+      physical_assembly_path: not_tested
 
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen

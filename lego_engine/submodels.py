@@ -7,6 +7,8 @@ from uuid import uuid4
 from app.connect import Pose, SpatialHash
 
 MAX_SUBMODEL_PARTS = 32
+# LEGO Renderer accepts at most 32 FILE levels, including the main model.
+MAX_SUBMODEL_DEPTH = 31
 MAX_SUBMODEL_CHECKS = 64
 MAX_SUBMODEL_PROPOSALS = 4096
 MAX_SUBMODEL_RESULTS = 16
@@ -26,8 +28,9 @@ def validate_source(engine, parent, source):
         raise ValueError('Seed the parent model before mounting a submodel')
     if not 1 <= len(source.pieces) <= MAX_SUBMODEL_PARTS:
         raise ValueError(f'Submodel must contain 1–{MAX_SUBMODEL_PARTS} pieces')
-    if source.submodels:
-        raise ValueError('Nested submodels are not supported yet')
+    if any(len(tuple(lineage(source.submodels, group))) >= MAX_SUBMODEL_DEPTH
+           for group in source.submodels):
+        raise ValueError(f'Submodel hierarchy may contain at most {MAX_SUBMODEL_DEPTH} mounted levels')
     for piece in source.pieces:
         engine._part(parent, piece.part_id, piece.color)
         if engine._geometry_id(parent, piece.part_id) != engine._geometry_id(source, piece.part_id):
@@ -60,7 +63,8 @@ def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_an
             contacts, collision, kinds, hinges = engine.mechanics.check(part_id, position, trial)
             if collision != 'verified':
                 return None, 'collision' if collision == 'rejected' else 'collision_unknown'
-            if i and not internal.intersection(contacts):
+            # A nested group's first piece may attach through a later member.
+            if i and original.submodel_id is None and not internal.intersection(contacts):
                 return None, 'internal_contact_missing'
             # Preserve the source's supported internal contacts, not merely
             # any contact in a different place.
@@ -154,28 +158,69 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
             'rejected': dict(rejected), 'checked': checked, 'filtered_out': filtered, 'proposals_seen': min(proposals,MAX_SUBMODEL_PROPOSALS)}
 
 
-def group_contact_failure(pieces):
-    """Validate grouped replay; ordinary parts keep the original invariant."""
-    groups = {}
-    external = set()
+def lineage(groups, group):
+    """IDs from the immediate group up to its enclosing mounted root."""
+    while group is not None:
+        yield group
+        group = groups[group].get('parent_submodel_id')
+
+
+def remap_groups(groups, ids, parent=None):
+    """Copy group metadata and remap all internal hierarchy references."""
+    result = {}
+    for group, details in groups.items():
+        new = dict(details)
+        old_parent = details.get('parent_submodel_id')
+        new_parent = ids[old_parent] if old_parent is not None else parent
+        if new_parent is not None:
+            new['parent_submodel_id'] = new_parent
+        else:
+            new.pop('parent_submodel_id', None)
+        result[ids[group]] = new
+    return result
+
+
+def group_memberships(groups, pieces):
+    members = {}
     for piece in pieces:
-        group = piece.submodel_id
-        if group is None:
-            continue
-        members = groups.setdefault(group, set())
-        if members and not members.intersection(piece.contacts):
-            return piece.id, 'submodel_internal_contact_missing'
-        if any(c not in members for c in piece.contacts):
-            external.add(group)
-        members.add(piece.id)
-    for group, members in groups.items():
-        if group not in external:
-            return sorted(members)[0], 'submodel_external_contact_missing'
+        for group in lineage(groups, piece.submodel_id):
+            members.setdefault(group, []).append(piece)
+    return members
+
+
+def subtree(groups, group):
+    return {key for key in groups if group in lineage(groups, key)}
+
+
+def group_contact_failure(pieces, groups):
+    """Check each assembly in its own build context, not only the outer root.
+
+    A group's direct parts must attach in order and each nested group must
+    attach to earlier parts of its immediate enclosing assembly. A contact
+    to the world outside an enclosing group cannot substitute for that.
+    """
+    memberships = group_memberships(groups, pieces)
+    member_ids = {group: {p.id for p in members} for group, members in memberships.items()}
+    for group, members in memberships.items():
+        parent = groups[group].get('parent_submodel_id')
+        context = member_ids[parent] if parent is not None else None
+        seen = set()
+        external = False
+        for piece in members:
+            contacts = set(piece.contacts)
+            if piece.submodel_id == group and seen and not seen.intersection(contacts):
+                return piece.id, 'submodel_internal_contact_missing'
+            outside = contacts - member_ids[group]
+            if outside and (context is None or outside.intersection(context)):
+                external = True
+            seen.add(piece.id)
+        if not external:
+            return members[0].id, 'submodel_external_contact_missing'
     return None
 
 
 def export_lines(engine, model):
-    """One MPD FILE per mounted group, with local poses and original build order."""
+    """Emit one MPD FILE per group, preserving interleaved local build order."""
     def transform(pose):
         return ' '.join(f'{v + 0.0:.9g}' for v in pose.as_list())
 
@@ -187,31 +232,33 @@ def export_lines(engine, model):
         lines.append(f'1 {piece.color} {transform(pose)} {part}.dat')
         return lines
 
-    root = ['0 FILE model.ldr', '0 LEGO Construction Engine model']
+    memberships = group_memberships(model.submodels, model.pieces)
     files = []
-    groups = {}
-    for piece in model.pieces:
-        if piece.submodel_id:
-            groups.setdefault(piece.submodel_id, []).append(piece)
-    emitted = set()
-    for piece in model.pieces:
-        group = piece.submodel_id
-        if group in emitted:
-            continue
-        if len(root) > 2:
-            root.append('0 STEP')
-        if group is None:
-            root.extend(piece_lines(piece, piece.pose))
-            continue
-        emitted.add(group)
-        filename = f'submodel-{group}.ldr'
-        origin = piece.pose
-        root.append(f'1 16 {transform(origin)} {filename}')
-        local = ['0 FILE ' + filename, '0 LEGO Construction Engine submodel']
-        inverse = origin.inverse()
-        for i, member in enumerate(groups[group]):
-            if i:
-                local.append('0 STEP')
-            local.extend(piece_lines(member, inverse.compose(member.pose)))
-        files.extend(local + ['0 NOFILE'])
-    return root + ['0 NOFILE'] + files
+
+    def emit(group, pieces, origin=None):
+        filename = 'model.ldr' if group is None else f'submodel-{group}.ldr'
+        lines = ['0 FILE ' + filename, '0 LEGO Construction Engine ' + ('model' if group is None else 'submodel')]
+        files.append(lines)
+        emitted = set()
+        inverse = origin.inverse() if origin else None
+        for piece in pieces:
+            # Find the direct child of this context, even for deep leaves.
+            path = list(lineage(model.submodels, piece.submodel_id))
+            child = None
+            if piece.submodel_id != group:
+                child = path[-1] if group is None else path[path.index(group)-1]
+            if child in emitted:
+                continue
+            if len(lines) > 2:
+                lines.append('0 STEP')
+            local = inverse.compose(piece.pose) if inverse else piece.pose
+            if child is None:
+                lines.extend(piece_lines(piece, local))
+            else:
+                emitted.add(child)
+                lines.append(f'1 16 {transform(local)} submodel-{child}.ldr')
+                emit(child, memberships[child], piece.pose)
+        lines.append('0 NOFILE')
+
+    emit(None, model.pieces)
+    return [line for section in files for line in section]

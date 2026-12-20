@@ -475,9 +475,12 @@ class Portal:
                           + self.table(('Originaldel', 'LDraw-referens'), rows, ('part_id','ldraw_id')))
         groups = ''
         if model.get('submodels'):
+            names = {row['submodel_id']: row['name'] for row in model['submodels']}
+            rows = [{**row, 'parent_name': names.get(row.get('parent_submodel_id'), 'Huvudmodell')}
+                    for row in model['submodels']]
             groups = ('<section class="panel"><h2>Monterade delmodeller</h2>'
-                      + self.table(('Namn','Delar','Revision av källa'),model['submodels'],
-                                   ('name','piece_count','source_revision')) + '</section>')
+                      + self.table(('Namn','Ingår i','Delar inkl. undergrupper','Revision av källa'),rows,
+                                   ('name','parent_name','piece_count','source_revision')) + '</section>')
         viewer = ''
         if model['piece_count']:
             viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
