@@ -126,6 +126,7 @@ def search(engine, model_id, model, parts, limit, budget):
         counts.update({'part_rows':stat['part_color_rows_attempted'],'catalog_rows':stat['catalog_rows_seen'],
                        'proposals':stat['proposals_seen'],'checked':stat['checked']})
         rejected.update(result['rejected'])
+        rejected.update({k:v for k,v in stat['filtered_by'].items() if k.startswith(('outside_construction','reserved_volume','construction_bounds'))})
         truncation.update('branch_limit' if reason=='result_limit' else reason for reason in stat['truncation_reasons'])
         if not result['candidates']:
             rejected[result['diagnostic']] += 1
@@ -140,6 +141,8 @@ def search(engine, model_id, model, parts, limit, budget):
                 engine._geometry_id(branch,piece.part_id),piece.pose))
             exact = {'ref':p.ref,'part_id':piece.part_id,'color':piece.color,
                      'position_ldu':piece.pose.translation,'rotation_ldraw':piece.pose.rotation}
+            if p.placement.construction_region is not None:
+                exact['construction_region']=p.placement.construction_region
             if p.anchor_ref:
                 exact['anchor_ref']=p.anchor_ref
             elif p.placement.anchor_id:

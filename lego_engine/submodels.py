@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 
+from . import construction_space
+
 MAX_SUBMODEL_PARTS = 32
 # LEGO Renderer accepts at most 32 FILE levels, including the main model.
 MAX_SUBMODEL_DEPTH = 31
@@ -59,6 +61,8 @@ def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_an
     try:
         for i, original in enumerate(source.pieces):
             position = pose.compose(original.pose)
+            if failure := construction_space.check(engine,parent,original.part_id,position):
+                return None,failure['reason']
             part_id = engine._geometry_id(parent, original.part_id)
             contacts, collision, kinds, hinges = engine.mechanics.check(part_id, position, trial)
             if collision != 'verified':

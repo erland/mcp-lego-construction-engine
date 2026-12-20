@@ -33,6 +33,27 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_construction_space_survives_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e=restart()
+            m=e.create_model(inventory={'3020':1,'3024':1},owner=owner)['model_id']
+            e.seed_part(m,0,'3020',owner=owner)
+            e.set_model_frame(m,1,ModelFrame('-z','-y','+x'),owner=owner)
+            space={'reserved':[{'name':'protected','bounds_frame_ldu':[[0,4,-20],[20,24,0]]}]}
+            self.assertTrue(e.set_construction_space(m,2,space,owner=owner)['applied'])
+            e=restart()
+            self.assertEqual(e.inspect_model(m,owner=owner)['construction_space']['reserved'],space['reserved'])
+            blocked=e.build_step(m,3,[{'ref':'bad','part_id':'3024','position_ldu':[10,-8,10]}],
+                                 dry_run=False,owner=owner)
+            self.assertEqual(blocked['diagnostic']['reason'],'reserved_volume_overlap')
+            self.assertEqual(len(restart().inspect_model(m,owner=owner)['pieces']),1)
+            self.assertTrue(e.set_construction_space(m,3,None,owner=owner)['applied'])
+            self.assertNotIn('construction_space',restart().inspect_model(m,owner=owner))
+            e.delete_model(m,4,owner=owner)
+
     def test_build_step_survives_restart_and_group_undo(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:

@@ -9,6 +9,7 @@ from app.connect import Pose, SpatialHash
 
 from . import submodels
 from .model_frame import ModelFrame
+from .construction_space import ConstructionSpace
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class Model:
     mold_references: dict = field(default_factory=dict)
     submodels: dict = field(default_factory=dict)
     submodel_candidates: dict = field(default_factory=dict)
+    construction_space: ConstructionSpace | None = None
 
 
 class ModelRegistry:
@@ -79,6 +81,7 @@ class ModelRegistry:
             **({'submodels': model.submodels} if model.submodels else {}),
             'name': model.name,
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
+            **({'construction_space':model.construction_space.model_dump(mode='json')} if model.construction_space is not None else {}),
             'pieces': ModelRegistry.piece_rows(model.pieces),
             'transform_undo': model.transform_undo,
         }
@@ -100,6 +103,7 @@ class ModelRegistry:
                                        if snapshot.get('color_inventory') is not None else None),
                       revision=revision, name=snapshot.get('name'),
                       reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
+                      construction_space=ConstructionSpace.model_validate(snapshot['construction_space']) if snapshot.get('construction_space') is not None else None,
                       transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
                       submodels=snapshot.get('submodels', {}))
         for row in snapshot['pieces']:
@@ -159,6 +163,8 @@ class ModelRegistry:
             model = self.get(model_id, expected_revision, owner=owner)
             if model.reference_frame == frame:
                 return {'revision': model.revision, 'reference_frame': frame.data()}
+            if model.construction_space is not None:
+                raise ValueError('Clear construction space before changing model reference frame')
             model.reference_frame = frame
             return {**self.changed(model_id, model), 'reference_frame': frame.data()}
 

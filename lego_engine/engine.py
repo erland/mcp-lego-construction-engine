@@ -12,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels, build_steps, construction_options, step_search
+from . import submodels, build_steps, construction_options, step_search, construction_space
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -69,6 +69,31 @@ class Engine:
     def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
         return self._registry.set_model_frame(model_id, expected_revision, frame, owner=owner)
 
+    def set_construction_space(self, model_id, expected_revision, space, *, owner=None):
+        """Replace or clear model-wide geometric policy atomically."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            space = construction_space.ConstructionSpace.model_validate(space) if space is not None else None
+            if space is not None and model.reference_frame is None:
+                raise ValueError('Set the model reference frame before construction space')
+            result = {'revision':model.revision,'valid':True,'applied':False}
+            if model.construction_space == space:
+                return result
+            count, violations = 0, []
+            if space is not None:
+                for piece in model.pieces:
+                    bounds = model.index.get(piece.id).shape.bounds
+                    failure = construction_space.violation(space,model.reference_frame,piece.pose,bounds)
+                    if failure:
+                        count += 1
+                        if len(violations)<16:
+                            violations.append({'instance_id':piece.id,**failure})
+            if count:
+                return {**result,'valid':False,'violation_count':count,'violations':violations}
+            model.construction_space = space
+            return {**result,**self._registry.changed(model_id,model),'applied':True,
+                    'construction_space':space.model_dump(mode='json') if space is not None else None}
+
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         return self._registry.duplicate_model(model_id, expected_revision, owner=owner)
 
@@ -109,6 +134,7 @@ class Engine:
                     'inventory': self._inventory_rules.inventory(model), 'inventory_mode': self._inventory_rules.inventory_mode(model),
                     **({'mold_references': model.mold_references} if model.mold_references else {}),
                     **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
+                    **({'construction_space':model.construction_space.model_dump(mode='json')} if model.construction_space is not None else {}),
                     'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
 
     def _part(self, model, part_id, color):
@@ -136,6 +162,8 @@ class Engine:
                 minimum_quantity=minimum_quantity, color=color)
 
     def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=(), *, include_change_summary=False):
+        if failure := construction_space.check(self,model,part_id,pose):
+            raise ValueError(f'Construction space: {failure}')
         piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
         placed = self.mechanics.placed(piece.id, len(model.pieces), self._inventory_rules.geometry_id(model, part_id), pose)
         model.index.put(placed)
@@ -234,19 +262,19 @@ class Engine:
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
-                        diagnostic_target=None, diagnostic_radius=40, _pose_budget=None,
+                        diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
                         _proposal_budget=None, _candidate_sink=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             return self._find_placements(model_id, model, part_id, color, anchor_id, limit,
                 side_studs_only=side_studs_only, placement_filter=placement_filter, anchor_intent=anchor_intent,
                 frame_filter=frame_filter, constraints=constraints, preferences=preferences,
-                diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
+                diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius, construction_region=construction_region,
                 _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink)
 
     def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
                          side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
-                         constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40,
+                         constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40, construction_region=None,
                          _pose_budget=None, _proposal_budget=None, _candidate_sink=None):
         """Search an authorized current or isolated trial model; caller holds lock."""
         self._inventory_rules.part(model, part_id, color)
@@ -268,6 +296,10 @@ class Engine:
             lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
             side_studs_only=side_studs_only, placement_filter=placement_filter,
             frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
+        region = construction_space.prepare(model,construction_region)
+        space = model.construction_space
+        space_active = space is not None and (space.envelope is not None or space.reserved or region is not None)
+        space_bounds = self.mechanics.info(self._geometry_id(model,part_id)).shape.bounds if space_active else None
         if preferences is not None:
             moving_bounds = self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).shape.bounds
             preferences.prepare(model.reference_frame, moving_bounds)
@@ -275,7 +307,7 @@ class Engine:
             return shortage
         ranked_search = preferences is not None or diagnostic_target is not None
         pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
-        proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search else None
+        proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active else None
         if _proposal_budget is not None:
             proposal_budget = _proposal_budget
         def target_rank(pose):
@@ -298,7 +330,7 @@ class Engine:
                 proposals = islice(proposals, proposal_budget)
             for pose in proposals:
                 # Preserve the existing single-part ranked look-ahead.
-                if _proposal_budget is None and ranked_search and proposals_seen == proposal_budget:
+                if _proposal_budget is None and proposal_budget is not None and proposals_seen == proposal_budget:
                     proposal_budget_reached = True
                     break
                 proposals_seen += 1
@@ -311,6 +343,9 @@ class Engine:
                 matched = filters.evaluate(pose)
                 if matched.failed:
                     filtered_by[matched.failed[0]] += 1
+                    continue
+                if space_active and (failure := construction_space.violation(space,model.reference_frame,pose,space_bounds,region)):
+                    filtered_by[failure['reason']] += 1
                     continue
                 preference_rank = () if preferences is None else preferences.rank(
                     model.reference_frame, pose, moving_bounds)
@@ -420,7 +455,7 @@ class Engine:
     def diagnose_placement(self, model_id, expected_revision, part_id, color=16, *,
                            position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],
                            anchor_id=None, side_studs_only=False, placement_filter=None,
-                           frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, owner=None):
+                           frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, construction_region=None, owner=None):
         """Read-only exact pose check, optionally followed by bounded nearby search."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
@@ -479,6 +514,10 @@ class Engine:
             result['filtered_by'] = matched.failed
             if matched.failed:
                 result['reasons'].append('hard_filter')
+            region = construction_space.prepare(model,construction_region)
+            if failure := construction_space.check(self,model,part_id,pose,region):
+                result['reasons'].append(failure['reason'])
+                result['construction_space_violation'] = failure
             evidence = {}
             contacts, collision, kinds, hinges = self.mechanics.check(
                 self._inventory_rules.geometry_id(model, part_id),pose,model.index,side_anchor=anchor_id if side_studs_only else None,
@@ -495,7 +534,7 @@ class Engine:
                 search = self.find_placements(model_id,expected_revision,part_id,color,anchor_id,
                              MAX_DIAGNOSTIC_SUGGESTIONS,side_studs_only=side_studs_only,
                              placement_filter=placement_filter,frame_filter=frame_filter,constraints=constraints,
-                             anchor_intent=anchor_intent,owner=owner,diagnostic_target=pose,diagnostic_radius=suggestion_radius_ldu)
+                             anchor_intent=anchor_intent,owner=owner,diagnostic_target=pose,diagnostic_radius=suggestion_radius_ldu,construction_region=construction_region)
                 result['suggestions'] = search.pop('candidates')
                 result['suggestion_search'] = search
             return result
@@ -618,6 +657,9 @@ class Engine:
         seats = []
         try:
             for pose, anchor_id in zip(poses, anchor_ids):
+                if failure := construction_space.check(self,model,part_id,pose):
+                    rejected[failure['reason']] += 1
+                    return None
                 contacts, collision, kinds, hinge_angles = self.mechanics.check(self._inventory_rules.geometry_id(model, part_id), pose, trial)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
@@ -640,6 +682,9 @@ class Engine:
             if seats is None:
                 raise ValueError('Unknown placement pair at this revision')
             self._inventory_rules.require_inventory(model, seats[0].part_id, seats[0].color, len(seats))
+            for p in seats:
+                if failure := construction_space.check(self,model,p.part_id,p.pose):
+                    raise ValueError(f'Construction space: {failure}')
             placed = [self.mechanics.placed(p.id, len(model.pieces) + i, self._inventory_rules.geometry_id(model, p.part_id), p.pose)
                       for i, p in enumerate(seats)]
             try:
@@ -877,6 +922,8 @@ class Engine:
             order = len(rebuilt)
             updated = edits.get(piece.id, piece)
             pose = updated.pose
+            if piece.id in edits and (failure := construction_space.check(self,model,updated.part_id,pose)):
+                return {**result,'valid':False,'diagnostic':{'instance_id':piece.id,'selected':True,**failure}},None,None
             recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
             if recheck and order != 0:
                 contacts, collision, kinds, hinges = self.mechanics.check(self._inventory_rules.geometry_id(model, updated.part_id), pose, trial)
@@ -1141,6 +1188,8 @@ class Engine:
                 result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
                                        'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}
             result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
+            if model.construction_space is not None:
+                result['construction_space'] = model.construction_space.model_dump(mode='json')
             if model.submodels:
                 result['submodels'] = self._submodel_rows(model)
             if self._inventory_rules.stock(model) is not None:
