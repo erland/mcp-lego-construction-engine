@@ -1,6 +1,6 @@
-mode: CHANGE
+mode: IMPROVE
 next:
-  recommended: CHANGE-SUBMODEL-NESTING
+  recommended: REF-001
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -896,14 +896,18 @@ steps:
       physical_assembly_path: not_tested
   CHANGE-SUBMODEL-NESTING:
     title: Nästlade delmodeller och bygginstruktioner
-    status: in_progress
+    status: completed
     verification:
       local_nested_mechanics_mpd_restore_and_mcp: passed
       local_regression_before_jsonb_order_fix_152_13_skipped: passed
       local_submodel_regression_after_jsonb_order_fix_16: passed
       local_renderer_preflight_four_parts_six_steps: passed
-      postgres_nested_restart: pending_ci
-      full_mcp_postgres_container_ci: pending
+      postgres_nested_restart: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 8c202d1cc8624c9946e8899e4d9768ebe180352f
+      workflow_run: 50588259305
+      merged_commit: e08a2d31b52316ecc926855c44fd520dddeb57b1
+      main_workflow_run: 50589102608
     limitations:
       max_physical_parts_per_group: 32
       max_mounted_levels: 31
@@ -916,4 +920,39 @@ steps:
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
+    status: planned
+
+
+  REF-001:
+    title: Självständiga MCP-integrationstester
+    status: in_progress
+    verification:
+      baseline_main_ci: passed
+      baseline_commit: e08a2d31b52316ecc926855c44fd520dddeb57b1
+      baseline_workflow_run: 50589102608
+      original_1089_calls_and_assertions_preserved: passed
+      original_23_named_mpd_outputs_preserved: passed
+      all_40_extracted_scenarios_preserved: passed
+      local_independent_diagnostic_test: passed
+      local_regression_192_13_skipped: passed
+      local_regression_seconds: 164.976
+      local_renderer_preflight_25_mpd: passed
+      full_mcp_postgres_container_ci: pending
+  REF-002:
+    title: Gemensam placeringsfiltrering och diagnostik
+    status: planned
+  REF-003:
+    title: Dela Engine-ansvar
+    status: planned
+  REF-004:
+    title: Mekanisk validering
+    status: planned
+  REF-005:
+    title: MCP-verktygsregistrering
+    status: planned
+  REF-006:
+    title: Delidentitet och täckning
+    status: planned
+  REF-007:
+    title: Webbansvar
     status: planned

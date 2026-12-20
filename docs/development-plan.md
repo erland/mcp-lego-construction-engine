@@ -207,3 +207,33 @@ motorns tillåtna katalog ska inte försvinna ur nämnaren.
   på begäran snarare än i varje CI-körning.
 
 DEV-063 är oberoende av pågående praktisk modellbyggnadsacceptans.
+
+
+## Teknisk refaktorering (IMPROVE)
+
+Efter delmodellshierarki prioriteras beteendebevarande refaktorering,
+för att möjliggöra säkra funktionella utökningar. Ingen ändring av
+MCP-kontrakt, mekaniska toleranser eller databasformat i denna serie.
+Varje steg verifieras separat med den befintliga CI-kedjan.
+
+- **REF-001 – Självständiga MCP-integrationstester:** dela upp
+  `test_wall.py` i namngivna testfall efter ansvar, med gemensamt
+  teststöd och isolerad server/modell per scenario. Bevara samtliga
+  tidigare anrop, assertions och MPD-utdata.
+- **REF-002 – Gemensam placeringsfiltrering och diagnostik:** extrahera
+  överlappande filter- och placeringskontroller utan att ändra
+  kandidater, sortering, budget eller diagnostiska svar.
+- **REF-003 – Dela Engine-ansvar:** separera modellstate, lager och
+  byggoperationer inkrementellt, med oförändrad fasad och revisioner.
+- **REF-004 – Mekanisk validering:** separera identifiering av
+  kopplingar, kollisionskontroll och kontaktsäkring, behåll samma
+  gemensamma slutposevalidator och verifieringskrav.
+- **REF-005 – MCP-verktygsregistrering:** fördela verktygen per
+  funktionsområde med identiskt publikt verktygskontrakt.
+- **REF-006 – Delidentitet och täckning:** frikoppla gemensamma
+  bedömningar från rapport- och webbformulärslogik.
+- **REF-007 – Webbansvar:** separera presentation, transport och
+  verksamhetslogik där nyttan är tydlig.
+
+REF-001–004 prioriteras före nästa större funktionella utökning.
+Praktisk acceptans av delmodellsinstruktioner är fortfarande separat.
