@@ -232,6 +232,15 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
   budget och svar. Mekanisk geometrivalidering ändras inte.
 - **REF-003 – Dela Engine-ansvar:** separera modellstate, lager och
   byggoperationer inkrementellt, med oförändrad fasad och revisioner.
+  `model_state.py` äger dataklasser, modellcache, gemensamt lås,
+  ägar- och revisionskontroll, snapshots, återläsning, ändringscommit
+  och modell-/delmodellutkastens livscykel. `model_inventory.py`
+  äger lagerförberedelse, färg- och delregler, gjutreferenser,
+  tillgänglighet, BOM och katalogfiltrering utan att skriva modellstate.
+  Engine delegerar till båda och behåller den atomära orkestreringen
+  av placering, transformation, undo, inspektion och MPD-export.
+  Inga ändringar av lagringsformat, MCP-verktyg, kandidat-ID:n,
+  mekaniska algoritmer eller sökbudgetar.
 - **REF-004 – Mekanisk validering:** separera identifiering av
   kopplingar, kollisionskontroll och kontaktsäkring, behåll samma
   gemensamma slutposevalidator och verifieringskrav.
