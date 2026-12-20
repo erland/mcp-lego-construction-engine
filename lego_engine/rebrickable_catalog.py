@@ -48,7 +48,7 @@ TABLES = {
 }
 INDEXES = (
     'inventory_parts(inventory_id)', 'inventory_minifigs(inventory_id)',
-    'inventory_sets(inventory_id)', 'elements(part_num)', 'parts(part_cat_id)', 'sets(theme_id)',
+    'inventory_sets(inventory_id)', 'elements(part_num)', 'elements(element_id)', 'parts(part_cat_id)', 'sets(theme_id)',
 )
 
 

@@ -563,14 +563,21 @@ Varje rad har `source`, `id` (sträng), `quantity` och vid behov `color`
   fullständig officiell Design ID-katalog. Ingen suffix- eller mönstergissning.
 - `bricklink`, `rebrickable`: exakta nyckelord från LDraw; även
   kända men ej stödda alternativa träffar räknas vid tvetydighet.
-- `element`: lokalt versionshanterade källbelagda poster i
-  `lego_engine/element_ids.json` (11 i första versionen). Element ID
-  identifierar både design och färg. Ingen härledning från siffror eller
-  gissning av färg. Ett angivet motstridigt färgnummer avvisas.
+- `element`: primärt den lokalt importerade Rebrickable CSV-katalogen
+  (`elements` + `colors`), utan API-anrop. Exakta LDraw-nyckelord och
+  källbelagda design-ID:n matchas; saknat design-ID kan kompletteras
+  från andra element av exakt samma del och färg vid entydigt belägg.
+  Färg översätts via entydigt LDraw-färgnamn och transparens, aldrig via
+  lika numerisk kod eller RGB-likhet. Dokumenterade namnvarianter som
+  Vibrant Yellow → Neon Yellow tillåts. Motstridig angiven LDraw-färg
+  avvisas. Den lilla versionshanterade `element_ids.json` används som
+  fallback endast när CSV-posten saknas eller katalogen inte är tillgänglig.
+  Svaret redovisar katalogstatus, importtid och källbelägg.
 
 Svaret bevarar ursprunglig rad, antal, källbelägg, matchande fil-ID:n och status:
 `resolved`, `unknown_id`, `ambiguous_id`, `unsupported_part`,
-`missing_color`, `color_conflict`, `invalid_color` eller
+`missing_color`, `color_conflict`, `invalid_color`,
+`unmapped_element_color`, `unresolved_element_part` eller
 `duplicate_combination`. Max 256 rader per anrop. Två rader för samma
 kanoniska del/färg markeras båda som dublett; om de faktiskt avser olika
 fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
@@ -580,7 +587,7 @@ skapas eller ändras av uppslagningen.
 
 **Valfritt approximativt gjutformsstöd.** Anropa `resolve_inventory` med
 `allow_mold_references: true` för att tillåta direkta Rebrickable M-relationer
-när originalets geometri saknas. Rader med status `resolved_approximate`
+när originalets geometri saknas, även för CSV-baserade element-ID:n. Rader med status `resolved_approximate`
 kan då ingå i en komplett import. Använd svarets `color_inventory` och
 `allow_mold_references` i `create_model`. Exempelvis kan
 `rebrickable:67688` använda 4488 som LDraw-geometri. Använd det returnerade

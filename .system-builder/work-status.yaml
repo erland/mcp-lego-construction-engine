@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-068
+  recommended: DEV-069
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -973,7 +973,7 @@ steps:
 
   DEV-068:
     title: Konstruktionsområden och reserverade volymer
-    status: in_progress
+    status: completed
     verification:
       local_construction_space_engine_and_mcp_5: passed
       local_seed_pair_submodel_edits_and_atomic_rejection: passed
@@ -981,11 +981,31 @@ steps:
       local_regression_223_15_skipped: passed
       local_renderer_preflight_25_legacy_mpd: passed
       legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
-      postgres_construction_space_restart: pending_ci
-      full_mcp_postgres_container_ci: pending
+      postgres_construction_space_restart: passed
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 49a4448166d40079974b6fcffb26f42e09969bb8
+      workflow_run: 50615962860
+      merged_commit: ac629ab4af1bf901506fa152f567b4eee9ff985b
+      main_workflow_run: 50621055698
     limitations:
       axis_aligned_conservative_bounds_not_solid_geometry: true
       named_regions_per_placement_not_persistent_membership: true
+
+  DEV-069:
+    title: LEGO-element-ID från lokal Rebrickable-katalog
+    status: in_progress
+    verification:
+      local_element_catalog_4_including_mcp_finite_inventory: passed
+      local_regression_with_corrected_canonical_alias_assertion: passed
+      local_regression_total: 227
+      local_regression_skipped: 15
+      representative_60383_element_records: 55
+      representative_60383_colors_resolved: 55
+      representative_60383_part_color_rows_resolved: 47
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_pdf_element_ids_not_verified: true
+      direct_set_initialization_deferred: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
