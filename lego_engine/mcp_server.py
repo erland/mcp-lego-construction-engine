@@ -262,11 +262,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
     def resolve_inventory(rows: Annotated[list[InventoryReference],
-                                         Field(min_length=1, max_length=MAX_IMPORT_ROWS)],
-                          allow_mold_references: bool = False) -> dict[str, object]:
+                                         Field(min_length=1, max_length=MAX_IMPORT_ROWS)] | None = None,
+                          allow_mold_references: bool = False,
+                          set_number: str | None = None, include_spares: bool = False) -> dict[str, object]:
         """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
 
-        Provide source, id (string), quantity and optional physical LDraw color.
+        Provide either rows (source, id, quantity, optional LDraw color) or set_number.
+        Set inventory uses the local catalog with exact quantities per color, including
+        minifig parts and nested sets; include_spares defaults to false.
         Element IDs use the local Rebrickable CSV element/colour catalog, with
         the small curated mapping as fallback when no CSV row exists. Other
         sources require explicit LDraw color. Unmapped element colours are
@@ -279,7 +282,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         No model is created or modified.
         """
         owner()
-        return resolve_inventory_rows(engine, rows, allow_mold_references=allow_mold_references,
+        return resolve_inventory_rows(engine, rows, set_number=set_number, include_spares=include_spares,
+                                      allow_mold_references=allow_mold_references,
                                       database=catalog_refresh.database)
 
     @server.tool(structured_output=False, meta=tool_meta,

@@ -238,7 +238,7 @@ def worker():
                                           include_spares=spec['include_spares'],
                                           expectations=spec.get('expectations'))
         else:
-            report = analyze_coverage(mechanics, spec.get('rows'), expectations=spec.get('expectations'))
+            report = analyze_coverage(mechanics, spec.get('rows'), expectations=spec.get('expectations'), database=payload['database'])
         json.dump({'report': report}, sys.stdout, ensure_ascii=False, separators=(',', ':'))
     except SetInventoryError as exc:
         json.dump({'error': str(exc)}, sys.stdout)

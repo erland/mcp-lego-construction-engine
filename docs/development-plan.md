@@ -192,11 +192,28 @@ optimering; praktisk nyttokontroll hör till D.
 - **Nästa möjliga steg:** direkt setbaserad lagerinitiering från lokal
   katalog med motsvarande spårbarhet, utan mellanliggande PDF-element-ID.
 
+### DEV-070 – Direkt setinventarium och gemensamt kataloguppslag
+
+- **Mål:** initiera strikt färgspecifikt lager från setnummer utan att
+  LLM behöver kopiera PDF-elementnummer eller tillämpa färgkonverteringar.
+- **Omfattning:** bevara antal per del/färg vid befintlig sethämtning;
+  alternativt `set_number` i `resolve_inventory`, med val av reservdelar.
+  Samma CSV-kandidat- och färgregler för element och set. Coverage för
+  explicita element-ID:n använder samma CSV-belägg; set-Coverage behåller
+  sin aggregerade och preliminära diagnostik. Ingen modellmutation vid uppslag.
+  Behåll kuraterad offline-fallback: alla 11 poster matchar i verklig CSV,
+  men katalogen är valfri och helt offline uppslag har tidigare utlovats.
+- **Verifiering:** antal/färg, delset, minifigurer, reservdelar, kanoniska
+  alias, osäkra identiteter, opt-in gjutform, äldre manuella rader,
+  element-Coverage och MCP skapa-modell. Verkliga 60383 och 60312.
+- **Avgränsning:** ingen automatisk partiell lagerimport, inga nya
+  mekaniska regler, ingen ny MCP-verktygstyp eller API-integration.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-069 prioriteras för PDF-inventarier efter DEV-068; därefter utvärderas direkt setbaserad lagerinitiering samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-070 prioriteras efter DEV-069; därefter åtgärdas återstående identitetsluckor eller DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

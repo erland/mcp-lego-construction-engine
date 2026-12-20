@@ -37,7 +37,7 @@ def main():
                                               database=args.rebrickable_catalog,
                                               include_spares=args.include_spares, expectations=expected)
             else:
-                report = analyze_coverage(mechanics, rows, expectations=expected)
+                report = analyze_coverage(mechanics, rows, expectations=expected, database=args.rebrickable_catalog)
         except SetInventoryError as exc:
             parser.error(str(exc))
         print(json.dumps(report, indent=2, ensure_ascii=False))

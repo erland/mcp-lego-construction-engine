@@ -28,6 +28,7 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
     """Expand latest set, minifigure and nested-set inventories with multiplicities."""
     set_number = normalize_set_number(set_number)
     quantities, metadata, versions = defaultdict(int), {}, {}
+    color_quantities, colors = defaultdict(int), {}
     seen_rows = excluded = total = 0
     try:
         # mode=ro prevents accidentally creating an empty database during lookup.
@@ -58,10 +59,10 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
                     raise SetInventoryError(f'Incomplete constituent inventory after CSV import: {number}')
                 versions[number] = {'inventory_id': inv_id, 'version': version}
                 found = False
-                for part, color, qty, spare, name, category, category_name in db.execute(
-                    'SELECT i.part_num,i.color_id,i.quantity,i.is_spare,p.name,p.part_cat_id,c.name '
+                for part, color, qty, spare, name, category, category_name, color_name, rgb, trans in db.execute(
+                    'SELECT i.part_num,i.color_id,i.quantity,i.is_spare,p.name,p.part_cat_id,c.name,col.name,col.rgb,col.is_trans '
                     'FROM inventory_parts i LEFT JOIN parts p ON i.part_num=p.part_num '
-                    'LEFT JOIN part_categories c ON p.part_cat_id=c.id WHERE i.inventory_id=?', (inv_id,)
+                    'LEFT JOIN part_categories c ON p.part_cat_id=c.id LEFT JOIN colors col ON col.id=i.color_id WHERE i.inventory_id=?', (inv_id,)
                 ):
                     found = True
                     seen_rows += 1
@@ -75,6 +76,8 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
                         continue
                     number_key = part.casefold()
                     quantities[number_key] += qty * multiplier
+                    color_quantities[number_key, color] += qty * multiplier
+                    colors[color] = {'color_id':color, 'color_name':color_name, 'rgb':rgb, 'is_trans':trans}
                     details = metadata.setdefault(number_key, {
                         'name': name, 'part_cat_id': category, 'category_name': category_name,
                         'design_ids': [], 'design_ids_by_color': {}, 'ldraw_ids': []})
@@ -109,7 +112,10 @@ def fetch_set_inventory(set_number, *, database=None, include_spares=False):
             'inventory_versions': versions, 'include_minifig_parts': True, 'include_spares': include_spares,
             'excluded_spare_quantity': excluded, 'source_rows': seen_rows,
             'rows': [{'source': 'rebrickable', 'id': p, 'quantity': quantities[p]} for p in sorted(quantities)],
-            'part_metadata': {p: metadata[p] for p in sorted(metadata)}}
+            'part_metadata': {p: metadata[p] for p in sorted(metadata)},
+            'color_rows': [{'part_num':p, 'quantity':q, **colors[c],
+                            'related_design_ids':metadata[p]['design_ids_by_color'][str(c)]}
+                           for (p,c),q in sorted(color_quantities.items())]}
 
 
 
@@ -176,5 +182,5 @@ def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares
     for counts in report['rebrickable_categories'].values():
         counts['support'] = support_summary(counts)
     report['scope'] = 'set_inventory'
-    report['set_inventory'] = {k: v for k, v in inventory.items() if k not in ('rows', 'part_metadata')}
+    report['set_inventory'] = {k: v for k, v in inventory.items() if k not in ('rows', 'part_metadata', 'color_rows')}
     return report

@@ -6,7 +6,7 @@ from app.library.headers import release_of
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .mechanics import FORMBLOCKS_COMMIT, supported_category
-from .part_identity import InventoryReference, element_mapping, references
+from .part_identity import InventoryReference, element_mapping, references, csv_part_candidates
 from .coverage_support import support_status, support_summary
 from .coverage_expectations import SourceExpectations, SOURCE, VERSION
 from .coverage_identity import fallback
@@ -28,15 +28,23 @@ def _canonical_geometry(headers, part_id):
     return None
 
 
-def _identity(mechanics, row, external_ids=()):
+def _identity(mechanics, row, external_ids=(), element_rows=None):
     identifier = row.id.strip().casefold()
     source = row.source
-    if source == 'element':
+    if source == 'element' and element_rows:
+        if len(element_rows) != 1:
+            return 'ambiguous_identity', [], None
+        raw, _, ambiguous = csv_part_candidates(mechanics,element_rows[0])
+        if ambiguous:
+            return 'ambiguous_identity', raw, None
+        source = 'rebrickable'
+    elif source == 'element':
         entries = [e for e in element_mapping()['entries'] if e['element_id'] == identifier]
         if len(entries) != 1:
             return ('ambiguous_identity' if entries else 'unknown_identity'), [], None
         source, identifier = 'design', entries[0]['design_id']
-    raw = sorted(set(references(mechanics, source, identifier)) | set(external_ids))
+    if not element_rows:
+        raw = sorted(set(references(mechanics, source, identifier)) | set(external_ids))
     if not raw:
         return ('missing_ldraw_reference' if source == 'ldraw' else 'unknown_identity'), [], None
     # A missing referenced variant must not make another existing candidate
@@ -134,7 +142,7 @@ def _variant_consensus(mechanics, source_id, candidates, expectations, source_ex
             'status':'connections_detected'}, evidence
 
 
-def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_metadata=None):
+def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_metadata=None, database=None):
     """Analyze explicit source IDs or all canonical LDraw Part headers (rows=None).
 
     Expectations are optional independently sourced family-level evidence, keyed by
@@ -156,6 +164,11 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
     if catalog_mode:
         rows = (dict(source='ldraw', id=p, quantity=1)
                 for p, h in mechanics.catalog_headers.items() if kind_of(h) == KIND_PART)
+    elements, element_status, imported_at = {}, 'not_requested', None
+    if not catalog_mode:
+        rows = [InventoryReference.model_validate(data) for data in rows]
+        from .element_catalog import lookup_elements
+        elements, element_status, imported_at = lookup_elements([r.id.strip().casefold() for r in rows if r.source=='element'], database)
     grouped = {}
     source_expectations = SourceExpectations(mechanics.root)
     for data in rows:
@@ -165,7 +178,8 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         source_metadata = (rebrickable_metadata.get(row.id.strip().casefold())
                            if row.source == 'rebrickable' else None)
         status, candidates, part_id = _identity(mechanics, row,
-                                                source_metadata['ldraw_ids'] if source_metadata else ())
+                                                source_metadata['ldraw_ids'] if source_metadata else (),
+                                                elements.get(row.id.strip().casefold()) if row.source=='element' else None)
         consensus = (_variant_consensus(mechanics,row.id.strip().casefold(),candidates,
                          expectations,source_expectations)
                      if source_metadata is not None and status=='ambiguous_identity' else None)
@@ -203,6 +217,8 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
         entry['quantity'] += row.quantity
         input_entry = {'source': row.source, 'id': row.id, 'quantity': row.quantity, 'color': row.color,
                        'ldraw_candidates': candidates}
+        if row.source == 'element' and elements.get(row.id.strip().casefold()):
+            input_entry['element_evidence'] = elements[row.id.strip().casefold()]
         if source_metadata is not None:
             input_entry['rebrickable_metadata'] = source_metadata
         if mechanical_reference:
@@ -238,6 +254,8 @@ def analyze_coverage(mechanics, rows=None, *, expectations=None, rebrickable_met
             'expectation_rules_version': VERSION,
             'ldraw_latest_part_update': max((release_of(h) for h in mechanics.catalog_headers.values()), default=''),
             'element_mapping_version': element_mapping()['version'],
+            **({'element_catalog_status':element_status,'element_catalog_imported_at':imported_at}
+               if element_status!='not_requested' else {}),
             'summary': counts(parts),
             'categories': {k: counts(v) for k, v in sorted(by_category.items())},
             'parts': parts}

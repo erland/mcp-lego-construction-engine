@@ -556,6 +556,28 @@ Varje rad har `source`, `id` (sträng), `quantity` och vid behov `color`
 ]}
 ```
 
+Alternativt kan hela setets lager hämtas direkt, utan att läsa PDF-listan:
+
+```json
+{"set_number":"60383","include_spares":false,"allow_mold_references":true}
+```
+
+Ange exakt en av `rows` eller `set_number`. Setuppslaget använder senaste
+lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
+antal per Rebrickable-del/färg och använder samma LDraw-identitets- och
+färgregler som CSV-elementuppslag. Lösta kanoniska alias summeras per färg
+endast för setbaserade källrader (inte manuellt inmatade dubletter).
+Max 2048 unika del/färgkombinationer per set, högst 256 kandidater för
+gjutformsuppslag. Svaret inkluderar setversioner och källrader med
+`set_evidence`; `unmapped_set_color`, `unresolved_set_part` och
+`catalog_changed` är explicita felstatusar. Bara `complete=true` ger ett
+färdigt lager; använd det med befintliga `create_model`. Reservdelar
+inkluderas endast med `include_spares:true`.
+
+Täckningsanalys av explicit element-ID använder också CSV-katalogen.
+Setanalysen fortsätter att summera per deltyp och kan använda ungefärliga
+geometrireferenser där strikt lagerimport måste bevara osäkerhet.
+
 - `ldraw`: exakt fil-ID (valfritt .dat). Motsvarande alias/flyttar normaliseras
   till den kanoniska lageridentiteten.
 - `design`: exakta numeriska LDraw-ID:n enligt LDraws namnspecifikation,
@@ -578,7 +600,7 @@ Svaret bevarar ursprunglig rad, antal, källbelägg, matchande fil-ID:n och stat
 `resolved`, `unknown_id`, `ambiguous_id`, `unsupported_part`,
 `missing_color`, `color_conflict`, `invalid_color`,
 `unmapped_element_color`, `unresolved_element_part` eller
-`duplicate_combination`. Max 256 rader per anrop. Två rader för samma
+`duplicate_combination`. Max 256 manuellt angivna rader per anrop. Två manuella rader för samma
 kanoniska del/färg markeras båda som dublett; om de faktiskt avser olika
 fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
 `resolved` returneras en färdig `color_inventory` för `create_model`.

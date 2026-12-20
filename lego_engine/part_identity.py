@@ -46,49 +46,56 @@ def references(mechanics, source, identifier):
     return sorted(mechanics.external_ids.get((source, identifier), ()))
 
 
-def resolve_row(engine, row, *, element_rows=None, catalog_status=None, imported_at=None):
+def csv_part_candidates(mechanics, entry):
+    """Common exact evidence for element and set rows, without requiring build support."""
+    explicit = references(mechanics, 'rebrickable', entry['part_num'])
+    related = entry.get('related_design_ids', [])
+    design_id = entry.get('design_id')
+    design_ids = [design_id] if design_id else related
+    by_design = {d:references(mechanics,'design',d) for d in design_ids if d}
+    design = sorted({p for refs in by_design.values() for p in refs})
+    def canon(part):
+        return mechanics.canonical_part_id(part) if mechanics.native_part(part) is not None else part
+    ex, de = {canon(p) for p in explicit}, {canon(p) for p in design}
+    evidence = {'rebrickable_ldraw_references':explicit,'design_ldraw_references':design}
+    # Multiple physical design IDs with no explicit cross-catalog evidence
+    # cannot be disambiguated solely because one happens to exist in LDraw.
+    if not explicit and not design_id and len(related)>1:
+        if len(de)!=1 or not all(by_design.get(d) for d in related):
+            return sorted(ex|de), evidence, True
+    if ex and de and (not ex.intersection(de) or any(
+            refs and not ex.intersection(canon(p) for p in refs) for refs in by_design.values())):
+        return sorted(ex|de), evidence, True
+    return sorted(ex.intersection(de) if ex and de else ex or de), evidence, False
+
+
+def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_status=None, imported_at=None):
     mechanics = engine.mechanics
     identifier = row.id.strip().casefold()
     out = {'input': row.model_dump(), 'status': 'unknown_id'}
     mapping = element_mapping()
     lookup_source = row.source
     color = row.color
-    if row.source == 'element' and element_rows:
+    if set_entry is not None or (row.source == 'element' and element_rows):
         from .element_catalog import ldraw_color
-        # Identical duplicate rows are collapsed in SQL. Different physical
-        # part/color/design records must be reported, not guessed.
-        if len(element_rows) != 1:
+        if set_entry is None and len(element_rows) != 1:
             return {**out,'status':'ambiguous_id','element_candidates':element_rows}
-        entry = element_rows[0]
+        entry = set_entry if set_entry is not None else element_rows[0]
+        field = 'set_evidence' if set_entry is not None else 'element_evidence'
         color_code, color_candidates = ldraw_color(mechanics,entry)
-        out['element_evidence'] = {**entry,'source':'rebrickable_csv','catalog_imported_at':imported_at,
-                                   'ldraw_color':color_code,'color_candidates':color_candidates}
+        out[field] = {**entry,'source':'rebrickable_csv','catalog_imported_at':imported_at,
+                      'ldraw_color':color_code,'color_candidates':color_candidates}
         if color_code is None:
-            return {**out,'status':'unmapped_element_color'}
+            return {**out,'status':'unmapped_set_color' if set_entry is not None else 'unmapped_element_color'}
         if color is not None and color != color_code:
             return {**out,'status':'color_conflict'}
         color = color_code
         identifier = entry['part_num']
         lookup_source = 'rebrickable'
-        # Prefer exact source-specific keywords, because a design can also
-        # name an undecorated or alternate mould. Where both sources speak,
-        # intersect canonical identities; contradictory sources stay ambiguous.
-        explicit = references(mechanics,'rebrickable',identifier)
-        related = entry.get('related_design_ids', [])
-        design_id = entry['design_id'] or (related[0] if len(related)==1 else None)
-        design = references(mechanics,'design',design_id) if design_id else []
-        if not explicit and not design_id and len(related)>1:
-            return {**out,'status':'ambiguous_id'}
-        def canon(part):
-            return mechanics.canonical_part_id(part) if mechanics.native_part(part) is not None else part
-        ex, de = {canon(p) for p in explicit}, {canon(p) for p in design}
-        out['element_evidence'].update(rebrickable_ldraw_references=explicit,design_ldraw_references=design)
-        if ex and de and not ex.intersection(de):
-            return {**out,'status':'ambiguous_id','candidates':sorted(ex|de)}
-        raw = sorted(ex.intersection(de) if ex and de else ex or de)
-        # No guessing based on same-number Rebrickable IDs; a design ID is
-        # explicit catalog evidence. Eligible missing references may opt in
-        # to direct mould relations in the normal import flow below.
+        raw, evidence, ambiguous = csv_part_candidates(mechanics, entry)
+        out[field].update(evidence)
+        if ambiguous:
+            return {**out,'status':'ambiguous_id','candidates':raw}
     elif row.source == 'element':
         out['element_catalog_status'] = catalog_status or 'not_requested'
         entries = [item for item in mapping['entries'] if item['element_id'] == identifier]
@@ -105,10 +112,12 @@ def resolve_row(engine, row, *, element_rows=None, catalog_status=None, imported
         if color is not None and color != entry['ldraw_color']:
             return {**out, 'status':'color_conflict'}
         color = entry['ldraw_color']
-    if not (row.source == 'element' and element_rows):
+    if set_entry is None and not (row.source == 'element' and element_rows):
         raw = references(mechanics, lookup_source, identifier)
     if not raw:
-        if row.source == 'element' and element_rows:
+        if set_entry is not None:
+            out['status'] = 'unresolved_set_part'
+        elif row.source == 'element' and element_rows:
             out['status'] = 'unresolved_element_part'
         return out
     out['catalog_evidence'] = {'source':lookup_source, 'id':identifier, 'ldraw_references':raw}
@@ -134,31 +143,60 @@ def resolve_row(engine, row, *, element_rows=None, catalog_status=None, imported
     return {**out, 'status':'resolved', 'color':color, 'quantity':row.quantity}
 
 
-def resolve_inventory(engine, rows, *, allow_mold_references=False, database=None):
+MAX_SET_IMPORT_ROWS = 2048
+
+
+def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=False,
+                      allow_mold_references=False, database=None):
     """Emit a create_model-ready payload only if all rows resolve unambiguously."""
-    if not 1 <= len(rows) <= MAX_IMPORT_ROWS:
-        raise ValueError(f'Provide one to {MAX_IMPORT_ROWS} inventory rows')
-    from .element_catalog import lookup_elements
-    inputs = [InventoryReference.model_validate(row) for row in rows]
-    catalog, catalog_status, imported_at = lookup_elements(
-        [r.id.strip().casefold() for r in inputs if r.source=='element'], database)
-    results = [resolve_row(engine,row,element_rows=catalog.get(row.id.strip().casefold()) if row.source=='element' else None,
-                           catalog_status=catalog_status,imported_at=imported_at) for row in inputs]
+    if (rows is None) == (set_number is None):
+        raise ValueError('Provide exactly one of rows or set_number')
+    if include_spares and set_number is None:
+        raise ValueError('include_spares requires set_number')
+    set_info = None
+    if set_number is not None:
+        from .set_inventory import fetch_set_inventory
+        inventory = fetch_set_inventory(set_number,database=database,include_spares=include_spares)
+        entries = inventory['color_rows']
+        if not 1 <= len(entries) <= MAX_SET_IMPORT_ROWS:
+            raise ValueError(f'Set must contain 1 to {MAX_SET_IMPORT_ROWS} distinct part/color rows')
+        imported_at = inventory['catalog_imported_at']
+        catalog_status = 'not_requested'
+        set_info = {k: v for k,v in inventory.items() if k not in ('rows','part_metadata','color_rows')}
+        results = [resolve_row(engine,InventoryReference(source='rebrickable',id=e['part_num'],quantity=e['quantity']),
+                               set_entry=e,imported_at=imported_at) for e in entries]
+    else:
+        if not 1 <= len(rows) <= MAX_IMPORT_ROWS:
+            raise ValueError(f'Provide one to {MAX_IMPORT_ROWS} inventory rows')
+        from .element_catalog import lookup_elements
+        inputs = [InventoryReference.model_validate(row) for row in rows]
+        catalog, catalog_status, imported_at = lookup_elements(
+            [r.id.strip().casefold() for r in inputs if r.source=='element'], database)
+        results = [resolve_row(engine,row,element_rows=catalog.get(row.id.strip().casefold()) if row.source=='element' else None,
+                               catalog_status=catalog_status,imported_at=imported_at) for row in inputs]
     if allow_mold_references:
         from .mold_inventory import PREFIX, resolve_mold_references, source_id
         def mold_source(row):
+            if row.get('set_evidence'):
+                info = row['set_evidence']
+                return info['part_num'],info['ldraw_color']
             if row['input']['source']=='rebrickable':
                 return row['input']['id'].strip().casefold(),row['input']['color']
             info=row.get('element_evidence',{})
             if row['input']['source']=='element' and info.get('source')=='rebrickable_csv':
                 return info['part_num'],info['ldraw_color']
             return None,None
-        eligible = [(r,*mold_source(r)) for r in results if r['status'] in ('unknown_id','unresolved_element_part')]
+        eligible = [(r,*mold_source(r)) for r in results if r['status'] in ('unknown_id','unresolved_element_part','unresolved_set_part')]
         eligible = [(r,i,c) for r,i,c in eligible if i and source_id(PREFIX+i) is not None]
         evidence = resolve_mold_references(engine.mechanics,[i for _,i,_ in eligible],database=database)
         for row, identifier, color in eligible:
             part_id = PREFIX + identifier
             if part_id not in evidence:
+                continue
+            source_evidence = row.get('set_evidence') or row.get('element_evidence',{})
+            if (source_evidence.get('source')=='rebrickable_csv'
+                    and source_evidence.get('catalog_imported_at') != evidence[part_id]['catalog_imported_at']):
+                row['status'] = 'catalog_changed'
                 continue
             row.update(part_id=part_id, mechanical_reference=evidence[part_id])
             if color is None:
@@ -173,11 +211,18 @@ def resolve_inventory(engine, rows, *, allow_mold_references=False, database=Non
     resolved = ('resolved', 'resolved_approximate')
     counts = Counter((r['part_id'],r['color']) for r in results if r['status'] in resolved)
     for row in results:
-        if row['status'] in resolved and counts[(row['part_id'],row['color'])] > 1:
+        if set_info is None and row['status'] in resolved and counts[(row['part_id'],row['color'])] > 1:
             row['status'] = 'duplicate_combination'
     complete = all(r['status'] in resolved for r in results)
+    # Set rows are independent physical catalog records, not user-entered
+    # duplicates. Sum proven canonical aliases per physical color.
+    stock = Counter()
+    if complete:
+        for r in results:
+            stock[r['part_id'],r['color']] += r['quantity']
     return {'mapping_version':element_mapping()['version'], 'complete':complete,
+            **({'set_inventory':set_info} if set_info is not None else {}),
             **({'element_catalog_status':catalog_status,'element_catalog_imported_at':imported_at} if catalog_status!='not_requested' else {}), 'rows':results,
             'allow_mold_references': any(r['status']=='resolved_approximate' for r in results),
-            'color_inventory':([{k:r[k] for k in ('part_id','color','quantity')} for r in results]
+            'color_inventory':([{'part_id':p,'color':c,'quantity':q} for (p,c),q in stock.items()]
                                if complete else None)}
