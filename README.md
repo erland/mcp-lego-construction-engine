@@ -347,7 +347,11 @@ bort hela gruppen och återför dess lager, endast om kvarvarande
 modell fortfarande är mekaniskt sammanhängande. Båda stöder
 `dry_run` och kan ångras med `undo`. Källa/utkast ändras inte vid
 demontering. Ingen automatisk snap av grupp eller flytt av andra
-delar. 1–32 delar per grupp, ingen nästling ännu.
+delar. En monterad grupp kan innehålla andra delmodeller; hela trädet
+kopieras med nya ID:n och behålls i MPD. I `inspect_model` anger
+`parent_submodel_id` den omslutande gruppen, och gruppens `instance_ids`
+inkluderar alla undergrupper. 1–32 fysiska delar inklusive undergrupper
+per monterad grupp, högst 31 monterade nivåer.
 Se [delmodellens kontrakt och vägval](docs/submodels.md).
 
 #### Identifiera delar och importera en dellista

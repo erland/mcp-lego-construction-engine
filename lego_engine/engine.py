@@ -251,7 +251,7 @@ class Engine:
             ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
             groups = {group: uuid4().hex for group in model.submodels}
             if groups:
-                snapshot['submodels'] = {groups[k]: dict(v) for k,v in model.submodels.items()}
+                snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
             for row in snapshot['pieces']:
                 if 'submodel_id' in row:
                     row['submodel_id'] = groups[row['submodel_id']]
@@ -490,12 +490,11 @@ class Engine:
 
     @staticmethod
     def _submodel_rows(model):
-        members = {}
-        for piece in model.pieces:
-            if piece.submodel_id:
-                members.setdefault(piece.submodel_id, []).append(piece.id)
-        return [{'submodel_id': group, **details, 'piece_count': len(members[group]),
-                 'instance_ids': members[group]} for group, details in model.submodels.items()]
+        members = submodels.group_memberships(model.submodels, model.pieces)
+        # Build order, not JSON object order (PostgreSQL JSONB can reorder keys).
+        return [{'submodel_id': group, **model.submodels[group], 'piece_count': len(pieces),
+                 'instance_ids': [p.id for p in pieces]}
+                for group, pieces in members.items()]
 
     def create_submodel(self, model_id, expected_revision, name=None, *, owner=None):
         """Create an independent draft from the parent's current remaining stock."""
@@ -546,6 +545,9 @@ class Engine:
             if evaluated is None:
                 raise ValueError(f'Submodel placement no longer passes validation: {reason}')
             pieces, contacts = evaluated
+            groups = {key: uuid4().hex for key in source.submodels}
+            pieces = [replace(piece, submodel_id=groups.get(original.submodel_id, group_id))
+                      for original, piece in zip(source.pieces, pieces)]
             for i, piece in enumerate(pieces):
                 trial.put(self.mechanics.placed(piece.id, len(parent.pieces)+i,
                           self._geometry_id(parent, piece.part_id), piece.pose))
@@ -554,6 +556,7 @@ class Engine:
             parent.submodels[group_id] = {'name': source.name or 'Delmodell',
                                            'source_model_id': candidate.source_id,
                                            'source_revision': candidate.source_revision}
+            parent.submodels.update(submodels.remap_groups(source.submodels, groups, group_id))
             return {'submodel_id': group_id, 'instance_ids': [p.id for p in pieces],
                     'contacts': contacts, 'piece_count': len(pieces),
                     **self._geometry_notice(parent), **self._changed(model_id, parent)}
@@ -1118,7 +1121,7 @@ class Engine:
     def _group_members(model, group_id):
         if group_id not in model.submodels:
             raise ValueError('Unknown mounted submodel')
-        members = [p for p in model.pieces if p.submodel_id == group_id]
+        members = submodels.group_memberships(model.submodels, model.pieces).get(group_id, [])
         if not members:
             raise ValueError('Mounted submodel has no pieces')
         return members
@@ -1181,7 +1184,8 @@ class Engine:
                 return result
             model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_detach', members)
             model.pieces, model.index = rebuilt, trial
-            del model.submodels[submodel_id]
+            for group in submodels.subtree(model.submodels, submodel_id):
+                del model.submodels[group]
             return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
     def submodel_transform_preview_snapshot(self, model_id, expected_revision, submodel_id, transform, *, owner=None):
@@ -1243,7 +1247,7 @@ class Engine:
                     row.update(previous_part_id=piece.part_id, part_id=updated.part_id,
                                previous_color=piece.color, color=updated.color)
                 result['changes'].append(row)
-        if model.submodels and (failure := submodels.group_contact_failure(rebuilt)):
+        if model.submodels and (failure := submodels.group_contact_failure(rebuilt, model.submodels)):
             instance, reason = failure
             return {**result, 'valid':False, 'diagnostic':{'instance_id':instance, 'reason':reason,
                     'selected':instance in edits}}, None, None
@@ -1363,13 +1367,15 @@ class Engine:
                 raise ValueError('Model is empty')
             last = model.pieces[-1]
             if last.submodel_id:
-                group = last.submodel_id
+                group = list(submodels.lineage(model.submodels, last.submodel_id))[-1]
+                groups = submodels.subtree(model.submodels, group)
                 removed = []
-                while model.pieces and model.pieces[-1].submodel_id == group:
+                while model.pieces and model.pieces[-1].submodel_id in groups:
                     piece = model.pieces.pop()
                     model.index.remove(piece.id)
                     removed.append(piece.id)
-                del model.submodels[group]
+                for child in groups:
+                    del model.submodels[child]
                 return {'undone':'submodel', 'submodel_id':group, 'instance_ids':list(reversed(removed)),
                         **self._changed(model_id, model)}
             piece = model.pieces.pop()

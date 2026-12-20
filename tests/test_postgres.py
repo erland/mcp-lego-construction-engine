@@ -33,6 +33,35 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_nested_submodel_hierarchy_survives_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e = restart()
+            root = e.create_model(inventory={'3031':1,'3023':1,'3024':1},owner=owner)['model_id']
+            anchor = e.seed_part(root,0,'3031',owner=owner)['instance_id']
+            outer = e.create_submodel(root,1,'Outer',owner=owner)['model_id']
+            seed = e.seed_part(outer,0,'3023',owner=owner)['instance_id']
+            inner = e.create_submodel(outer,1,'Inner',owner=owner)['model_id']
+            sub = e.seed_part(inner,0,'3024',owner=owner)['instance_id']
+            chosen = e.find_submodel_placements(outer,1,inner,1,seed,source_anchor_id=sub,limit=1,owner=owner)
+            e.add_submodel(outer,1,chosen['candidates'][0]['placement_id'],owner=owner)
+            chosen = e.find_submodel_placements(root,1,outer,2,anchor,source_anchor_id=seed,limit=1,owner=owner)
+            mounted = e.add_submodel(root,1,chosen['candidates'][0]['placement_id'],owner=owner)
+            before = e.export_model(root,2,owner=owner)
+            e.delete_model(outer,2,owner=owner)
+            e.delete_model(inner,1,owner=owner)
+            e = restart()
+            self.assertEqual(e.export_model(root,2,owner=owner),before)
+            a,b = before['submodels']
+            self.assertEqual(b['parent_submodel_id'],a['submodel_id'])
+            self.assertTrue(e.detach_submodel(root,2,mounted['submodel_id'],owner=owner)['applied'])
+            e = restart()
+            e.undo(root,3,owner=owner)
+            self.assertEqual(e.export_model(root,4,owner=owner),{**before,'revision':4})
+            e.delete_model(root,4,owner=owner)
+
     def test_submodel_edits_survive_restart_and_undo(self):
         from lego_engine.part_transform import SubmodelTransform
         owner = uuid4().hex

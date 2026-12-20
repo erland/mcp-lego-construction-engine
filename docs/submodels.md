@@ -38,7 +38,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    eller dess definierade semantiska ram.
 4. Motorn härleder en rigid transformation från kontaktförslag och
    använder den på varje del: T = föreslagen delpose × invers(lokal delpose).
-   Alla delar kontrolleras mot huvudmodellen och varandra i en privat
+   Alla delar, även delar i nästlade grupper, kontrolleras mot huvudmodellen och varandra i en privat
    spatial index-kopia. Samtliga ursprungliga interna kontakter måste
    finnas kvar; minst en verklig kontakt måste finnas till målets ankare.
    Även om utkastets första del inte själv vidrör huvudmodellen kan en
@@ -87,7 +87,7 @@ Exempel:
 `preview_submodel_transform` visar den validerade slutgeometrin med
 gruppen markerad. En ogiltig begäran returnerar diagnostik, inte en
 felaktig bild eller delvis uppdaterad modell.
-Förflyttning behåller grupp-ID, instans-ID, lager, interna relativa
+Förflyttning inkluderar alla undergrupper och behåller grupp-ID, instans-ID, lager, interna relativa
 poser och tidigare verifierade interna kontakter. Den kan få nya
 externa kontakter men måste förbli ansluten till huvudmodellen.
 
@@ -109,23 +109,54 @@ förblir bakåtkompatibel. Inget separat utkast skapas vid lossning,
 och källmodellen påverkas inte. Efter lossning kan befintligt
 källutkast monteras igen om det finns kvar, eller lossningen ångras.
 
+## Nästlade delmodeller
+
+Samma byggflöde kan användas rekursivt: skapa ett utkast för en
+delmodell, bygg dess första del, skapa ett mindre utkast från den och
+montera det med ordinarie delmodellverktyg. Montera sedan den yttre
+delmodellen i huvudmodellen. Motorn kopierar hela hierarkin, inte
+referenser till levande källmodeller. Gruppernas nya ID:n är lokala till
+målmodellen och alla submodellers källrevisioner bevaras.
+
+`inspect_model.submodels` är en lista där en inre grupp har
+`parent_submodel_id` som pekar på den direkt omslutande gruppen.
+`instance_ids` och `piece_count` inkluderar alla fysiska delar i gruppens
+underträd. De enskilda bitarnas `submodel_id` anger den innersta gruppen.
+Överlappande gruppräkningar är därför inte en BOM: lagret förbrukas per
+fysisk del exakt en gång. Portalen visar vilken grupp som omsluter varje
+delmodell.
+
+Valideringen bevarar alla tidigare kontakter vid montering. Vid redigering
+måste varje inre grupp ha en verifierad kontakt inom sin direkt
+omslutande grupp, även om den också berör delar utanför den. En inre grupp
+kan monteras via en senare del (dess första del behöver inte ha kontakt
+med yttergruppen), men får inte bli frikopplad från sin egen byggkontext.
+Flytta eller lossa ett helt underträd med dess grupp-ID, eller välj ett
+inre grupp-ID för att ändra endast den mindre modulen. Ångring av senaste
+montering tar bort hela den monterade hierarkin; ångring av lossning
+återställer den. Källmodeller kan ändras/raderas utan att kopior påverkas.
+
 ## Lagring och MPD
 
 Gruppmetadata och instansmedlemskap sparas i befintliga modellsnapshots;
 inga nya tabeller och ingen Compose-ändring krävs. Äldre snapshots utan
-grupper återläses som tidigare. Duplicering skapar nya grupp- och
-instans-ID:n. MPD-export innehåller ett separat FILE per monterad grupp
-med lokala poser och interna byggsteg. Huvudmodellen har en enda
-monteringsrad/byggsteg per grupp. Varje fysisk bit räknas en gång i
-motorns BOM inklusive approximativa gjutforms-ID:n.
+grupper eller föräldra-ID återläses som tidigare. Duplicering skapar nya
+grupp- och instans-ID:n och remappar hierarkin.
+MPD-export innehåller ett separat FILE per monterad grupp med lokala
+poser och byggsteg. Varje nivå refererar endast till sina direkta
+delar och undergrupper. En monterad undergrupp utgör ett steg i den
+omslutande gruppen; dess egna steg bevaras i dess FILE. Vid uppackning
+måste världsposerna motsvara motorns fysiska modell och BOM räknar
+varje bit en gång inklusive approximativa gjutforms-ID:n.
+LEGO Renderers preflight kontrolleras med nästlad export i CI;
+PDF-layout och praktisk fysisk montering är separata acceptanstester.
 
-## Avgränsning och nästa steg
+## Avgränsning
 
-Första versionen stödjer ett monteringslager (inte nästlade
-delmodeller), 1–32 delar per grupp och en rigid slutpose. Källutkast är
-normala modeller och kan återanvändas om det finns lager. Ingen
-kontinuerlig reservbokning, fysisk monteringsbana, LPub3D-layout,
-automatisk identifiering av delmodeller från byggbeskrivningar,
-connectorstyrd snap för hel grupp eller kedjedemontering ingår.
-Befintliga individuella delverktyg fungerar under de beskrivna
-kontrollerna. Nästa steg: nästlade grupper och praktisk instruktionstestning.
+1–32 fysiska delar per monterad grupp inklusive alla undergrupper,
+högst 31 monterade nivåer (Renderer tillåter 32 FILE-nivåer inklusive
+huvudmodellen), och en rigid slutpose. Källutkast är normala modeller
+och kan återanvändas om det finns lager. Ingen kontinuerlig
+reservbokning, fysisk monteringsbana, LPub3D-layout, automatisk
+identifiering av delmodeller från byggbeskrivningar, connectorstyrd
+snap för hel grupp eller kedjedemontering ingår.
