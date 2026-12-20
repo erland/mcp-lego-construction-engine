@@ -1,17 +1,16 @@
 """State and construction contract shared by local MCP clients."""
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from hashlib import sha256
 from heapq import nsmallest
-from itertools import islice
 from math import isfinite, dist
-from threading import RLock
 from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 from app.connect.vec import determinant, dot
 
-from .inventory import ColorInventoryEntry
+from .model_inventory import ModelInventory
+from .model_state import Model, ModelRegistry, Piece
 from . import submodels
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
@@ -27,310 +26,101 @@ MAX_PREFERENCE_PROPOSALS = 16384
 MAX_DIAGNOSTIC_SUGGESTIONS = 3
 
 
-@dataclass(frozen=True)
-class Piece:
-    id: str
-    part_id: str
-    color: int
-    pose: Pose
-    contacts: tuple[str, ...] = ()
-    connection_types: tuple[str, ...] = ()
-    hinge_angles: tuple[float, ...] = ()
-    submodel_id: str | None = None
-
-
-@dataclass
-class Model:
-    allowed: frozenset[str] | None
-    owner: str | None = None
-    inventory: dict[str, int] | None = None
-    color_inventory: dict[tuple[str, int], int] | None = None
-    revision: int = 0
-    name: str | None = None
-    reference_frame: ModelFrame | None = None
-    pieces: list[Piece] = field(default_factory=list)
-    index: SpatialHash = field(default_factory=SpatialHash)
-    candidates: dict[str, Piece] = field(default_factory=dict)
-    pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
-    transform_undo: list[dict] | dict | None = None
-    mold_references: dict = field(default_factory=dict)
-    submodels: dict = field(default_factory=dict)
-    submodel_candidates: dict = field(default_factory=dict)
-
-
 class Engine:
     def __init__(self, mechanics: Mechanics, storage=None):
         self.mechanics = mechanics
-        self.storage = storage
-        self.models: dict[str, Model] = {}
-        self.lock = RLock()
+        self._inventory_rules = ModelInventory(mechanics)
+        self._registry = ModelRegistry(mechanics, self._inventory_rules, storage)
+
+    @property
+    def models(self):
+        return self._registry.models
+
+    @property
+    def storage(self):
+        return self._registry.storage
+
+    @property
+    def lock(self):
+        return self._registry.lock
 
     def create_model(self, allowed_parts=None, *, inventory=None, color_inventory=None, name=None, owner=None,
                      allow_mold_references=False, catalog_database=None):
-        with self.lock:
-            parts = None if allowed_parts is None else frozenset(allowed_parts)
-            if inventory is not None and color_inventory is not None:
-                raise ValueError('Choose inventory or color_inventory, not both')
-            stock = None if inventory is None else dict(inventory)
-            if stock is not None and any(type(count) is not int or count < 0 for count in stock.values()):
-                raise ValueError('Inventory quantities must be non-negative integers')
-            entries = None if color_inventory is None else [
-                ColorInventoryEntry.model_validate(row) for row in color_inventory]
-            declared = set(parts or ()) | set(stock or ()) | {row.part_id for row in entries or ()}
-            mold_references = {}
-            if allow_mold_references:
-                if entries is None:
-                    raise ValueError('Mold references require finite color_inventory')
-                from .mold_inventory import resolve_mold_references, source_id
-                requested = {row.part_id for row in entries if source_id(row.part_id) is not None
-                             and not self.mechanics.capabilities(row.part_id)}
-                mold_references = resolve_mold_references(self.mechanics,
-                    [source_id(part) for part in requested], database=catalog_database)
-            unsupported = sorted(part for part in declared if part not in mold_references
-                                 and not self.mechanics.capabilities(part))
-            if unsupported:
-                raise ValueError(f'Unsupported parts: {", ".join(unsupported)}')
-            colored = None if entries is None else {}
-            for row in entries or ():
-                self._validate_color(row.color, physical=True)
-                key = (row.part_id if row.part_id in mold_references else self.mechanics.canonical_part_id(row.part_id), row.color)
-                if key in colored:
-                    raise ValueError(f'Duplicate canonical color inventory entry: {key[0]} color {key[1]}')
-                colored[key] = row.quantity
-            model_id = uuid4().hex
-            model = Model(parts, owner=owner, inventory=stock, color_inventory=colored, name=self._name(name), mold_references=mold_references)
-            if self.storage is not None:
-                self.storage.create(model_id, owner, self._snapshot(model))
-            self.models[model_id] = model
-            return {'model_id': model_id, 'revision': 0,
-                    **({'mold_references': mold_references} if mold_references else {})}
+        return self._registry.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
+            name=name, owner=owner, allow_mold_references=allow_mold_references, catalog_database=catalog_database)
 
     @staticmethod
     def _snapshot(model):
-        return {
-            'allowed': None if model.allowed is None else sorted(model.allowed),
-            'inventory': model.inventory,
-            **({'color_inventory': [{'part_id': part, 'color': color, 'quantity': count}
-                                    for (part, color), count in sorted(model.color_inventory.items())]}
-               if model.color_inventory is not None else {}),
-            **({'mold_references': model.mold_references} if model.mold_references else {}),
-            **({'submodels': model.submodels} if model.submodels else {}),
-            'name': model.name,
-            'reference_frame': model.reference_frame.data() if model.reference_frame else None,
-            'pieces': Engine._piece_rows(model.pieces),
-            'transform_undo': model.transform_undo,
-        }
-
-    @staticmethod
-    def _piece_rows(pieces):
-        return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
-                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
-                 **({'submodel_id': p.submodel_id} if p.submodel_id else {})}
-                for p in pieces]
+        return ModelRegistry.snapshot(model)
 
     def _restore(self, owner, revision, snapshot):
-        allowed = snapshot['allowed']
-        model = Model(None if allowed is None else frozenset(allowed), owner=owner,
-                      inventory=snapshot['inventory'],
-                      color_inventory=({(row['part_id'], row['color']): row['quantity']
-                                        for row in snapshot['color_inventory']}
-                                       if snapshot.get('color_inventory') is not None else None),
-                      revision=revision, name=snapshot.get('name'),
-                      reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
-                      transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
-                      submodels=snapshot.get('submodels', {}))
-        for row in snapshot['pieces']:
-            pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
-            piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
-                          tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'))
-            model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self._geometry_id(model, piece.part_id), pose))
-            model.pieces.append(piece)
-        return model
+        return self._registry.restore(owner, revision, snapshot)
 
     def _model(self, model_id, expected_revision=None, *, owner=None):
-        model = self.models.get(model_id)
-        if self.storage is not None:
-            row = self.storage.load(model_id, owner)
-            if row is None:
-                raise ValueError('Unknown model')
-            revision, snapshot = row
-            if model is None or model.owner != owner or model.revision != revision:
-                model = self._restore(owner, revision, snapshot)
-                self.models[model_id] = model
-        if model is None or model.owner != owner:
-            raise ValueError('Unknown model')
-        if expected_revision is not None and model.revision != expected_revision:
-            raise ValueError(f'Stale revision: current revision is {model.revision}')
-        return model
+        return self._registry.get(model_id, expected_revision, owner=owner)
 
     def list_models(self, limit=32, offset=0, *, owner=None):
-        with self.lock:
-            if not 1 <= limit <= 64 or offset < 0:
-                raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
-            if self.storage is not None:
-                return self.storage.list_models(owner, limit, offset)
-            return list(islice(
-                ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces),
-                  **({'name': model.name} if model.name is not None else {})}
-                 for key, model in reversed(self.models.items()) if model.owner == owner),
-                offset, offset + limit))
-
-    @staticmethod
-    def _name(name):
-        if name is None:
-            return None
-        name = name.strip()
-        if len(name) > 100 or any(ord(char) < 32 or ord(char) == 127 for char in name):
-            raise ValueError('Model name must contain at most 100 printable characters')
-        return name or None
+        return self._registry.list_models(limit, offset, owner=owner)
 
     def rename_model(self, model_id, expected_revision, name, *, owner=None):
-        with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            model.name = self._name(name)
-            return self._changed(model_id, model)
+        return self._registry.rename_model(model_id, expected_revision, name, owner=owner)
 
     def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
-        with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            if model.reference_frame == frame:
-                return {'revision': model.revision, 'reference_frame': frame.data()}
-            model.reference_frame = frame
-            return {**self._changed(model_id, model), 'reference_frame': frame.data()}
+        return self._registry.set_model_frame(model_id, expected_revision, frame, owner=owner)
 
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
-        with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            snapshot = self._snapshot(model)
-            snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
-            snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
-            snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
-            ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
-            groups = {group: uuid4().hex for group in model.submodels}
-            if groups:
-                snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
-            for row in snapshot['pieces']:
-                if 'submodel_id' in row:
-                    row['submodel_id'] = groups[row['submodel_id']]
-                row['id'] = ids[row['id']]
-                row['contacts'] = [ids[contact] for contact in row['contacts']]
-            new_id = uuid4().hex
-            copy = self._restore(owner, 0, snapshot)
-            if self.storage is not None:
-                self.storage.create(new_id, owner, snapshot)
-            self.models[new_id] = copy
-            return {'model_id': new_id, 'revision': 0}
+        return self._registry.duplicate_model(model_id, expected_revision, owner=owner)
 
     def delete_model(self, model_id, expected_revision, *, owner=None):
-        with self.lock:
-            self._model(model_id, expected_revision, owner=owner)
-            if self.storage is not None:
-                self.storage.delete(model_id, owner, expected_revision)
-            del self.models[model_id]
+        return self._registry.delete_model(model_id, expected_revision, owner=owner)
 
     @staticmethod
     def _geometry_id(model, part_id):
-        reference = model.mold_references.get(part_id)
-        return reference['ldraw_id'] if reference else part_id
-
-    def _canonical_id(self, model, part_id):
-        return part_id if part_id in model.mold_references else self.mechanics.canonical_part_id(part_id)
+        return ModelInventory.geometry_id(model, part_id)
 
     def _catalog_part(self, model, part_id):
-        part = self.mechanics.catalog_part(self._geometry_id(model, part_id))
-        reference = model.mold_references.get(part_id)
-        return replace(part, part_id=part_id, description=reference['source_name']) if part and reference else part
+        return self._inventory_rules.catalog_part(model, part_id)
 
     @staticmethod
     def _reference_fields(model, part_id):
-        if part_id in model.mold_references:
-            return {'mechanical_reference': model.mold_references[part_id], 'geometry_approximate': True}
-        return {}
+        return ModelInventory.reference_fields(model, part_id)
 
     @staticmethod
     def _geometry_notice(model):
-        return {'model_uses_mold_references': True,
-                'validation_basis': 'related_geometry_for_approximate_parts',
-                'physical_fit': 'not_verified'} if model.mold_references else {}
-
-    def _bom(self, model):
-        totals = Counter(((self._canonical_id(model, piece.part_id) if model.color_inventory is not None
-                           else self._catalog_part(model, piece.part_id).ldraw_id), piece.color)
-                         for piece in model.pieces)
-        return [{**self._reference_fields(model, part), 'part_id': part, 'color': color, 'quantity': count}
-                for (part, color), count in sorted(totals.items())]
-
-    @staticmethod
-    def _inventory_mode(model):
-        return 'color' if model.color_inventory is not None else 'part' if model.inventory is not None else 'unlimited'
-
-    def _stock_key(self, model, part_id, color):
-        return ((self._canonical_id(model, part_id), color)
-                if model.color_inventory is not None else part_id)
-
-    @staticmethod
-    def _stock(model):
-        return model.color_inventory if model.color_inventory is not None else model.inventory
+        return ModelInventory.geometry_notice(model)
 
     @staticmethod
     def _stock_fields(key):
-        return {'part_id':key[0], 'color':key[1]} if isinstance(key, tuple) else {'part_id':key}
+        return ModelInventory.stock_fields(key)
+
+    @staticmethod
+    def _stock(model):
+        return ModelInventory.stock(model)
 
     def _usage(self, model, pieces):
-        return Counter(self._stock_key(model, p.part_id, p.color) for p in pieces)
-
-    def _inventory(self, model):
-        stock = self._stock(model)
-        if stock is None:
-            return None
-        used = self._usage(model, model.pieces)
-        return [{**self._stock_fields(key), **self._reference_fields(model, key[0] if isinstance(key, tuple) else key), 'total': count, 'used': used[key],
-                 'remaining': count - used[key]}
-                for key, count in sorted(stock.items())]
+        return self._inventory_rules.usage(model, pieces)
 
     def model_details(self, model_id, *, owner=None):
         with self.lock:
-            model = self._model(model_id, owner=owner)
+            model = self._registry.get(model_id, owner=owner)
             return {'model_id': model_id, 'name': model.name, 'revision': model.revision,
-                    'piece_count': len(model.pieces), 'bom': self._bom(model),
-                    'inventory': self._inventory(model), 'inventory_mode': self._inventory_mode(model),
+                    'piece_count': len(model.pieces), 'bom': self._inventory_rules.bom(model),
+                    'inventory': self._inventory_rules.inventory(model), 'inventory_mode': self._inventory_rules.inventory_mode(model),
                     **({'mold_references': model.mold_references} if model.mold_references else {}),
                     **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
                     'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
 
     def _part(self, model, part_id, color):
-        if model.allowed is not None and part_id not in model.allowed:
-            raise ValueError('Part is not allowed in this model')
-        if not self.mechanics.capabilities(self._geometry_id(model, part_id)):
-            raise ValueError('Part is unsupported for the current placement families')
-        self._validate_color(color)
+        return self._inventory_rules.part(model, part_id, color)
 
     def _validate_color(self, color, *, physical=False):
-        if (type(color) is not int or color == 24 or (physical and color == 16)
-                or (color != 16 and self.mechanics.library.colours().get(color) is None)):
-            raise ValueError('Unknown or invalid LDraw part color' + (' for color inventory' if physical else ''))
-
-    def _inventory_shortage(self, model, part_id, color, required):
-        stock = self._stock(model)
-        if stock is None:
-            return None
-        key = self._stock_key(model, part_id, color)
-        remaining = stock.get(key, 0) - self._usage(model, model.pieces)[key]
-        if remaining < required:
-            return {**self._stock_fields(key), 'required': required, 'remaining': remaining}
-        return None
-
-    def _require_inventory(self, model, part_id, color, required):
-        shortage = self._inventory_shortage(model, part_id, color, required)
-        if shortage is not None:
-            raise ValueError(f'Insufficient inventory for {part_id} (color {color}): '
-                             f'requires {required}, {shortage["remaining"]} remaining')
+        return self._inventory_rules.validate_color(color, physical=physical)
 
     def _inventory_search_result(self, model, part_id, color, required):
-        shortage = self._inventory_shortage(model, part_id, color, required)
+        shortage = self._inventory_rules.inventory_shortage(model, part_id, color, required)
         if shortage is None:
             return None
-        return {**self._geometry_notice(model), **self._reference_fields(model, part_id), 'revision': model.revision, 'candidates': [], 'rejected': {}, 'filtered_out': 0,
+        return {**self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id), 'revision': model.revision, 'candidates': [], 'rejected': {}, 'filtered_out': 0,
                 'complete': True, 'truncated_by': None,
                 'diagnostic': 'insufficient_inventory', 'inventory': shortage}
 
@@ -339,104 +129,17 @@ class Engine:
                    allow_horizontal_rotation=True, minimum_quantity=None, color=None, owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
-            if not 1 <= limit <= 64 or offset < 0:
-                raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
-            if minimum_quantity is not None and (type(minimum_quantity) is not int or minimum_quantity < 1):
-                raise ValueError('Minimum quantity must be a positive integer')
-            for size in (min_size_ldu, max_size_ldu):
-                if size is not None and (len(size) != 3 or any(not isfinite(v) or v < 0 for v in size)):
-                    raise ValueError('Size must contain three finite nonnegative LDU dimensions')
-            if min_size_ldu is not None and max_size_ldu is not None and any(
-                lo > hi for lo, hi in zip(min_size_ldu, max_size_ldu)
-            ):
-                raise ValueError('Minimum size must not exceed maximum size')
-            if color is not None:
-                self._validate_color(color, physical=True)
-            required = set(required_connections or ())
-            query = ' '.join(query.casefold().split())
-            category = category.strip().casefold() if category else None
-            stock = self._stock(model)
-            used = self._usage(model, model.pieces) if stock is not None else None
-            if model.color_inventory is not None:
-                # A canonical stock row is listed once per color. Preserve an
-                # explicit alias query/allowlist when selecting its lookup ID.
-                ids = {}
-                for part_id in sorted(model.allowed if model.allowed is not None
-                                      else {part for part, _ in stock}):
-                    canonical = self._canonical_id(model, part_id)
-                    if canonical not in ids or part_id == canonical:
-                        ids[canonical] = part_id
-                match = self._catalog_part(model, query) if query else None
-                if match is not None and (model.allowed is None or query in model.allowed):
-                    ids[self._canonical_id(model, query)] = query
-                catalog = ((self._catalog_part(model, ids[part]), c, stock[(part, c)] - used[(part, c)])
-                           for part, c in sorted(stock) if part in ids and (color is None or c == color))
-            elif model.inventory is not None:
-                ids = model.inventory.keys()
-                if model.allowed is not None:
-                    ids = ids & model.allowed
-                catalog = ((self._catalog_part(model, part), None, stock[part] - used[part])
-                           for part in sorted(ids))
-            elif model.allowed is not None:
-                catalog = ((self._catalog_part(model, part), None, None) for part in sorted(model.allowed))
-            elif query and (match := self._catalog_part(model, query)) is not None:
-                catalog = ((match, None, None),)
-            else:
-                catalog = ((part, None, None) for part in self.mechanics.catalog)
-
-            def size_matches(size):
-                orientations = (size, (size[2], size[1], size[0])) if allow_horizontal_rotation else (size,)
-                return any(
-                    (min_size_ldu is None or all(v >= lo - 0.01 for v, lo in zip(candidate, min_size_ldu)))
-                    and (max_size_ldu is None or all(v <= hi + 0.01 for v, hi in zip(candidate, max_size_ldu)))
-                    for candidate in orientations
-                )
-
-            def matching():
-                for part, stock_color, remaining in catalog:
-                    if part is None or (category is not None and part.category.casefold() != category):
-                        continue
-                    if query not in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description} {model.mold_references.get(part.part_id, {}).get("source_id", "")}'.casefold().split()):
-                        continue
-                    if minimum_quantity is not None and remaining is not None and remaining < minimum_quantity:
-                        continue
-                    connections = self.mechanics.capabilities(self._geometry_id(model, part.part_id))
-                    if not connections or not required.issubset(connections):
-                        continue
-                    size = self.mechanics.catalog_size(self._geometry_id(model, part.part_id))
-                    if not size_matches(size):
-                        continue
-                    yield {**self._reference_fields(model, part.part_id), 'part_id': part.part_id, 'description': part.description, 'category': part.category,
-                           'ldraw_id': part.ldraw_id, 'connections': connections, 'size_ldu': size,
-                           **({'color': stock_color, 'canonical_part_id': self._canonical_id(model, part.part_id)}
-                              if stock_color is not None else {}),
-                           **({'quantity_remaining': remaining} if stock is not None else {})}
-
-            return list(islice(matching(), offset, offset + limit))
-
-    def _changed(self, model_id, model, *, keep_transform_undo=False):
-        if not keep_transform_undo:
-            model.transform_undo = None
-        if self.storage is not None:
-            try:
-                self.storage.save(model_id, model.owner, model.revision, self._snapshot(model))
-            except Exception:
-                # The durable row is authoritative, even if a connection failed
-                # during commit. Discard local edits/candidates and reload next time.
-                self.models.pop(model_id, None)
-                raise
-        model.revision += 1
-        model.candidates.clear()
-        model.pair_candidates.clear()
-        model.submodel_candidates.clear()
-        return {'revision': model.revision}
+            return self._inventory_rules.list_parts(model, query, category, limit, offset,
+                required_connections=required_connections, min_size_ldu=min_size_ldu,
+                max_size_ldu=max_size_ldu, allow_horizontal_rotation=allow_horizontal_rotation,
+                minimum_quantity=minimum_quantity, color=color)
 
     def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=(), *, include_change_summary=False):
         piece = Piece(uuid4().hex, part_id, color, pose, contacts, connection_types, hinge_angles)
-        placed = self.mechanics.placed(piece.id, len(model.pieces), self._geometry_id(model, part_id), pose)
+        placed = self.mechanics.placed(piece.id, len(model.pieces), self._inventory_rules.geometry_id(model, part_id), pose)
         model.index.put(placed)
         model.pieces.append(piece)
-        return {'instance_id': piece.id, **self._geometry_notice(model), **self._reference_fields(model, part_id), **self._changed(model_id, model),
+        return {'instance_id': piece.id, **self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id), **self._registry.changed(model_id, model),
                 **({'change_summary':self._addition_summary([piece])} if include_change_summary else {})}
 
     @staticmethod
@@ -454,42 +157,26 @@ class Engine:
                 for group, pieces in members.items()]
 
     def create_submodel(self, model_id, expected_revision, name=None, *, owner=None):
-        """Create an independent draft from the parent's current remaining stock."""
-        with self.lock:
-            parent = self._model(model_id, expected_revision, owner=owner)
-            used = self._usage(parent, parent.pieces) if self._stock(parent) is not None else Counter()
-            stock = self._stock(parent)
-            remaining = None if stock is None else {key: count-used[key] for key,count in stock.items()}
-            child = Model(parent.allowed, owner=owner,
-                          inventory=remaining if parent.inventory is not None else None,
-                          color_inventory=remaining if parent.color_inventory is not None else None,
-                          name=self._name(name) or 'Delmodell',
-                          mold_references=dict(parent.mold_references))
-            child_id = uuid4().hex
-            if self.storage is not None:
-                self.storage.create(child_id, owner, self._snapshot(child))
-            self.models[child_id] = child
-            return {'model_id': child_id, 'revision': 0, 'parent_revision': parent.revision,
-                    'inventory_reserved': False}
+        return self._registry.create_submodel(model_id, expected_revision, name, owner=owner)
 
     def find_submodel_placements(self, model_id, expected_revision, submodel_id, submodel_revision,
                                  anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None):
         with self.lock:
             if model_id == submodel_id:
                 raise ValueError('Cannot mount a model on itself')
-            parent = self._model(model_id, expected_revision, owner=owner)
-            source = self._model(submodel_id, submodel_revision, owner=owner)
+            parent = self._registry.get(model_id, expected_revision, owner=owner)
+            source = self._registry.get(submodel_id, submodel_revision, owner=owner)
             return submodels.search(self, model_id, parent, submodel_id, source, anchor_id,
                                     source_anchor_id, placement_filter, frame_filter, limit)
 
     def add_submodel(self, model_id, expected_revision, placement_id, *, owner=None):
         """Atomically mount a revision-bound, independently validated copy."""
         with self.lock:
-            parent = self._model(model_id, expected_revision, owner=owner)
+            parent = self._registry.get(model_id, expected_revision, owner=owner)
             candidate = parent.submodel_candidates.get(placement_id)
             if candidate is None:
                 raise ValueError('Unknown submodel placement at this revision; search again')
-            source = self._model(candidate.source_id, candidate.source_revision, owner=owner)
+            source = self._registry.get(candidate.source_id, candidate.source_revision, owner=owner)
             if submodels.validate_source(self, parent, source):
                 raise ValueError('Insufficient parent inventory for submodel')
             if parent.index.get(candidate.anchor_id) is None:
@@ -507,7 +194,7 @@ class Engine:
                       for original, piece in zip(source.pieces, pieces)]
             for i, piece in enumerate(pieces):
                 trial.put(self.mechanics.placed(piece.id, len(parent.pieces)+i,
-                          self._geometry_id(parent, piece.part_id), piece.pose))
+                          self._inventory_rules.geometry_id(parent, piece.part_id), piece.pose))
             parent.pieces.extend(pieces)
             parent.index = trial
             parent.submodels[group_id] = {'name': source.name or 'Delmodell',
@@ -516,23 +203,23 @@ class Engine:
             parent.submodels.update(submodels.remap_groups(source.submodels, groups, group_id))
             return {'submodel_id': group_id, 'instance_ids': [p.id for p in pieces],
                     'contacts': contacts, 'piece_count': len(pieces),
-                    **self._geometry_notice(parent), **self._changed(model_id, parent)}
+                    **self._inventory_rules.geometry_notice(parent), **self._registry.changed(model_id, parent)}
 
     def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            self._part(model, part_id, color)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            self._inventory_rules.part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
-            self._require_inventory(model, part_id, color, 1)
+            self._inventory_rules.require_inventory(model, part_id, color, 1)
             return self._append(model_id, model, part_id, color, Pose(), include_change_summary=include_change_summary)
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
                         diagnostic_target=None, diagnostic_radius=40):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            self._part(model, part_id, color)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            self._inventory_rules.part(model, part_id, color)
             if frame_filter is not None and model.reference_frame is None:
                 raise ValueError('Set the model reference frame before using frame filters')
             if not model.pieces:
@@ -548,11 +235,11 @@ class Engine:
                 anchors = [anchor]
             filters = PreparedPlacementFilters.prepare(
                 model.reference_frame, model.index,
-                lambda: self.mechanics.info(self._geometry_id(model, part_id)), anchor_id,
+                lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
                 side_studs_only=side_studs_only, placement_filter=placement_filter,
                 frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
             if preferences is not None:
-                moving_bounds = self.mechanics.info(self._geometry_id(model, part_id)).shape.bounds
+                moving_bounds = self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).shape.bounds
                 preferences.prepare(model.reference_frame, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
                 return shortage
@@ -571,7 +258,7 @@ class Engine:
 
             def eligible():
                 nonlocal proposals_seen, proposal_budget_reached
-                proposals = self.mechanics.proposals(self._geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
+                proposals = self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
                 for pose in proposals:
                     # Only the optional look-ahead/ranking pass needs a separate
                     # enumeration cap; preserve existing exact-search behavior.
@@ -603,7 +290,7 @@ class Engine:
                 checked += 1
                 trace = {} if diagnostic_target is not None else None
                 contacts, collision, connection_types, hinge_angles = self.mechanics.check(
-                    self._geometry_id(model, part_id), pose, model.index, side_anchor=anchor_id if side_studs_only else None,
+                    self._inventory_rules.geometry_id(model, part_id), pose, model.index, side_anchor=anchor_id if side_studs_only else None,
                     top_anchor=filters.top_anchor, evidence=trace)
                 reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
                                               side_studs_only, evidence=trace)
@@ -641,7 +328,7 @@ class Engine:
                 if model.reference_frame is not None:
                     candidates[-1].update(model.reference_frame.pose_data(pose))
             return {
-                **self._geometry_notice(model), **self._reference_fields(model, part_id),
+                **self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id),
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                 'filtered_out': sum(filtered_by.values()),
                 'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
@@ -667,7 +354,7 @@ class Engine:
                            frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, owner=None):
         """Read-only exact pose check, optionally followed by bounded nearby search."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             if not model.pieces:
                 raise ValueError('Seed the model before diagnosing a placement')
             if (position_ldu is None) == (position_frame_ldu is None):
@@ -695,24 +382,24 @@ class Engine:
             if frame_filter is not None and model.reference_frame is None:
                 raise ValueError('Set the model reference frame before using frame filters')
             pose = Pose.from_ldraw(position_ldu,rotation_ldraw)
-            result = {**self._geometry_notice(model), **self._reference_fields(model, part_id), 'revision':model.revision, 'part_id':part_id, 'color':color,
+            result = {**self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id), 'revision':model.revision, 'part_id':part_id, 'color':color,
                       'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
                       **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
                       'valid':False, 'reasons':[], 'suggestions':[]}
             if model.allowed is not None and part_id not in model.allowed:
                 return {**result, 'reasons':['part_not_allowed'], 'mechanical_status':'not_checked'}
-            self._validate_color(color)
-            if not self.mechanics.capabilities(self._geometry_id(model, part_id)):
-                info = self._catalog_part(model, part_id)
+            self._inventory_rules.validate_color(color)
+            if not self.mechanics.capabilities(self._inventory_rules.geometry_id(model, part_id)):
+                info = self._inventory_rules.catalog_part(model, part_id)
                 return {**result, 'reasons':['unsupported_part' if info is not None else 'unknown_or_unsupported_part'],
                         'mechanical_status':'unknown', 'catalog_metadata_available':info is not None}
-            shortage = self._inventory_shortage(model,part_id,color,1)
+            shortage = self._inventory_rules.inventory_shortage(model,part_id,color,1)
             if shortage is not None:
                 result['inventory'] = shortage
                 result['reasons'].append('insufficient_inventory')
             filters = PreparedPlacementFilters.prepare(
                 model.reference_frame, model.index,
-                lambda: self.mechanics.info(self._geometry_id(model, part_id)), anchor_id,
+                lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
                 side_studs_only=side_studs_only, placement_filter=placement_filter,
                 frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
             matched = filters.evaluate(pose, collect_all=True)
@@ -725,7 +412,7 @@ class Engine:
                 result['reasons'].append('hard_filter')
             evidence = {}
             contacts, collision, kinds, hinges = self.mechanics.check(
-                self._geometry_id(model, part_id),pose,model.index,side_anchor=anchor_id if side_studs_only else None,
+                self._inventory_rules.geometry_id(model, part_id),pose,model.index,side_anchor=anchor_id if side_studs_only else None,
                 top_anchor=filters.top_anchor,evidence=evidence)
             reason = mechanical_rejection(contacts, collision, kinds, anchor_id, side_studs_only,
                                           evidence=evidence, detailed=True)
@@ -748,8 +435,8 @@ class Engine:
                                   mirror_axis=None, anchor_end=None, negative_quarter_turns=None,
                                   color=16, limit=8, positive_anchor_id=None, mirror_plane_frame=None, negative_constraints=None, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
-            self._part(model, part_id, color)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            self._inventory_rules.part(model, part_id, color)
             if not 1 <= limit <= 64:
                 raise ValueError('Limit must be between 1 and 64')
             if mirror_axis not in (None, *AXES) or anchor_end not in (None, 'min', 'max'):
@@ -775,11 +462,11 @@ class Engine:
             if model.index.get(positive_anchor_id) is None:
                 raise ValueError('Unknown positive anchor')
             if negative_constraints is not None:
-                moving_bounds = self.mechanics.info(self._geometry_id(model, part_id)).shape.bounds
+                moving_bounds = self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).shape.bounds
                 references = negative_constraints.prepare(model.reference_frame, model.index, moving_bounds)
             if (shortage := self._inventory_search_result(model, part_id, color, 2)) is not None:
                 return shortage
-            part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(self._geometry_id(model, part_id)).name)
+            part_axes = mesh_mirror_axes(self.mechanics.service, self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)).name)
             if not part_axes:
                 return {'revision': model.revision, 'candidates': [], 'rejected': {},
                         'complete': False, 'truncated_by': None,
@@ -807,7 +494,7 @@ class Engine:
             rejected = Counter()
             checked = 0
             budget_reached = False
-            for source in self.mechanics.proposals(self._geometry_id(model, part_id), [anchor]):
+            for source in self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), [anchor]):
                 local = to_local.compose(source)
                 if side_sign * local.translation[axis] >= -EPSILON:
                     continue
@@ -852,7 +539,7 @@ class Engine:
                 ]})
                 if constraint_result is not None:
                     candidates[-1]['negative_constraints'] = constraint_result
-            return {**self._geometry_notice(model), **self._reference_fields(model, part_id),
+            return {**self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id),
                 'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                     'complete': not budget_reached and len(found) <= limit,
                     'truncated_by': 'pair_budget' if budget_reached else 'result_limit' if len(found) > limit else None,
@@ -862,7 +549,7 @@ class Engine:
         seats = []
         try:
             for pose, anchor_id in zip(poses, anchor_ids):
-                contacts, collision, kinds, hinge_angles = self.mechanics.check(self._geometry_id(model, part_id), pose, trial)
+                contacts, collision, kinds, hinge_angles = self.mechanics.check(self._inventory_rules.geometry_id(model, part_id), pose, trial)
                 if collision != 'verified':
                     rejected['collision' if collision == 'rejected' else 'collision_unknown'] += 1
                     return None
@@ -870,7 +557,7 @@ class Engine:
                     rejected['no_free_anchor_contact'] += 1
                     return None
                 piece = Piece(uuid4().hex, part_id, color, pose, contacts, kinds, hinge_angles)
-                trial.put(self.mechanics.placed(piece.id, order + len(seats), self._geometry_id(model, part_id), pose))
+                trial.put(self.mechanics.placed(piece.id, order + len(seats), self._inventory_rules.geometry_id(model, part_id), pose))
                 seats.append(piece)
             return tuple(seats)
         finally:
@@ -879,12 +566,12 @@ class Engine:
 
     def add_placement_pair(self, model_id, expected_revision, pair_id, *, owner=None, include_change_summary=False):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             seats = model.pair_candidates.get(pair_id)
             if seats is None:
                 raise ValueError('Unknown placement pair at this revision')
-            self._require_inventory(model, seats[0].part_id, seats[0].color, len(seats))
-            placed = [self.mechanics.placed(p.id, len(model.pieces) + i, self._geometry_id(model, p.part_id), p.pose)
+            self._inventory_rules.require_inventory(model, seats[0].part_id, seats[0].color, len(seats))
+            placed = [self.mechanics.placed(p.id, len(model.pieces) + i, self._inventory_rules.geometry_id(model, p.part_id), p.pose)
                       for i, p in enumerate(seats)]
             try:
                 model.index.extend(placed)
@@ -893,7 +580,7 @@ class Engine:
                     model.index.remove(piece.key)
                 raise
             model.pieces.extend(seats)
-            return {'instance_ids': [p.id for p in seats], **self._geometry_notice(model), **self._changed(model_id, model),
+            return {'instance_ids': [p.id for p in seats], **self._inventory_rules.geometry_notice(model), **self._registry.changed(model_id, model),
                     **({'change_summary':self._addition_summary(seats)} if include_change_summary else {})}
 
     @staticmethod
@@ -918,13 +605,13 @@ class Engine:
 
     def add_part(self, model_id, expected_revision, placement_id, *, owner=None, include_change_summary=False):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             candidate = model.candidates.get(placement_id)
             if candidate is None:
                 raise ValueError('Unknown placement at this revision')
-            self._part(model, candidate.part_id, candidate.color)
-            self._require_inventory(model, candidate.part_id, candidate.color, 1)
-            contacts, collision, connection_types, hinge_angles = self.mechanics.check(self._geometry_id(model, candidate.part_id), candidate.pose, model.index)
+            self._inventory_rules.part(model, candidate.part_id, candidate.color)
+            self._inventory_rules.require_inventory(model, candidate.part_id, candidate.color, 1)
+            contacts, collision, connection_types, hinge_angles = self.mechanics.check(self._inventory_rules.geometry_id(model, candidate.part_id), candidate.pose, model.index)
             if not contacts or collision != 'verified':
                 raise ValueError('Placement no longer passes the supported checks')
             return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles, include_change_summary=include_change_summary)
@@ -932,7 +619,7 @@ class Engine:
     def transform_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
         """Validate requested final poses in a private index before a single revision commit."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             if model.reference_frame is None:
                 raise ValueError('Set the model reference frame before transforming parts')
             ids = [change.instance_id for change in changes]
@@ -973,14 +660,14 @@ class Engine:
                     alternative['resolved_changes'] = resolved(alternative['changes'])
             if not result['valid'] or dry_run or not result['changes']:
                 return result
-            model.transform_undo = self._piece_rows(model.pieces)
+            model.transform_undo = self._registry.piece_rows(model.pieces)
             model.pieces, model.index = rebuilt, trial
-            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
     def replace_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
         """Atomically replace part IDs/colors, preserving instance IDs and poses."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             ids = [change.instance_id for change in changes]
             if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
                 raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
@@ -992,25 +679,25 @@ class Engine:
                 old = by_id[change.instance_id]
                 part_id = old.part_id if change.part_id is None else change.part_id
                 color = old.color if change.color is None else change.color
-                self._part(model, part_id, color)
+                self._inventory_rules.part(model, part_id, color)
                 if (part_id, color) != (old.part_id, old.color):
                     edits[old.id] = replace(old, part_id=part_id, color=color)
             # Check net stock of the entire final assembly, not intermediate edits.
-            stock = self._stock(model)
+            stock = self._inventory_rules.stock(model)
             if stock is not None:
-                used = self._usage(model, (edits.get(p.id, p) for p in model.pieces))
+                used = self._inventory_rules.usage(model, (edits.get(p.id, p) for p in model.pieces))
                 for key, count in sorted(used.items()):
                     available = stock.get(key, 0)
                     if count > available:
                         return {'revision':model.revision, 'valid':False, 'applied':False,
                                 'changes':[], 'diagnostic':{'reason':'insufficient_inventory',
-                                **self._stock_fields(key), 'required_total':count, 'available_total':available}}
+                                **self._inventory_rules.stock_fields(key), 'required_total':count, 'available_total':available}}
             result, rebuilt, trial = self._evaluate_edits(model, edits, replacement=True)
             if not result['valid'] or dry_run or not result['changes']:
                 return result
-            model.transform_undo = self._piece_rows(model.pieces)
+            model.transform_undo = self._registry.piece_rows(model.pieces)
             model.pieces, model.index = rebuilt, trial
-            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
     @staticmethod
     def _group_members(model, group_id):
@@ -1023,13 +710,13 @@ class Engine:
 
     def _group_undo_state(self, model, group_id, kind, members):
         return {'kind': kind, 'submodel_id': group_id, 'instance_ids': [p.id for p in members],
-                'pieces': self._piece_rows(model.pieces),
+                'pieces': self._registry.piece_rows(model.pieces),
                 'submodels': {key: dict(value) for key,value in model.submodels.items()}}
 
     def transform_submodel(self, model_id, expected_revision, submodel_id, transform, *, dry_run=False, owner=None):
         """Apply one rigid delta to the mounted group, replaying all affected pieces."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             members = self._group_members(model, submodel_id)
             if model.reference_frame is None:
                 raise ValueError('Set the model reference frame before transforming submodels')
@@ -1057,12 +744,12 @@ class Engine:
                 return result
             model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_transform', members)
             model.pieces, model.index = rebuilt, trial
-            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
     def detach_submodel(self, model_id, expected_revision, submodel_id, *, dry_run=False, owner=None):
         """Remove the entire group only when the remaining assembly still validates."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             members = self._group_members(model, submodel_id)
             removed = frozenset(p.id for p in members)
             result, rebuilt, trial = self._evaluate_edits(model, {}, removed=removed)
@@ -1072,16 +759,16 @@ class Engine:
                 return result
             # Finite stock is derived from mounted pieces. No stock quantity
             # is changed directly; deleting a group releases precisely its usage.
-            if self._stock(model) is not None:
-                result['released_inventory'] = [{**self._stock_fields(key), 'quantity': count}
-                    for key,count in sorted(self._usage(model, members).items())]
+            if self._inventory_rules.stock(model) is not None:
+                result['released_inventory'] = [{**self._inventory_rules.stock_fields(key), 'quantity': count}
+                    for key,count in sorted(self._inventory_rules.usage(model, members).items())]
             if dry_run:
                 return result
             model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_detach', members)
             model.pieces, model.index = rebuilt, trial
             for group in submodels.subtree(model.submodels, submodel_id):
                 del model.submodels[group]
-            return {**result, **self._changed(model_id, model, keep_transform_undo=True), 'applied':True}
+            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
     def submodel_transform_preview_snapshot(self, model_id, expected_revision, submodel_id, transform, *, owner=None):
         with self.lock:
@@ -1103,7 +790,7 @@ class Engine:
         return self._evaluate_edits(model, edits)
 
     def _evaluate_edits(self, model, edits, *, replacement=False, removed=frozenset()):
-        result = {**self._geometry_notice(model), 'revision':model.revision, 'valid':True, 'applied':False,
+        result = {**self._inventory_rules.geometry_notice(model), 'revision':model.revision, 'valid':True, 'applied':False,
                   'changes':[], 'diagnostic':None}
         if not edits and not removed:
             return result, None, None
@@ -1123,14 +810,14 @@ class Engine:
             pose = updated.pose
             recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
             if recheck and order != 0:
-                contacts, collision, kinds, hinges = self.mechanics.check(self._geometry_id(model, updated.part_id), pose, trial)
+                contacts, collision, kinds, hinges = self.mechanics.check(self._inventory_rules.geometry_id(model, updated.part_id), pose, trial)
                 if collision != 'verified' or (not contacts and updated.submodel_id is None):
                     reason = ('collision' if collision == 'rejected' else 'collision_unknown'
                               if collision != 'verified' else 'no_free_contact')
                     return {**result, 'valid':False, 'diagnostic':{
                         'instance_id':piece.id, 'reason':reason, 'selected':piece.id in edits}}, None, None
                 updated = replace(updated, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
-            trial.put(self.mechanics.placed(updated.id, order, self._geometry_id(model, updated.part_id), pose))
+            trial.put(self.mechanics.placed(updated.id, order, self._inventory_rules.geometry_id(model, updated.part_id), pose))
             rebuilt.append(updated)
             if piece.id in edits:
                 row = {'instance_id':piece.id,
@@ -1197,11 +884,11 @@ class Engine:
             order, piece = selected[depth]
             target, snap = targets[piece.id], snaps[piece.id]
             # The seed has no mounting contact and cannot be snapped.
-            prefix = [self.mechanics.placed(p.id, i, self._geometry_id(model, p.part_id), poses.get(p.id,p.pose))
+            prefix = [self.mechanics.placed(p.id, i, self._inventory_rules.geometry_id(model, p.part_id), poses.get(p.id,p.pose))
                       for i,p in enumerate(pieces[:order])]
             candidates = {target:0.0}
             if prefix:
-                for pose in self.mechanics.proposals(self._geometry_id(model, piece.part_id), prefix):
+                for pose in self.mechanics.proposals(self._inventory_rules.geometry_id(model, piece.part_id), prefix):
                     d = snap.distance_squared(frame, target, pose)
                     if d is not None:
                         candidates[pose] = d
@@ -1218,7 +905,7 @@ class Engine:
                     break
                 branches += 1
                 if prefix:
-                    contacts, collision, _, _ = self.mechanics.check(self._geometry_id(model, piece.part_id), pose, index)
+                    contacts, collision, _, _ = self.mechanics.check(self._inventory_rules.geometry_id(model, piece.part_id), pose, index)
                     if not contacts or collision != 'verified':
                         continue
                 poses[piece.id] = pose
@@ -1239,25 +926,25 @@ class Engine:
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             if isinstance(model.transform_undo, dict):
                 record = model.transform_undo
-                snapshot = {**self._snapshot(model), 'pieces':record['pieces'],
+                snapshot = {**self._registry.snapshot(model), 'pieces':record['pieces'],
                             'submodels':record['submodels'], 'transform_undo':None}
-                restored = self._restore(model.owner, model.revision, snapshot)
+                restored = self._registry.restore(model.owner, model.revision, snapshot)
                 model.pieces, model.index, model.submodels = restored.pieces, restored.index, restored.submodels
                 return {'undone':record['kind'], 'submodel_id':record['submodel_id'],
-                        'instance_ids':record['instance_ids'], **self._changed(model_id, model)}
+                        'instance_ids':record['instance_ids'], **self._registry.changed(model_id, model)}
             if model.transform_undo is not None:
-                snapshot = {**self._snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
-                restored = self._restore(model.owner, model.revision, snapshot)
+                snapshot = {**self._registry.snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
+                restored = self._registry.restore(model.owner, model.revision, snapshot)
                 pairs = list(zip(restored.pieces, model.pieces))
                 replacement = any((old.part_id, old.color) != (current.part_id, current.color)
                                   for old, current in pairs)
                 ids = [old.id for old, current in pairs
                        if (old.part_id, old.color, old.pose) != (current.part_id, current.color, current.pose)]
                 model.pieces, model.index = restored.pieces, restored.index
-                return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **self._changed(model_id, model)}
+                return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **self._registry.changed(model_id, model)}
             if not model.pieces:
                 raise ValueError('Model is empty')
             last = model.pieces[-1]
@@ -1272,19 +959,19 @@ class Engine:
                 for child in groups:
                     del model.submodels[child]
                 return {'undone':'submodel', 'submodel_id':group, 'instance_ids':list(reversed(removed)),
-                        **self._changed(model_id, model)}
+                        **self._registry.changed(model_id, model)}
             piece = model.pieces.pop()
             model.index.remove(piece.id)
-            return {'instance_id': piece.id, **self._changed(model_id, model)}
+            return {'instance_id': piece.id, **self._registry.changed(model_id, model)}
 
     def placement_preview_snapshot(self, model_id, expected_revision, placement_ids, *, owner=None):
         """Read a consistent base and alternative candidate snapshots; never mount them."""
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             if not 1 <= len(placement_ids) <= 4 or len(set(placement_ids)) != len(placement_ids):
                 raise ValueError('Provide one to four distinct placement IDs')
             def row(piece):
-                return {**self._reference_fields(model, piece.part_id), 'instance_id':piece.id, 'part_id': piece.part_id, 'ldraw_id': self._catalog_part(model, piece.part_id).ldraw_id,
+                return {**self._inventory_rules.reference_fields(model, piece.part_id), 'instance_id':piece.id, 'part_id': piece.part_id, 'ldraw_id': self._inventory_rules.catalog_part(model, piece.part_id).ldraw_id,
                         'color': piece.color, 'position_ldu': piece.pose.translation,
                         'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose),
                         **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
@@ -1296,7 +983,7 @@ class Engine:
                     kind, pieces = 'pair', model.pair_candidates[placement_id]
                 elif placement_id in model.submodel_candidates:
                     candidate = model.submodel_candidates[placement_id]
-                    source = self._model(candidate.source_id, candidate.source_revision, owner=owner)
+                    source = self._registry.get(candidate.source_id, candidate.source_revision, owner=owner)
                     if submodels.validate_source(self, model, source):
                         raise ValueError('Insufficient parent inventory for submodel')
                     trial = SpatialHash()
@@ -1316,7 +1003,7 @@ class Engine:
     def transform_preview_snapshot(self, model_id, expected_revision, alternatives, *, owner=None):
         """Use actual dry-run rows to produce detached validated snapshots."""
         with self.lock:
-            self._model(model_id, expected_revision, owner=owner)
+            self._registry.get(model_id, expected_revision, owner=owner)
             if not 1 <= len(alternatives) <= 4:
                 raise ValueError('Provide one to four transform alternatives')
             base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
@@ -1334,7 +1021,7 @@ class Engine:
     def inspect_model(self, model_id, *, include_geometry=False, owner=None, expected_revision=None,
                       instance_ids=None, bounds_ldu=None, limit=None, offset=0):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             filtered = instance_ids is not None or bounds_ldu is not None or limit is not None or offset != 0
             pieces = model.pieces
             unknown_bounds = 0
@@ -1362,9 +1049,9 @@ class Engine:
                     pieces = matched
                 total = len(pieces)
                 pieces = pieces[offset:offset+limit]
-            result = {**self._geometry_notice(model), 'revision': model.revision, 'pieces': [
-                {**self._reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
-                 'ldraw_id': self._catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
+            result = {**self._inventory_rules.geometry_notice(model), 'revision': model.revision, 'pieces': [
+                {**self._inventory_rules.reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
+                 'ldraw_id': self._inventory_rules.catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
@@ -1378,8 +1065,8 @@ class Engine:
             result['reference_frame'] = model.reference_frame.data() if model.reference_frame else None
             if model.submodels:
                 result['submodels'] = self._submodel_rows(model)
-            if self._stock(model) is not None:
-                result['inventory'] = self._inventory(model)
+            if self._inventory_rules.stock(model) is not None:
+                result['inventory'] = self._inventory_rules.inventory(model)
                 if model.color_inventory is not None:
                     result['inventory_mode'] = 'color'
             if model.name is not None:
@@ -1388,7 +1075,7 @@ class Engine:
 
     def export_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
-            model = self._model(model_id, expected_revision, owner=owner)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
             if not model.pieces:
                 raise ValueError('Model is empty')
             lines = submodels.export_lines(self, model)
@@ -1396,11 +1083,10 @@ class Engine:
             return {
                 'filename': 'model.mpd', 'model_id': model_id, 'revision': model.revision,
                 'mpd': mpd, 'sha256': sha256(mpd.encode()).hexdigest(),
-                'bom': self._bom(model),
+                'bom': self._inventory_rules.bom(model),
                 **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
-                **({'inventory': self._inventory(model), 'inventory_mode': 'color'}
+                **({'inventory': self._inventory_rules.inventory(model), 'inventory_mode': 'color'}
                    if model.color_inventory is not None else {}),
                 'formblocks_commit': FORMBLOCKS_COMMIT, 'physical_build': 'not_tested',
                 **({'mold_references': model.mold_references, 'geometry_approximate': any(p.part_id in model.mold_references for p in model.pieces)} if model.mold_references else {}),
             }
-

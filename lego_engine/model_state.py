@@ -1,0 +1,226 @@
+"""Model state, ownership, revision lifecycle and durable snapshots."""
+from collections import Counter
+from dataclasses import dataclass, field
+from itertools import islice
+from threading import RLock
+from uuid import uuid4
+
+from app.connect import Pose, SpatialHash
+
+from . import submodels
+from .model_frame import ModelFrame
+
+
+@dataclass(frozen=True)
+class Piece:
+    id: str
+    part_id: str
+    color: int
+    pose: Pose
+    contacts: tuple[str, ...] = ()
+    connection_types: tuple[str, ...] = ()
+    hinge_angles: tuple[float, ...] = ()
+    submodel_id: str | None = None
+
+
+@dataclass
+class Model:
+    allowed: frozenset[str] | None
+    owner: str | None = None
+    inventory: dict[str, int] | None = None
+    color_inventory: dict[tuple[str, int], int] | None = None
+    revision: int = 0
+    name: str | None = None
+    reference_frame: ModelFrame | None = None
+    pieces: list[Piece] = field(default_factory=list)
+    index: SpatialHash = field(default_factory=SpatialHash)
+    candidates: dict[str, Piece] = field(default_factory=dict)
+    pair_candidates: dict[str, tuple[Piece, Piece]] = field(default_factory=dict)
+    transform_undo: list[dict] | dict | None = None
+    mold_references: dict = field(default_factory=dict)
+    submodels: dict = field(default_factory=dict)
+    submodel_candidates: dict = field(default_factory=dict)
+
+
+class ModelRegistry:
+    """Owns the shared lock and model cache; Engine holds the lock for edits."""
+
+    def __init__(self, mechanics, inventory, storage=None):
+        self.mechanics = mechanics
+        self.inventory = inventory
+        self.storage = storage
+        self.models: dict[str, Model] = {}
+        self.lock = RLock()
+
+    def create_model(self, allowed_parts=None, *, inventory=None, color_inventory=None, name=None, owner=None,
+                     allow_mold_references=False, catalog_database=None):
+        with self.lock:
+            parts, stock, colored, mold_references = self.inventory.prepare(
+                allowed_parts, inventory, color_inventory,
+                allow_mold_references=allow_mold_references, catalog_database=catalog_database)
+            model_id = uuid4().hex
+            model = Model(parts, owner=owner, inventory=stock, color_inventory=colored, name=self.name(name), mold_references=mold_references)
+            if self.storage is not None:
+                self.storage.create(model_id, owner, self.snapshot(model))
+            self.models[model_id] = model
+            return {'model_id': model_id, 'revision': 0,
+                    **({'mold_references': mold_references} if mold_references else {})}
+
+    @staticmethod
+    def snapshot(model):
+        return {
+            'allowed': None if model.allowed is None else sorted(model.allowed),
+            'inventory': model.inventory,
+            **({'color_inventory': [{'part_id': part, 'color': color, 'quantity': count}
+                                    for (part, color), count in sorted(model.color_inventory.items())]}
+               if model.color_inventory is not None else {}),
+            **({'mold_references': model.mold_references} if model.mold_references else {}),
+            **({'submodels': model.submodels} if model.submodels else {}),
+            'name': model.name,
+            'reference_frame': model.reference_frame.data() if model.reference_frame else None,
+            'pieces': ModelRegistry.piece_rows(model.pieces),
+            'transform_undo': model.transform_undo,
+        }
+
+    @staticmethod
+    def piece_rows(pieces):
+        return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
+                 'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
+                 **({'submodel_id': p.submodel_id} if p.submodel_id else {})}
+                for p in pieces]
+
+    def restore(self, owner, revision, snapshot):
+        allowed = snapshot['allowed']
+        model = Model(None if allowed is None else frozenset(allowed), owner=owner,
+                      inventory=snapshot['inventory'],
+                      color_inventory=({(row['part_id'], row['color']): row['quantity']
+                                        for row in snapshot['color_inventory']}
+                                       if snapshot.get('color_inventory') is not None else None),
+                      revision=revision, name=snapshot.get('name'),
+                      reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
+                      transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
+                      submodels=snapshot.get('submodels', {}))
+        for row in snapshot['pieces']:
+            pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
+            piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
+                          tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'))
+            model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.geometry_id(model, piece.part_id), pose))
+            model.pieces.append(piece)
+        return model
+
+    def get(self, model_id, expected_revision=None, *, owner=None):
+        model = self.models.get(model_id)
+        if self.storage is not None:
+            row = self.storage.load(model_id, owner)
+            if row is None:
+                raise ValueError('Unknown model')
+            revision, snapshot = row
+            if model is None or model.owner != owner or model.revision != revision:
+                model = self.restore(owner, revision, snapshot)
+                self.models[model_id] = model
+        if model is None or model.owner != owner:
+            raise ValueError('Unknown model')
+        if expected_revision is not None and model.revision != expected_revision:
+            raise ValueError(f'Stale revision: current revision is {model.revision}')
+        return model
+
+    def list_models(self, limit=32, offset=0, *, owner=None):
+        with self.lock:
+            if not 1 <= limit <= 64 or offset < 0:
+                raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
+            if self.storage is not None:
+                return self.storage.list_models(owner, limit, offset)
+            return list(islice(
+                ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces),
+                  **({'name': model.name} if model.name is not None else {})}
+                 for key, model in reversed(self.models.items()) if model.owner == owner),
+                offset, offset + limit))
+
+    @staticmethod
+    def name(name):
+        if name is None:
+            return None
+        name = name.strip()
+        if len(name) > 100 or any(ord(char) < 32 or ord(char) == 127 for char in name):
+            raise ValueError('Model name must contain at most 100 printable characters')
+        return name or None
+
+    def rename_model(self, model_id, expected_revision, name, *, owner=None):
+        with self.lock:
+            model = self.get(model_id, expected_revision, owner=owner)
+            model.name = self.name(name)
+            return self.changed(model_id, model)
+
+    def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
+        with self.lock:
+            model = self.get(model_id, expected_revision, owner=owner)
+            if model.reference_frame == frame:
+                return {'revision': model.revision, 'reference_frame': frame.data()}
+            model.reference_frame = frame
+            return {**self.changed(model_id, model), 'reference_frame': frame.data()}
+
+    def duplicate_model(self, model_id, expected_revision, *, owner=None):
+        with self.lock:
+            model = self.get(model_id, expected_revision, owner=owner)
+            snapshot = self.snapshot(model)
+            snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
+            snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
+            snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
+            ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
+            groups = {group: uuid4().hex for group in model.submodels}
+            if groups:
+                snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
+            for row in snapshot['pieces']:
+                if 'submodel_id' in row:
+                    row['submodel_id'] = groups[row['submodel_id']]
+                row['id'] = ids[row['id']]
+                row['contacts'] = [ids[contact] for contact in row['contacts']]
+            new_id = uuid4().hex
+            copy = self.restore(owner, 0, snapshot)
+            if self.storage is not None:
+                self.storage.create(new_id, owner, snapshot)
+            self.models[new_id] = copy
+            return {'model_id': new_id, 'revision': 0}
+
+    def delete_model(self, model_id, expected_revision, *, owner=None):
+        with self.lock:
+            self.get(model_id, expected_revision, owner=owner)
+            if self.storage is not None:
+                self.storage.delete(model_id, owner, expected_revision)
+            del self.models[model_id]
+
+    def changed(self, model_id, model, *, keep_transform_undo=False):
+        if not keep_transform_undo:
+            model.transform_undo = None
+        if self.storage is not None:
+            try:
+                self.storage.save(model_id, model.owner, model.revision, self.snapshot(model))
+            except Exception:
+                # The durable row is authoritative, even if a connection failed
+                # during commit. Discard local edits/candidates and reload next time.
+                self.models.pop(model_id, None)
+                raise
+        model.revision += 1
+        model.candidates.clear()
+        model.pair_candidates.clear()
+        model.submodel_candidates.clear()
+        return {'revision': model.revision}
+
+    def create_submodel(self, model_id, expected_revision, name=None, *, owner=None):
+        """Create an independent draft from the parent's current remaining stock."""
+        with self.lock:
+            parent = self.get(model_id, expected_revision, owner=owner)
+            used = self.inventory.usage(parent, parent.pieces) if self.inventory.stock(parent) is not None else Counter()
+            stock = self.inventory.stock(parent)
+            remaining = None if stock is None else {key: count-used[key] for key,count in stock.items()}
+            child = Model(parent.allowed, owner=owner,
+                          inventory=remaining if parent.inventory is not None else None,
+                          color_inventory=remaining if parent.color_inventory is not None else None,
+                          name=self.name(name) or 'Delmodell',
+                          mold_references=dict(parent.mold_references))
+            child_id = uuid4().hex
+            if self.storage is not None:
+                self.storage.create(child_id, owner, self.snapshot(child))
+            self.models[child_id] = child
+            return {'model_id': child_id, 'revision': 0, 'parent_revision': parent.revision,
+                    'inventory_reserved': False}
