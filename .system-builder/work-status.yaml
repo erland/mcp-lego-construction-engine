@@ -1,6 +1,6 @@
 mode: IMPROVE
 next:
-  recommended: REF-001
+  recommended: REF-002
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -925,7 +925,7 @@ steps:
 
   REF-001:
     title: Självständiga MCP-integrationstester
-    status: in_progress
+    status: completed
     verification:
       baseline_main_ci: passed
       baseline_commit: e08a2d31b52316ecc926855c44fd520dddeb57b1
@@ -937,10 +937,24 @@ steps:
       local_regression_192_13_skipped: passed
       local_regression_seconds: 164.976
       local_renderer_preflight_25_mpd: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 18c709f7bba06192512f5daa733848ae7076c9d3
+      workflow_run: 50590114187
+      merged_commit: c914cf40ec0f1c096e1d044fe3ebe38873b13f07
+      main_workflow_run: 50590531249
   REF-002:
     title: Gemensam placeringsfiltrering och diagnostik
-    status: planned
+    status: in_progress
+    verification:
+      baseline_ref001_pr_ci: passed
+      baseline_three_characterization_tests: passed
+      local_eight_placement_tests: passed
+      exact_pre_post_20_complete_engine_responses: passed
+      local_regression_195_13_skipped: passed
+      local_regression_seconds: 170.093
+      local_renderer_preflight_25_mpd: passed
+      mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      full_mcp_postgres_container_ci: pending
   REF-003:
     title: Dela Engine-ansvar
     status: planned

@@ -221,8 +221,15 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
   teststöd och isolerad server/modell per scenario. Bevara samtliga
   tidigare anrop, assertions och MPD-utdata.
 - **REF-002 – Gemensam placeringsfiltrering och diagnostik:** extrahera
-  överlappande filter- och placeringskontroller utan att ändra
-  kandidater, sortering, budget eller diagnostiska svar.
+  överlappande filter- och placeringskontroller till
+  `placement_validation.py` utan att ändra kandidater, sortering,
+  budget eller diagnostiska svar. Förbered ankar- och modellrelativa
+  krav en gång per anrop; sökning stoppar vid första filteravslag,
+  exakt diagnostik redovisar samtliga filteravslag och lyckad metadata.
+  Gemensam klassificering bevarar skillnaden mellan grova sökräknare
+  och detaljerad diagnostik, inklusive konservativ kollisionsfallback.
+  Engine behåller modellåtkomst, lager, rangordning, kandidatskapande,
+  budget och svar. Mekanisk geometrivalidering ändras inte.
 - **REF-003 – Dela Engine-ansvar:** separera modellstate, lager och
   byggoperationer inkrementellt, med oförändrad fasad och revisioner.
 - **REF-004 – Mekanisk validering:** separera identifiering av
