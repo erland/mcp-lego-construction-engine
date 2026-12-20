@@ -11,7 +11,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels
+from . import submodels, build_steps
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -190,7 +190,10 @@ class Engine:
                 raise ValueError(f'Submodel placement no longer passes validation: {reason}')
             pieces, contacts = evaluated
             groups = {key: uuid4().hex for key in source.submodels}
-            pieces = [replace(piece, submodel_id=groups.get(original.submodel_id, group_id))
+            steps = {step: uuid4().hex for step in dict.fromkeys(
+                p.build_step_id for p in source.pieces if p.build_step_id)}
+            pieces = [replace(piece, submodel_id=groups.get(original.submodel_id, group_id),
+                              build_step_id=steps.get(original.build_step_id))
                       for original, piece in zip(source.pieces, pieces)]
             for i, piece in enumerate(pieces):
                 trial.put(self.mechanics.placed(piece.id, len(parent.pieces)+i,
@@ -204,6 +207,20 @@ class Engine:
             return {'submodel_id': group_id, 'instance_ids': [p.id for p in pieces],
                     'contacts': contacts, 'piece_count': len(pieces),
                     **self._inventory_rules.geometry_notice(parent), **self._registry.changed(model_id, parent)}
+
+    def build_step(self, model_id, expected_revision, parts, *, dry_run=True, owner=None):
+        """Apply an ordered validated step as one revision, or leave the model untouched."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            result, pieces, trial = build_steps.evaluate(self, model, parts)
+            if not result['valid'] or dry_run:
+                return result
+            model.pieces.extend(pieces)
+            model.index = trial
+            for row, piece in zip(result['parts'], pieces):
+                row['instance_id'] = piece.id
+            return {**result, 'applied': True, 'build_step_id': pieces[0].build_step_id,
+                    **self._registry.changed(model_id, model)}
 
     def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
         with self.lock:
@@ -960,6 +977,14 @@ class Engine:
                     del model.submodels[child]
                 return {'undone':'submodel', 'submodel_id':group, 'instance_ids':list(reversed(removed)),
                         **self._registry.changed(model_id, model)}
+            if last.build_step_id:
+                removed = []
+                while model.pieces and model.pieces[-1].build_step_id == last.build_step_id:
+                    piece = model.pieces.pop()
+                    model.index.remove(piece.id)
+                    removed.append(piece.id)
+                return {'undone': 'build_step', 'build_step_id': last.build_step_id,
+                        'instance_ids': list(reversed(removed)), **self._registry.changed(model_id, model)}
             piece = model.pieces.pop()
             model.index.remove(piece.id)
             return {'instance_id': piece.id, **self._registry.changed(model_id, model)}
@@ -1053,6 +1078,7 @@ class Engine:
                 {**self._inventory_rules.reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self._inventory_rules.catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
+                 **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),

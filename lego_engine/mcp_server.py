@@ -35,6 +35,7 @@ from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventor
 from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import PlacementPreferences, RelativeConstraints
 from .part_transform import PartReplacement, PartTransform, SubmodelTransform, MAX_CHANGES
+from .build_steps import BuildStepPart, MAX_STEP_PARTS
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -65,7 +66,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         tool_meta = {'securitySchemes': [{'type': 'oauth2', 'scopes': [SCOPE]}]}
 
     server = FastMCP('LEGO Construction Engine', instructions=(
-        'Build with create_model, list_parts, seed_part, find_placements and add_part. '
+        'Build with create_model, list_parts, seed_part, find_placements and add_part. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
@@ -341,6 +342,28 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         The source draft remains unchanged. Undo removes the entire attachment.
         """
         return engine.add_submodel(model_id, expected_revision, placement_id, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                             idempotentHint=False, openWorldHint=False))
+    def build_step(model_id: str, expected_revision: int,
+                   parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)],
+                   dry_run: bool = True) -> dict[str, object]:
+        """Validate an ordered group of exact poses, then optionally commit atomically.
+
+        Each part has a unique ref, part_id, color and either raw position_ldu
+        or semantic position_frame_ldu. Choose raw rotation_ldraw, raw
+        quarter_turns or quarter_turns_frame; default raw identity. anchor_id
+        refers to a mounted instance; anchor_ref refers to an earlier part in
+        this same step. A first seed must be at raw origin and identity.
+        No searching or snapping occurs. All later parts require verified
+        contact and collision checks, and aggregate inventory must suffice.
+        dry_run=true (default) does not modify the model or create IDs usable
+        for later placement. dry_run=false revalidates and commits only if the
+        entire group passes. Returns local refs, poses, contacts and committed
+        instance IDs, or the failing ref and reason. Undo removes the step.
+        """
+        return engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16, include_change_summary: bool = False) -> dict[str, object]:
