@@ -134,7 +134,8 @@ class ModelInventory:
 
     def list_parts(self, model, query='', category=None, limit=32, offset=0, *,
                    required_connections=None, min_size_ldu=None, max_size_ldu=None,
-                   allow_horizontal_rotation=True, minimum_quantity=None, color=None):
+                   allow_horizontal_rotation=True, minimum_quantity=None, color=None,
+                   _scan_budget=None, _scan_stats=None, _exact_part_id=None):
         if not 1 <= limit <= 64 or offset < 0:
             raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
         if minimum_quantity is not None and (type(minimum_quantity) is not int or minimum_quantity < 1):
@@ -188,8 +189,18 @@ class ModelInventory:
                 for candidate in orientations
             )
 
+        # Only the combined search supplies these internal controls.
+        # Count raw catalog rows, not just matches requiring geometry.
+        if _scan_budget is not None:
+            catalog = islice(catalog, _scan_budget)
         def matching():
             for part, stock_color, remaining in catalog:
+                if _scan_stats is not None:
+                    _scan_stats['rows_seen'] += 1
+                    if _scan_stats['rows_seen'] == _scan_budget:
+                        _scan_stats['budget_reached'] = True
+                if _exact_part_id is not None and (part is None or part.part_id != _exact_part_id):
+                    continue
                 if part is None or (category is not None and part.category.casefold() != category):
                     continue
                 if query not in ' '.join(f'{part.part_id} {part.ldraw_id} {part.description} {model.mold_references.get(part.part_id, {}).get("source_id", "")}'.casefold().split()):

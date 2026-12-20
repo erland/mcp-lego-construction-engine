@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import replace
 from hashlib import sha256
 from heapq import nsmallest
+from itertools import islice
 from math import isfinite, dist
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels, build_steps
+from . import submodels, build_steps, construction_options
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -233,7 +234,8 @@ class Engine:
 
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
-                        diagnostic_target=None, diagnostic_radius=40):
+                        diagnostic_target=None, diagnostic_radius=40, _pose_budget=None,
+                        _proposal_budget=None, _candidate_sink=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             self._inventory_rules.part(model, part_id, color)
@@ -261,6 +263,10 @@ class Engine:
             if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
                 return shortage
             ranked_search = preferences is not None or diagnostic_target is not None
+            pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
+            proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search else None
+            if _proposal_budget is not None:
+                proposal_budget = _proposal_budget
             def target_rank(pose):
                 if diagnostic_target is None:
                     return ()
@@ -276,13 +282,18 @@ class Engine:
             def eligible():
                 nonlocal proposals_seen, proposal_budget_reached
                 proposals = self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
+                if _proposal_budget is not None:
+                    # No uncounted look-ahead in a shared multi-part budget.
+                    proposals = islice(proposals, proposal_budget)
                 for pose in proposals:
-                    # Only the optional look-ahead/ranking pass needs a separate
-                    # enumeration cap; preserve existing exact-search behavior.
-                    if ranked_search and proposals_seen == MAX_PREFERENCE_PROPOSALS:
+                    # Preserve the existing single-part ranked look-ahead.
+                    if _proposal_budget is None and ranked_search and proposals_seen == proposal_budget:
                         proposal_budget_reached = True
                         break
                     proposals_seen += 1
+                    if _proposal_budget is not None and proposals_seen == proposal_budget:
+                        # Conservative at the exact cap: exhaustion is not known.
+                        proposal_budget_reached = True
                     if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
                         filtered_by['diagnostic_radius'] += 1
                         continue
@@ -298,10 +309,10 @@ class Engine:
             # expensive mechanical-check budget; bounded heap, stable ties.
             options = eligible()
             if ranked_search:
-                options = nsmallest(MAX_POSES + 1, options,
+                options = nsmallest(pose_budget + 1, options,
                                     key=lambda entry: (target_rank(entry[0]), entry[3], entry[0].translation, entry[0].rotation))
             for pose, relative, constraint_result, preference_rank in options:
-                if checked == MAX_POSES:
+                if checked == pose_budget:
                     budget_reached = True
                     break
                 checked += 1
@@ -328,7 +339,8 @@ class Engine:
                 key = repr((model_id, model.revision, part_id, color, pose)).encode()
                 candidate_id = sha256(key).hexdigest()
                 if diagnostic_target is None:
-                    model.candidates[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
+                    sink = model.candidates if _candidate_sink is None else _candidate_sink
+                    sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
                 candidates.append({
                     **({'placement_id': candidate_id} if diagnostic_target is None else
                        {'distance_ldu': target_rank(pose)[0]}), 'position_ldu': pose.translation,
@@ -354,8 +366,8 @@ class Engine:
                 'search': {
                     'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
                     'checked': checked, 'verified': len(found),
-                    'pose_budget': MAX_POSES,
-                    'proposal_budget': MAX_PREFERENCE_PROPOSALS if ranked_search else None,
+                    'pose_budget': pose_budget,
+                    'proposal_budget': proposal_budget,
                     'truncation_reasons': [reason for reason, active in (
                         ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
                         ('result_limit', len(found) > limit)) if active],
@@ -364,6 +376,13 @@ class Engine:
                                    else 'all_proposals_filtered' if proposals_seen and not checked
                                    else 'no_verified_placement')} if not candidates else {}),
             }
+
+    def find_construction_options(self, model_id, expected_revision, part, placement=None,
+                                  *, limit=8, budget=None, owner=None):
+        """Search available part/color rows and verified poses without mounting."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            return construction_options.search(self, model_id, model, part, placement, limit, budget, owner)
 
     def diagnose_placement(self, model_id, expected_revision, part_id, color=16, *,
                            position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],

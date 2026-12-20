@@ -36,6 +36,7 @@ from .model_frame import Axis, FrameFilter, ModelFrame
 from .relative_constraints import PlacementPreferences, RelativeConstraints
 from .part_transform import PartReplacement, PartTransform, SubmodelTransform, MAX_CHANGES
 from .build_steps import BuildStepPart, MAX_STEP_PARTS
+from .construction_options import PartSelection, PlacementSelection, ConstructionSearchBudget
 
 
 ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative_x','positive_z','negative_z',
@@ -66,7 +67,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         tool_meta = {'securitySchemes': [{'type': 'oauth2', 'scopes': [SCOPE]}]}
 
     server = FastMCP('LEGO Construction Engine', instructions=(
-        'Build with create_model, list_parts, seed_part, find_placements and add_part. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
+        'Build with create_model, list_parts, seed_part, find_placements and add_part. Use find_construction_options when the part is not known; it searches available part/color and checked placement together. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
@@ -434,6 +435,31 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
                                       preferences=preferences, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=False, openWorldHint=False))
+    def find_construction_options(model_id: str, expected_revision: int, part: PartSelection,
+                                  placement: PlacementSelection | None = None,
+                                  limit: Annotated[int, Field(strict=True, ge=1, le=16)] = 8,
+                                  budget: ConstructionSearchBudget | None = None) -> dict[str, object]:
+        """Find a suitable available part AND a verified mounting pose in one call.
+
+        part filters: exact part_id or query; category, physical LDraw color,
+        required_connections, local min/max LDU size, minimum_quantity.
+        Finite color stock yields its actual part/color rows. Otherwise specify
+        color or use inherited color 16. Unlimited catalog requires a narrowed
+        part_id/query/category. placement accepts the same hard anchor, raw
+        and frame filters, constraints and soft preferences as find_placements.
+        A shared bounded budget covers catalog rows, part/color rows, yielded
+        proposals and mechanical checks, not a full budget per part.
+        complete=false means search/result limits; no candidates then does not
+        prove no valid placement. Narrow filters or increase the bounded budget.
+        All returned placement_ids work with add_part and preview_placements
+        at the specified revision. Nothing is mounted or consumed by search.
+        """
+        return engine.find_construction_options(model_id, expected_revision, part, placement,
+                                                limit=limit, budget=budget, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

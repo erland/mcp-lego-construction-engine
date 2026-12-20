@@ -94,6 +94,17 @@ Ingen LLM, generell konstruktionsplanerare eller obunden kombinatorisk sökning 
 - **Verifiering:** korrekt val bland delar, otillräckligt färglager, geometriskt olämplig men katalogmässigt korrekt del, korrekt ankarkontakt, deterministisk ordning, budget och no-match, isolering och oförändrad modell. Jämför med separat list_parts/find_placements på samma kandidater.
 - **Klart:** full CI PASS och ett användbart färre-anropsscenario.
 
+**Implementerat i B:** `find_construction_options` med strukturerade
+del- och placeringskrav, färgkorrekt lagerval, gemensam deterministisk
+rangordning och samma placeringsvalidator. Standardbudget 12 del-/färgrader,
+1 024 råa katalograder, 8 192 poseförslag och 256 mekaniska kontroller
+(max 24/4 096/16 384/256); resterande budget fördelas över återstående
+rader. Dessa är operationsgränser, inte en tidsgräns. Bara returnerade
+placerings-ID:n läggs till i befintlig revisionsbunden kandidatcache;
+ingen mutation av byggmodell eller lager. Begränsningar redovisas
+separat från utebliven match. Exakta poser fungerar även i A:s
+`build_step`. Flerdelsalternativ och backtracking hör till C.
+
 #### DEV-059C – Bunden sökning inom atomärt byggmoment
 
 - **Mål:** FR-04/06. **Beroende:** A/B.
