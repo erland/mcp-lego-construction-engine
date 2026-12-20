@@ -33,6 +33,24 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_build_step_survives_restart_and_group_undo(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e = restart()
+            m = e.create_model(inventory={'3020':1,'3024':1},owner=owner)['model_id']
+            parts=[{'ref':'base','part_id':'3020','position_ldu':[0,0,0]},
+                   {'ref':'top','part_id':'3024','position_ldu':[10,-8,10],'anchor_ref':'base'}]
+            result=e.build_step(m,0,parts,dry_run=False,owner=owner)
+            self.assertTrue(result['applied'],result)
+            mpd=e.export_model(m,1,owner=owner)
+            e=restart()
+            self.assertEqual(e.export_model(m,1,owner=owner),mpd)
+            self.assertEqual(e.undo(m,1,owner=owner)['undone'],'build_step')
+            self.assertEqual(e.inspect_model(m,owner=owner)['pieces'],[])
+            e.delete_model(m,2,owner=owner)
+
     def test_nested_submodel_hierarchy_survives_restart(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:

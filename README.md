@@ -328,6 +328,28 @@ Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
 Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
 JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
 
+#### Atomärt byggmoment med exakta poser
+
+`build_step(model_id, expected_revision, parts, dry_run=true)` validerar
+1–16 delar i monteringsordning i en privat temporär modell. Ange en unik
+lokal `ref`, `part_id`, färg och exakt `position_ldu` eller
+`position_frame_ldu`. Rotationen kan uttryckas med `rotation_ldraw`,
+`quarter_turns` eller `quarter_turns_frame` (standard rå identitet).
+`anchor_id` kräver kontakt med en redan monterad instans; `anchor_ref`
+kräver kontakt med en tidigare del i samma moment. En tom modell börjar
+med seed vid rått origo och identitetsrotation.
+
+`dry_run=true` (standard) returnerar verifierade poser och lokala
+kontaktreferenser utan ändring. `dry_run=false` verifierar på nytt och
+committar allt i en revision, returnerar faktiska instans-ID:n och
+grupperar delarna i ett MPD STEP. Ett fel i någon del lämnar hela modellen
+oförändrad. `undo` ångrar det senaste byggmomentet som en enhet; tidigare
+singelplaceringar behåller sitt beteende. Samma färg-/lager- och
+slutposevalidering gäller som för singelplaceringar. Befintligt
+`preview_model` kan visa den monterade revisionen. Verktyget söker
+ännu inte efter delar eller alternativa placeringsposer och verifierar
+inte fysisk monteringsväg.
+
 #### Bygg och montera delmodeller
 
 `create_submodel(model_id, expected_revision, name)` skapar ett separat

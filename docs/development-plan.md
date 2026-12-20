@@ -8,7 +8,7 @@ Byggexperimentet med 60312 visade att den befintliga geometriska motorn kan hant
 
 Vid planeringstillfället är DEV-053 mergad i PR #55, commit e5a0f06460ef281801eb0fa435b37b8b1c0a4138, med godkänd main-CI 50370561458. Release v0.3.8 publicerades i körning 50370698024. En läsning från privat MCP bekräftade modellrevision 145, 88 monterade delar och 50943 vid LDraw [0,-48,-80], semantiskt [0,48,80], med verifierad studkontakt och överlappningskontroll. Detta är inte bevis för fullständig inventarieöverensstämmelse, monteringssekvens eller fysisk byggbarhet.
 
-Målet är att klienten ska kunna bygga självständigt med färre felaktiga val och färre anrop. Bevara FormBlocks/LDraw, den gemensamma mekaniska validatorn, revisionskontroll, kontoägande, PostgreSQL, MPD-format och befintliga API-kontrakt där möjligt. Motorn ska inte tolka en byggbeskrivning eller själv bestämma modellens design. LLM väljer avsedd del och konstruktion; motorn löser geometri, verifierar och förklarar; Renderer förblir separat.
+Målet är att klienten ska kunna bygga självständigt med färre felaktiga val och färre anrop. Bevara FormBlocks/LDraw, den gemensamma mekaniska validatorn, revisionskontroll, kontoägande, PostgreSQL, MPD-format och befintliga API-kontrakt där möjligt. Motorn ska inte tolka en byggbeskrivning eller själv bestämma modellens design. LLM väljer avsedd konstruktion och uttrycker funktionella/geometriska krav; motorn väljer vid begäran en lämplig tillgänglig del och löser dess placering, verifierar och förklarar. Renderer förblir separat.
 
 ### Styrande krav
 
@@ -17,6 +17,7 @@ Målet är att klienten ska kunna bygga självständigt med färre felaktiga val
 - FR-03: Klienten ska kunna bedöma och förklara ett monteringsförsök innan det sparas.
 - FR-04: Flera delar och återanvändbara konstruktioner ska kunna hanteras som atomära byggmoment med bevarad byggordning; förhandsgranskning får inte ändra modellen.
 - FR-05: Hela modellen ska kunna valideras och inventariet stämmas av med tydlig skillnad mellan godkänt, underkänt och ej verifierbart.
+- FR-06: Klienten ska kunna efterfråga lämplig del **och** placering genom lager-, färg-, kategori-, kopplings-, dimensions- och placeringskrav utan att förväxla rangordning med verifiering. Exakt del-ID ska fortfarande kunna krävas (t.ex. PDF-byggbeskrivning).
 - NFR-01: Ingen kringgång av kollisions-, kopplings-, lager-, revisions- eller åtkomstkontroller. Inga modellspecifika undantag.
 - NFR-02: Begränsade sökningar och svar, deterministisk rangordning, explicit ofullständighet; inga nya obligatoriska externa runtime-tjänster.
 - NFR-03: Befintliga modeller ska fortsätta att kunna läsas och modifieras; eventuella datamigreringar ska ha kompatibilitets- och persistensprov.
@@ -66,12 +67,45 @@ Målet är att klienten ska kunna bygga självständigt med färre felaktiga val
 
 ## Fas 2 – konstruktioner och samlad verifiering
 
-### DEV-059 – Atomära byggsteg
-- **Mål:** FR-04. **Beroende:** DEV-058 och tidig nyttokontroll.
-- **Omfattning:** begränsad grupp konkreta poser/placeringar, med referenser mellan delar i gruppen; validera i angiven ordning i temporärt index, förhandsvisa, commit som en revision med ett ångersteg. Ingen generell kombinationssökare. Spara byggstegsindelning för MPD; gamla modeller behåller tidigare ordning.
-- **Berör:** engine, MCP, snapshot, export, preview.
-- **Verifiering:** kopplingar inom steg, lager, kollision, stale revision, grupp-undo, persistens, korrekt MPD STEP. Ett ogiltigt objekt avvisar hela gruppen.
-- **Klart:** atomär grupp utan regressionsförlust, CI PASS.
+### DEV-059 – Prioriterad serie: atomära byggsteg och kombinerat del-/placeringsval
+
+Beslut 2026-12-20: byggförsöken visar större förväntad nytta av högre
+abstraktionsnivå än fortsatt generell katalogbreddning eller REF-005–007.
+DEV-059A–D prioriteras nu; övriga planerade arbeten pausas men tas inte bort.
+DEV-058:s implementerade bildstöd räcker som första beroende; praktisk
+nyttokontroll kvarstår och ska ingå i DEV-059D. LLM tolkar PDF/text och planerar,
+motorn löser avgränsade geometriska problem med inventariet som facit.
+Ingen LLM, generell konstruktionsplanerare eller obunden kombinatorisk sökning i motorn.
+
+#### DEV-059A – Atomärt konkret byggmoment
+
+- **Mål:** FR-04, NFR-01–04. **Beroende:** REF-004 och befintligt modell-, lager- och mekanikstöd.
+- **Omfattning:** `build_step` med 1–16 explicit valda delar/färger och exakta poser, modellram eller rå LDraw, valfri kontakt till monterad instans eller tidigare lokal ref. En tom modell börjar med ordinarie seed vid rått origo/identitet. Provkörning som standard, temporärt spatialindex, lagerförbrukning per del/färg, samma slutposevalidator, hela steget committas en gång eller aldrig. Stabil gruppidentitet i snapshot, undo och MPD STEP, även vid kopiering och monterade delmodeller. Inga ändringar av befintliga verktygsbeteenden för äldre modeller.
+- **Avgränsning:** ingen automatisk sökning, snap eller visuell bild av obekräftat steg i A; returnera exakta poser/lokala referenser och kompakt feldiagnos. Förhandsvisa faktisk monterad revision via befintligt preview_model.
+- **Berör:** build_steps, engine, model_state, submodels/export, MCP, README.
+- **Verifiering:** positivt flerbitssteg, intern kontakt, färg/lager, fel i senare del, kollision, oförändrade kandidater vid dry-run/fel, stale revision, ägarisolering, kopia, edit och undo, PostgreSQL-omstart, MPD-grupp och äldre export.
+- **Klart:** full CI PASS; en revision per steg; inga delvisa ändringar.
+
+#### DEV-059B – Kombinerat del- och placeringsval för en avsikt
+
+- **Mål:** FR-06, NFR-01/02. **Beroende:** A för gemensam framtida commit, befintliga list_parts och find_placements.
+- **Omfattning:** nytt read-only sökverktyg som väljer kandidater ur modellens tillgängliga lager (eller avgränsad katalogfråga vid obegränsat lager) efter del/färg, kategori, dimensioner och kopplingsegenskaper, och prövar geometriska placeringskrav i modellram. Återanvänd samma katalogfilter, deterministisk ranking och slutposevalidator. Returnera få användbara del+färg+pose-alternativ, avvisningsorsaker och global budgetmetadata. Kandidater ska kunna tillämpas med befintligt add_part eller exakt byggsteg; bind till revision och kontrollera lager igen vid commit.
+- **Riskkontroll:** gemensam gräns för genomgångna delar, förslag och mekaniska kontroller (inte full budget per del); skilj ofullständig sökning från säker avsaknad av match. Ingen automatisk färg- eller gjutvariant utan tillåtet lager.
+- **Verifiering:** korrekt val bland delar, otillräckligt färglager, geometriskt olämplig men katalogmässigt korrekt del, korrekt ankarkontakt, deterministisk ordning, budget och no-match, isolering och oförändrad modell. Jämför med separat list_parts/find_placements på samma kandidater.
+- **Klart:** full CI PASS och ett användbart färre-anropsscenario.
+
+#### DEV-059C – Bunden sökning inom atomärt byggmoment
+
+- **Mål:** FR-04/06. **Beroende:** A/B.
+- **Omfattning:** låt klienten kombinera exakta poser, kända del-ID:n med relativa placeringskrav och avgränsade delalternativ i steget. Liten begränsad sekventiell sökning med kontrollerad backtracking över lokala ankare och lager, temporärt index per prövad gren; kompakt alternativsammanfattning, förhandsvisning av validerat steg, explicit commit med ny verifiering. Ingen global optimering av hela modellen; säker avbruten/ofullständig diagnos.
+- **Verifiering:** ett steg med alternativa val där första lokala lösningen blockerar nästa; positivt och negativt fall med övergripande budget, intern referens, lager, collision_unknown, stale revision och deterministisk ranking.
+- **Klart:** full CI PASS; inga delvisa commits ens när sökningen avbryts.
+
+#### DEV-059D – Praktisk nyttokontroll
+
+- **Mål:** mät nyttan för Direct Mode, PDF-bygge och originalmodell från text. **Beroende:** A–C.
+- **Omfattning:** jämför samma små representativa byggmoment med gamla singelverktyg respektive nya verktyg. Mät antal MCP-anrop, färdigställda delar/steg, sökbudget och manuella korrigeringar; granska MPD. Utvärdera faktisk klientexponering och bildnytta. Redovisa rapporterade, inte uppskattade, förbättringar.
+- **Klart:** evidens och beslut om nästa arbete (DEV-060/061, REF-005–007 eller identifierad blockerande brist). Fysisk monteringsväg och hållfasthet är inte verifierad utan separat acceptans.
 
 ### DEV-060 – Delmodeller och upprepade konstruktioner
 - **Mål:** FR-04. **Beroende:** DEV-059.
@@ -99,7 +133,7 @@ Målet är att klienten ska kunna bygga självständigt med färre felaktiga val
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Nästa rekommenderade implementation: DEV-054 efter merge av planerings-PR. Starta inte nästa DEV förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation efter REF-004: DEV-059A–D enligt den prioriterade serien ovan. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 
@@ -261,5 +295,5 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
 - **REF-007 – Webbansvar:** separera presentation, transport och
   verksamhetslogik där nyttan är tydlig.
 
-REF-001–004 prioriteras före nästa större funktionella utökning.
+REF-001–004 prioriterades före nästa större funktionella utökning. Efter godkänd REF-004 prioriteras DEV-059A–D före REF-005–007 enligt beslut 2026-12-20.
 Praktisk acceptans av delmodellsinstruktioner är fortfarande separat.

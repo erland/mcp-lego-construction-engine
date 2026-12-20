@@ -21,6 +21,7 @@ class Piece:
     connection_types: tuple[str, ...] = ()
     hinge_angles: tuple[float, ...] = ()
     submodel_id: str | None = None
+    build_step_id: str | None = None
 
 
 @dataclass
@@ -86,7 +87,8 @@ class ModelRegistry:
     def piece_rows(pieces):
         return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
                  'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
-                 **({'submodel_id': p.submodel_id} if p.submodel_id else {})}
+                 **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
+                 **({'build_step_id': p.build_step_id} if p.build_step_id else {})}
                 for p in pieces]
 
     def restore(self, owner, revision, snapshot):
@@ -103,7 +105,8 @@ class ModelRegistry:
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
-                          tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'))
+                          tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'),
+                          row.get('build_step_id'))
             model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.geometry_id(model, piece.part_id), pose))
             model.pieces.append(piece)
         return model
@@ -170,7 +173,11 @@ class ModelRegistry:
             groups = {group: uuid4().hex for group in model.submodels}
             if groups:
                 snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
+            steps = {step: uuid4().hex for step in dict.fromkeys(
+                row['build_step_id'] for row in snapshot['pieces'] if 'build_step_id' in row)}
             for row in snapshot['pieces']:
+                if 'build_step_id' in row:
+                    row['build_step_id'] = steps[row['build_step_id']]
                 if 'submodel_id' in row:
                     row['submodel_id'] = groups[row['submodel_id']]
                 row['id'] = ids[row['id']]

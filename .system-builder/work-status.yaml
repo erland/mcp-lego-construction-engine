@@ -1,6 +1,6 @@
-mode: IMPROVE
+mode: CHANGE
 next:
-  recommended: REF-002
+  recommended: DEV-059A
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -502,7 +502,28 @@ steps:
       rim_family_tyre_seat: not_verified
 
   DEV-059:
-    title: Atomära byggsteg
+    title: Prioriterad serie för atomära byggsteg och kombinerat del-/placeringsval
+    status: in_progress
+  DEV-059A:
+    title: Atomärt konkret byggmoment
+    status: in_progress
+    verification:
+      local_engine_and_mcp_build_steps_5: passed
+      local_regression_207_14_skipped: passed
+      local_late_collision_unknown_rotation_and_atomic_rollback: passed
+      local_renderer_preflight_25_legacy_mpd: passed
+      legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      grouped_mpd_3_parts_2_steps_preflight: passed
+      postgres_restart_group_undo: pending_ci
+      full_mcp_postgres_container_ci: pending
+  DEV-059B:
+    title: Kombinerat del- och placeringsval för en avsikt
+    status: planned
+  DEV-059C:
+    title: Bunden sökning inom atomärt byggmoment
+    status: planned
+  DEV-059D:
+    title: Praktisk nyttokontroll för Direct Mode, PDF och text
     status: planned
 
   DEV-060:
@@ -980,10 +1001,10 @@ steps:
       workflow_run: 50592339580
       merged_commit: 742e834b45dd36953d4af37635ca50dc8b871e50
       main_workflow_run: 50593336180
-      main_workflow_status: pending
+      main_workflow_status: passed
   REF-004:
     title: Mekanisk validering
-    status: in_progress
+    status: completed
     verification:
       baseline_ref003_pr_ci: passed
       three_characterization_tests_pre_post: passed
@@ -995,7 +1016,11 @@ steps:
       local_regression_four_independent_shards: passed
       local_renderer_preflight_25_mpd: passed
       mpd_23_byte_identical_2_normalized_submodel_ids: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b28b2458f61cc7dc5fc83c1cdf1f55f72bab98d5
+      workflow_run: 50593807743
+      merged_commit: 2675e9d7b1ba41508492a30c9de1b54d60a374df
+      main_workflow_run: 50594585324
   REF-005:
     title: MCP-verktygsregistrering
     status: planned

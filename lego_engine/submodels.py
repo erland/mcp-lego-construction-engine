@@ -241,6 +241,7 @@ def export_lines(engine, model):
         files.append(lines)
         emitted = set()
         inverse = origin.inverse() if origin else None
+        previous_step = None
         for piece in pieces:
             # Find the direct child of this context, even for deep leaves.
             path = list(lineage(model.submodels, piece.submodel_id))
@@ -249,8 +250,10 @@ def export_lines(engine, model):
                 child = path[-1] if group is None else path[path.index(group)-1]
             if child in emitted:
                 continue
-            if len(lines) > 2:
+            current_step = piece.build_step_id if child is None else None
+            if len(lines) > 2 and (current_step is None or current_step != previous_step):
                 lines.append('0 STEP')
+            previous_step = current_step
             local = inverse.compose(piece.pose) if inverse else piece.pose
             if child is None:
                 lines.extend(piece_lines(piece, local))
