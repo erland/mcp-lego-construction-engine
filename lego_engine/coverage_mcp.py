@@ -66,6 +66,8 @@ def _parts(report, status, category, support='all'):
                       'missing_expected_connections': part['missing_expected_connections'],
                       'completeness': part['completeness'],
                       'ldraw_candidates': row['ldraw_candidates']}
+            if 'element_evidence' in row:
+                detail['element_evidence'] = row['element_evidence']
             if 'mechanical_reference' in row:
                 essential['geometry_proxy'] = detail['geometry_proxy'] = True
                 detail['mechanical_reference'] = row['mechanical_reference']
@@ -104,6 +106,9 @@ def get_analysis(jobs, owner, analysis_id, view, status, category, offset, limit
                                                     'element_mapping_version')})
     if 'expectation_rules_version' in report:
         result['provenance']['expectation_rules_version'] = report['expectation_rules_version']
+    for key in ('element_catalog_status','element_catalog_imported_at'):
+        if key in report:
+            result['provenance'][key] = report[key]
     if 'set_inventory' in report:
         inventory = report['set_inventory']
         result['set_inventory'] = {k: inventory[k] for k in (

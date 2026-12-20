@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-069
+  recommended: DEV-070
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -993,7 +993,7 @@ steps:
 
   DEV-069:
     title: LEGO-element-ID från lokal Rebrickable-katalog
-    status: in_progress
+    status: completed
     verification:
       local_element_catalog_4_including_mcp_finite_inventory: passed
       local_regression_with_corrected_canonical_alias_assertion: passed
@@ -1002,10 +1002,36 @@ steps:
       representative_60383_element_records: 55
       representative_60383_colors_resolved: 55
       representative_60383_part_color_rows_resolved: 47
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 4a0d187bd00cb9c630227667b60f072c2cecb06d
+      workflow_run: 50678311531
+      merged_commit: c2092bce1203f417b121de0bc8640129381026ca
+      main_workflow_run: 50679507828
     limitations:
       exact_pdf_element_ids_not_verified: true
       direct_set_initialization_deferred: true
+
+  DEV-070:
+    title: Direkt setinventarium och gemensamt kataloguppslag
+    status: in_progress
+    verification:
+      local_regression_total: 231
+      local_regression_skipped: 15
+      local_regression: passed
+      local_set_resolution_4_including_mcp_finite_inventory: passed
+      local_focused_catalog_and_coverage_43: passed
+      real_60383_part_color_rows: 55
+      real_60383_physical_quantity: 95
+      real_60383_resolved_rows: 45
+      real_60312_part_color_rows: 49
+      real_60312_physical_quantity: 94
+      real_60312_resolved_rows: 38
+      curated_element_csv_parity_11: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      offline_curated_fallback_retained: true
+      coverage_set_aggregate_policy_preserved: true
+      incomplete_sets_no_stock_payload: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering
