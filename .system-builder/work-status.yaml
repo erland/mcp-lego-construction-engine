@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-059C
+  recommended: DEV-068
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -539,7 +539,7 @@ steps:
       main_ci: passed
   DEV-059C:
     title: Bunden sökning inom atomärt byggmoment
-    status: in_progress
+    status: completed
     verification:
       local_step_search_engine_and_mcp_5: passed
       local_backtracking_relative_refs_and_atomic_revalidation: passed
@@ -548,7 +548,12 @@ steps:
       local_renderer_preflight_25_legacy_mpd: passed
       legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
       searched_step_grouped_mpd_and_undo: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 091a8de3832cc06fe033a6ef77ba394d40f61ebf
+      workflow_run: 50599170121
+      merge_commit: 6ca681a7491f17d4f0fa43b8422ce1d340394315
+      main_workflow_run: 50600125537
+      main_ci: passed
   DEV-059D:
     title: Praktisk nyttokontroll för Direct Mode, PDF och text
     status: planned
@@ -965,6 +970,22 @@ steps:
   CHANGE-COVERAGE-HEADWEAR-PIN:
     title: Små källbelagda accessoarfästen
     status: planned
+
+  DEV-068:
+    title: Konstruktionsområden och reserverade volymer
+    status: in_progress
+    verification:
+      local_construction_space_engine_and_mcp_5: passed
+      local_seed_pair_submodel_edits_and_atomic_rejection: passed
+      local_snapshot_duplicate_revision_and_owner: passed
+      local_regression_223_15_skipped: passed
+      local_renderer_preflight_25_legacy_mpd: passed
+      legacy_mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      postgres_construction_space_restart: pending_ci
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      axis_aligned_conservative_bounds_not_solid_geometry: true
+      named_regions_per_placement_not_persistent_membership: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

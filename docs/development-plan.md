@@ -145,6 +145,31 @@ optimering; praktisk nyttokontroll hör till D.
 - **Verifiering:** grundfall, negativt kollisionsfall, frånkopplad del, fel lager och okänd metadata; deterministisk rapport utan mutation; verifierad export.
 - **Klart:** samlad rapport och CI PASS.
 
+### DEV-068 – Konstruktionsområden och reserverade volymer
+
+- **Beslut:** prioriterat av användaren efter DEV-059C. **Mål:** FR-04/06,
+  stöd för härledda konstruktionskrav i originalmodeller. **Beroende:** A–C
+  och semantisk modellram.
+- **Omfattning:** modellbunden rumslig policy i semantiska LDU:
+  valfri omslutande box, upp till 32 reserverade boxar och 32 namngivna
+  riktade byggområden. Globala krav för all montering och geometrisk
+  förändring; namngivet område per sökt eller exakt individuell placering.
+  Samma konservativa transformerade LDraw-bounds och befintlig mekanik,
+  ingen ny mekanisk grundmotor. Befintliga snapshots kompletteras valfritt,
+  ingen migrering. Revision/ägarisolering; policybyte valideras mot samtliga
+  monterade delar och avvisas atomärt vid avvikelse; rensa före rambyte.
+  Avgränsade sökbudgetar och tydligt skilda rumsliga avvisningsorsaker.
+- **Avgränsning:** axeljusterade boxar, inte exakta negativa solidvolymer,
+  fysisk stabilitet, monteringsväg, generell spatial planering eller
+  obligatoriskt permanent medlemskap i riktade områden. Visualisering
+  och samlad modellvalidering följer i senare steg.
+- **Verifiering:** giltig/ogiltig policy, gränskontakt, okända bounds,
+  full delvolym i stället för origin, reservation och namngiven region,
+  singel/kombo/atomärt steg, seed, spegelpar, delmodell, edit, lager,
+  stale revision, ägarisolering, kopia och PostgreSQL-omstart.
+- **Klart:** full CI PASS, äldre modell/export oförändrad.
+  Därefter DEV-059D och DEV-061 (samlad modellvalidering).
+
 ## Fas 3 – praktisk nyttovalidering
 
 ### DEV-062 – Självständigt modellbyggande
@@ -157,7 +182,7 @@ optimering; praktisk nyttokontroll hör till D.
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation efter REF-004: DEV-059A–D enligt den prioriterade serien ovan. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-068 är uttryckligen prioriterat efter DEV-059C; därefter DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .model_frame import FrameFilter
+from . import construction_space
 from .placement_intent import AnchorIntent, TopRegion
 from .placement_validation import PlacementFilter, PositionLDU, RotationLDraw
 from .relative_constraints import RelativeConstraints, PlacementPreferences
@@ -35,6 +36,7 @@ class PartSelection(BaseModel):
 class PlacementSelection(BaseModel):
     model_config = ConfigDict(extra='forbid')
     anchor_id: Text | None = None
+    construction_region: construction_space.VolumeName | None = None
     side_studs_only: bool = False
     position_ldu: PositionLDU | None = None
     position_tolerance_ldu: Annotated[float, Field(ge=0, allow_inf_nan=False)] = .001
@@ -50,6 +52,7 @@ class PlacementSelection(BaseModel):
     preferences: PlacementPreferences | None = None
 
     def filters(self, model):
+        construction_space.prepare(model,self.construction_region)
         if self.anchor_id is not None and model.index.get(self.anchor_id) is None:
             raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
         raw = None
@@ -74,7 +77,7 @@ class PlacementSelection(BaseModel):
             raise ValueError('Unknown constraint reference instance')
         return {'anchor_id':self.anchor_id, 'side_studs_only':self.side_studs_only,
                 'placement_filter':raw, 'anchor_intent':anchor, 'frame_filter':frame,
-                'constraints':self.constraints, 'preferences':self.preferences}
+                'constraints':self.constraints, 'preferences':self.preferences, 'construction_region':self.construction_region}
 
 
 class ConstructionSearchBudget(BaseModel):

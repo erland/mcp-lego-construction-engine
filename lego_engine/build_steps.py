@@ -7,6 +7,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
+from . import construction_space
 from .model_state import Piece
 from .part_transform import LDU
 
@@ -28,6 +29,7 @@ class BuildStepPart(BaseModel):
     quarter_turns_frame: Literal[0, 1, 2, 3] | None = None
     anchor_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
     anchor_ref: LocalRef | None = None
+    construction_region: construction_space.VolumeName | None = None
 
     @model_validator(mode='after')
     def validate_request(self):
@@ -96,6 +98,10 @@ def evaluate(engine, model, parts):
                 return failure(row, 'insufficient_inventory', **engine._stock_fields(key),
                                required=1, remaining=remaining)
             used[key] += 1
+        region = construction_space.prepare(model,row.construction_region)
+        if violation := construction_space.check(engine,model,row.part_id,pose,region):
+            reason = violation.pop('reason')
+            return failure(row,reason,**violation)
         part_id = engine._geometry_id(model, row.part_id)
         if not model.pieces and not pieces:
             if anchor is not None or pose != Pose():

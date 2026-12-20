@@ -328,6 +328,70 @@ Tidigare snapshots behåller exakt delbaserat lager och läses utan migrering.
 Nya snapshots sparar explicit färglager som JSON-rader i befintlig PostgreSQL
 JSONB-kolumn; ingen ny databastabell eller extern tjänst behövs.
 
+#### Konstruktionsområden och reserverade volymer
+
+Definiera först modellens semantiska ram med `set_model_frame`.
+`set_construction_space(model_id, expected_revision, space)` ersätter
+därefter hela modellens uppsättning rumsliga krav i en atomär revision.
+Exempel för en originalmodell, mått i LDU (20 LDU per stud):
+
+```json
+{
+  "envelope": [[-60, -8, -100], [60, 80, 100]],
+  "reserved": [
+    {"name": "driver", "bounds_frame_ldu": [[-20, 24, -20], [20, 60, 20]]}
+  ],
+  "regions": [
+    {"name": "front", "bounds_frame_ldu": [[-60, -8, 40], [60, 50, 100]]}
+  ]
+}
+```
+
+Alla boxar anges i modellramens `[right, up, forward]` som
+`[min,max]`, med positiv utsträckning i alla tre dimensioner.
+Högst 32 reserverade volymer och 32 namngivna områden, med unika
+namn (ASCII-bokstäver, siffror, bindestreck och understreck).
+
+- `envelope` (valfri) kräver att hela delens transformerade bounding box
+  ryms i modellens bygggräns.
+- `reserved` (valfri) kräver att ingen dels box överlappar skyddade volymer.
+  Gränskontakt tillåts med tolerans 0,001 LDU.
+- `regions` (valfri) är namngivna, riktade byggområden.
+  Ange `construction_region: "front"` i `find_placements`,
+  `diagnose_placement`, `find_construction_options` / `find_build_steps`
+  (i `placement`) eller i en exakt `build_step`-rad för att kräva
+  full inneslutning i området. Områden är inte globala förbud; en
+  region är ett krav på just den angivna placeringen, inte permanent
+  medlemskap för framtida flyttningar.
+
+Globala krav kontrolleras för seed, singel/spegelpar, kombinerad sökning,
+atomära byggmoment, delmodellmontering och korrigering (inklusive
+ersättning och snap). En delmodell skapas i sin egen ram utan
+huvudmodellens policy; huvudmodellens policy gäller vid montering.
+Sökresultat redovisar `outside_construction_envelope`,
+`reserved_volume_overlap`, `outside_construction_region` eller
+`construction_bounds_unknown` när relevant. För exakt diagnos anges
+även volymnamn vid reservation/region. Sökning med aktiv policy har
+begränsat antal poseförslag; en ofullständig sökning bevisar inte
+att en lösning saknas.
+
+En ny policy som skulle strida mot redan monterade delar avvisas
+med antal överträdelser och högst 16 instansdiagnoser. Modellen och
+revisionen förblir oförändrade. Skicka `space: null` för att rensa
+kraven (t.ex. inför byte av modellram eller uttrycklig omplanering).
+Ändring ogiltigförklarar tidigare placerings-ID:n och tidigare edit-undo.
+Identisk policy är en no-op. `inspect_model` visar den aktiva policyn;
+den lagras i befintliga modellsnapshots och följer med vid duplicering
+utan ny databastabell. Äldre modeller saknar policy och beter sig som förut.
+
+Verifieringen använder fulla LDraw-bounds som en axeljusterad box,
+inte exakt solidvolym: vinklade/ihåliga delar kan därför avvisas
+konservativt, och approximerade gjutvarianter är fortfarande ungefärliga.
+Okända bounds tillåts inte vid hårt rumsligt krav. Ingen garanti om
+fysisk hållfasthet, rörelse/monteringsväg, symmetri, eller att alla
+namngivna områden fylls. Ingen automatisk planering av volymer,
+3D-överlägg eller separat webbformulär i detta steg.
+
 #### Kombinerat del- och placeringsval
 
 `find_construction_options(model_id, expected_revision, part, placement, limit=8, budget=...)`
