@@ -244,6 +244,16 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
 - **REF-004 – Mekanisk validering:** separera identifiering av
   kopplingar, kollisionskontroll och kontaktsäkring, behåll samma
   gemensamma slutposevalidator och verifieringskrav.
+  `connector_profiles.py` äger källbelagd komplettering av
+  kopplingsprofiler, familjepredikat och kapacitetsklassificering;
+  `mechanical_collision.py` äger solidkontroll, det gemensamma
+  solidlåset och befintliga kavitetsförfiningar;
+  `mechanical_contacts.py` äger exakt säteskontroll, blockerare
+  och verifiering av stödda kontakter/ankarkrav.
+  Mechanics behåller katalog, cache, förslag och en enda
+  slutposevalidator som initierar evidens, kontrollerar kollision först
+  och endast därefter verifierar kontakter. Ingen ändring av toleranser,
+  källkrav, ordning, konservativ fallback, evidensgräns eller MCP-kontrakt.
 - **REF-005 – MCP-verktygsregistrering:** fördela verktygen per
   funktionsområde med identiskt publikt verktygskontrakt.
 - **REF-006 – Delidentitet och täckning:** frikoppla gemensamma

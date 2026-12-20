@@ -961,7 +961,7 @@ steps:
       main_workflow_run: 50591640427
   REF-003:
     title: Dela Engine-ansvar
-    status: in_progress
+    status: completed
     verification:
       baseline_ref002_pr_ci: passed
       three_characterization_tests_pre_post: passed
@@ -975,10 +975,27 @@ steps:
       local_regression_four_independent_shards: passed
       local_renderer_preflight_25_mpd: passed
       mpd_23_byte_identical_2_normalized_submodel_ids: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: c2b69a506a7d5835781bfae9673e6184a6a295ae
+      workflow_run: 50592339580
+      merged_commit: 742e834b45dd36953d4af37635ca50dc8b871e50
+      main_workflow_run: 50593336180
+      main_workflow_status: pending
   REF-004:
     title: Mekanisk validering
-    status: planned
+    status: in_progress
+    verification:
+      baseline_ref003_pr_ci: passed
+      three_characterization_tests_pre_post: passed
+      exact_pre_post_37_connector_profiles: passed
+      exact_pre_post_17_ordered_proposal_sequences_356_poses: passed
+      exact_pre_post_146_final_pose_evidence_responses: passed
+      normalized_ast_profiles_collision_contacts_signatures_and_caches: passed
+      local_regression_201_13_skipped: passed
+      local_regression_four_independent_shards: passed
+      local_renderer_preflight_25_mpd: passed
+      mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      full_mcp_postgres_container_ci: pending
   REF-005:
     title: MCP-verktygsregistrering
     status: planned

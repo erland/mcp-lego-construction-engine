@@ -1,0 +1,118 @@
+"""Solid collision scanning and source-proven cavity refinements."""
+from threading import RLock
+
+from app.connect import OverlapSettings, solid
+from app.connect.overlap import measure
+
+from . import city_wheels, stud_cavities
+
+OVERLAP = OverlapSettings(enabled=True)
+_SOLID_LOCK = RLock()
+
+
+def tyre_solid(mechanics, part_id):
+    profile = mechanics.wheel_profile(part_id)
+    if profile is None or profile.channel_radius is None:
+        return None
+    shape = mechanics.solids.get(mechanics.info(part_id).name)
+    if shape is None:
+        return None
+    return city_wheels.clear_tyre_bore(shape, profile)
+
+
+def tyre_overlap(mechanics, a, a_pose, b, b_pose):
+    # The voxelizer can fill the open bore on some tyres. Recheck that
+    # exact seated pair with only the source-proven empty bore removed.
+    # Compound profiles prove the bore throughout its width; that same
+    # empty space also permits an axle to pass through the mounted wheel.
+    for tyre, tyre_pose, rim, rim_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
+        registry = mechanics.service.registry
+        profile = mechanics.wheel_profile(tyre.name.removesuffix('.dat'))
+        if not (profile and profile.bore_bands) and not any(
+            mate is not None and mate.residual < 1e-6
+            for t in tyre.connectors if t.kind == city_wheels.TYRE
+            for r in rim.connectors if r.kind == city_wheels.RIM
+            for mate in (registry.mate(t.placed(tyre_pose), r.placed(rim_pose)),)
+        ):
+            continue
+        tyre_sol = mechanics.tyre_solid(tyre.name.removesuffix('.dat'))
+        rim_sol = mechanics.solids.get(rim.name)
+        if tyre_sol is not None and rim_sol is not None:
+            return solid.meet(tyre_sol, tyre_pose, rim_sol, rim_pose).depth > OVERLAP.tolerance
+    return True
+
+
+def bracket_solid(mechanics, part_id):
+    info = mechanics.info(part_id)
+    shape = mechanics.solids.get(info.name)
+    part = mechanics.catalog_part(part_id)
+    if shape is None or part is None or part.category.casefold() != 'bracket':
+        return shape
+    if not any(c.source == stud_cavities.BRACKET_SOURCE for c in info.connectors):
+        return shape
+    return stud_cavities.clear_bracket_cavity(
+        shape, mechanics.root / 'parts' / f'{part_id}.dat', mechanics.service, info)
+
+
+def bracket_overlap(mechanics, a, a_pose, b, b_pose):
+    a_id, b_id = a.name.removesuffix('.dat'), b.name.removesuffix('.dat')
+    if not any(c.source == stud_cavities.BRACKET_SOURCE for info in (a, b) for c in info.connectors):
+        return True
+    a_sol, b_sol = mechanics.bracket_solid(a_id), mechanics.bracket_solid(b_id)
+    if a_sol is None or b_sol is None:
+        return True
+    if b_sol.grid.size < a_sol.grid.size:
+        return solid.meet(b_sol, b_pose, a_sol, a_pose).depth > OVERLAP.tolerance
+    return solid.meet(a_sol, a_pose, b_sol, b_pose).depth > OVERLAP.tolerance
+
+
+def seated_stud_overlap(mechanics, a, a_pose, b, b_pose):
+    a_sol, b_sol = mechanics.solids.get(a.name), mechanics.solids.get(b.name)
+    if a_sol is None or b_sol is None:
+        return True
+    a_clear = stud_cavities.clear_seated_stud_cavities(a_sol,mechanics.service,a,a_pose,b,b_pose)
+    b_clear = stud_cavities.clear_seated_stud_cavities(b_sol,mechanics.service,b,b_pose,a,a_pose)
+    if a_clear is a_sol and b_clear is b_sol:
+        return True
+    if b_clear.grid.size < a_clear.grid.size:
+        return solid.meet(b_clear,b_pose,a_clear,a_pose).depth > OVERLAP.tolerance
+    return solid.meet(a_clear,a_pose,b_clear,b_pose).depth > OVERLAP.tolerance
+
+
+def scan_collisions(mechanics, info, pose, near, evidence, record):
+    """Return verified, unknown or rejected; restore the shared solid store."""
+    with _SOLID_LOCK:
+        previous = solid.current()
+        solid.use(mechanics.solids)
+        try:
+            collision = 'verified'
+            for piece in near:
+                overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
+                if overlap is not None and overlap.kind == 'overlap':
+                    # Preserve the exact existing refinement order and short-circuit.
+                    reason = ('tyre_bore' if not mechanics.tyre_overlap(info, pose, piece.info, piece.pose)
+                              else 'bracket_cavity' if not mechanics.bracket_overlap(info, pose, piece.info, piece.pose)
+                              else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(info, pose, piece.info, piece.pose)
+                              else None)
+                    if evidence is not None:
+                        pair = {'instance_id':piece.key, 'ldraw_id':piece.info.name,
+                                'raw_overlap_depth_ldu':overlap.depth, 'raw_overlap_volume_ldu3':overlap.volume,
+                                'geometry_basis':'solid_overlap' if overlap.volume is not None else 'slab_fallback',
+                                'status':'rejected' if reason is None else 'cleared_by_refinement',
+                                'refinement':reason}
+                        record('collision_pairs', pair)
+                        if reason is None:
+                            evidence['blocking_collision'] = pair
+                    if reason is None:
+                        return 'rejected'
+                if mechanics.solids.get(info.name) is None or mechanics.solids.get(piece.info.name) is None:
+                    collision = 'unknown'
+                    if evidence is not None:
+                        record('unknown_geometry', {'instance_id':piece.key, 'ldraw_id':piece.info.name,
+                               'moving_solid_missing':mechanics.solids.get(info.name) is None,
+                               'existing_solid_missing':mechanics.solids.get(piece.info.name) is None})
+            if evidence is not None:
+                evidence['collision_scan_complete'] = True
+        finally:
+            solid.use(previous)
+    return collision
