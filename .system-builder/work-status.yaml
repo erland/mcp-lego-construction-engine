@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-078
+  recommended: DEV-079
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1223,17 +1223,39 @@ steps:
 
   DEV-078:
     title: Centrerad delrotation och närliggande korrigeringar
-    status: in_progress
+    status: completed
     verification:
       focused_regression_33: passed
       off_center_6215_180_and_roundtrip: passed
       horizontal_and_vertical_suggestions: passed
       ambiguous_alternatives_no_commit: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 3db7fbbf009ee5061e06684e3ae447a1b0501a8e
+      workflow_run: 50900290962
+      merged_commit: 5a6413c148cf369094e6cf938e838b864a1a9b2d
+      main_workflow_run: 50902092333
+      main_workflow_status: passed
     limitations:
       bounds_center_not_always_connector_center: true
       explicit_origin_pivot_preserves_old_behavior: true
       default_suggestions_not_auto_committed: true
+      live_builder_acceptance: pending
+
+  DEV-079:
+    title: Centrerad rigid delmodellskorrigering
+    status: in_progress
+    verification:
+      focused_regression_47: passed
+      nested_180_center_and_relative_poses: passed
+      horizontal_and_vertical_group_snap_preview_replay: passed
+      ambiguous_and_budget_limit_no_commit: passed
+      dependent_parts_and_undo: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      bounds_in_first_member_frame: true
+      group_snap_connector_proposal_budget: 4096
+      group_snap_pose_check_budget: 64
+      explicit_snap_required_for_automatic_shift: true
       live_builder_acceptance: pending
 
   DEV-067:

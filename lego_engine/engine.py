@@ -12,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels, build_steps, construction_options, step_search, construction_space
+from . import submodels, submodel_transform, build_steps, construction_options, step_search, construction_space
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -891,26 +891,10 @@ class Engine:
             members = self._group_members(model, submodel_id)
             if model.reference_frame is None:
                 raise ValueError('Set the model reference frame before transforming submodels')
-            pivot = next((p for p in members if p.id == transform.pivot_instance_id), None)
-            if transform.pivot_instance_id is not None and pivot is None:
-                raise ValueError('Pivot instance must belong to the mounted submodel')
-            pivot = pivot or members[0]
-            target = transform.pose(model.reference_frame, pivot.pose)
-            delta = target.compose(pivot.pose.inverse())
-            poses = {} if target == pivot.pose else {p.id: delta.compose(p.pose) for p in members}
-            result, rebuilt, trial = self._evaluate_transform(model, poses)
-            result.update(submodel_id=submodel_id, pivot_instance_id=pivot.id,
-                          instance_ids=[p.id for p in members])
+            result, rebuilt, trial = submodel_transform.correct(self,model,members,transform)
+            result.update(submodel_id=submodel_id, instance_ids=[p.id for p in members])
             if not result['valid'] or not result['changes']:
                 return result
-            # A rigid correction must keep the group's previously observed
-            # internal contacts, not merely leave one connected component.
-            member_ids = {p.id for p in members}
-            replayed = {p.id:p for p in rebuilt if p.id in member_ids}
-            for p in members:
-                if not (set(p.contacts) & member_ids).issubset(replayed[p.id].contacts):
-                    return {**result, 'valid':False, 'changes':[],
-                            'diagnostic':{'reason':'submodel_internal_contact_changed','instance_id':p.id}}
             if dry_run:
                 return result
             model.transform_undo = self._group_undo_state(model, submodel_id, 'submodel_transform', members)

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from app.connect import Pose
 from mcp import ClientSession, StdioServerParameters
@@ -175,6 +176,26 @@ class SubmodelEditTest(unittest.TestCase):
         detached=e.detach_submodel(self.model,4,second['submodel_id'],owner='alice')
         self.assertTrue(detached['applied'],detached)
         self.assertTrue(self.detach(5)['applied'])
+
+    def test_group_snap_budget_and_dependent_attachment(self):
+        before = self.state()
+        turn = {'rotate_y_deg':90,'snap':{'axes':['right','up','forward']}}
+        with patch('lego_engine.submodel_transform.MAX_SUBMODEL_PROPOSALS',1):
+            result = self.transform(3,turn)
+        self.assertFalse(result['valid'])
+        self.assertFalse(result['snap']['complete'])
+        self.assertEqual(result['diagnostic']['reason'],'snap_search_limit')
+        self.assertEqual(self.state(),before)
+        with patch('lego_engine.submodel_transform.MAX_SUBMODEL_CHECKS',1):
+            result = self.transform(3,turn)
+        self.assertFalse(result['valid'])
+        self.assertFalse(result['snap']['complete'])
+        self.assertEqual(self.state(),before)
+        self.mount(self.model,3,'3024',self.members[1])
+        before=self.state()
+        result=self.transform(4,{'translate_frame_ldu':(40,0,0),'snap':{'axes':['up']}})
+        self.assertFalse(result['valid'],result)
+        self.assertEqual(self.state(),before)
 
     def test_refuse_collision_of_any_member(self):
         e=self.e

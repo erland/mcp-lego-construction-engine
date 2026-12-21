@@ -119,6 +119,58 @@ class NestedSubmodelTest(unittest.TestCase):
         self.assertEqual(len(e.undo(top,2,owner='alice')['instance_ids']),4)
         self.assertNotIn('submodels',e.inspect_model(top,owner='alice'))
 
+    def test_centered_nested_rotation_and_alternatives(self):
+        e = self.e
+        outer,inner = self.mounted()
+        e.set_model_frame(self.root,2,ModelFrame('-z','-y','+x'),owner='alice')
+        before = e.inspect_model(self.root,include_geometry=True,owner='alice')
+        def transform(change, revision=3, dry_run=False):
+            return e.transform_submodel(self.root,revision,outer,SubmodelTransform(**change),
+                                        dry_run=dry_run,owner='alice')
+        def relative(state):
+            pieces = state['pieces'][1:]
+            poses = [Pose.from_ldraw(p['position_ldu'],p['rotation_ldraw']) for p in pieces]
+            return [poses[0].inverse().compose(p).as_list() for p in poses]
+        def bounds(state):
+            boxes = [p['geometry']['bounds_model_ldu'] for p in state['pieces'][1:]]
+            return (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+                    tuple(max(b[1][i] for b in boxes) for i in range(3)))
+        change = {'rotate_y_deg':180}
+        dry = transform(change,dry_run=True)
+        self.assertTrue(dry['valid'],dry)
+        self.assertNotEqual(dry['pivot_local_ldu'][0],0)
+        self.assertEqual(dry['previous_pivot_position_ldu'],dry['pivot_position_ldu'])
+        self.assertEqual(len(dry['changes']),3)
+        self.assertEqual(e.inspect_model(self.root,include_geometry=True,owner='alice'),before)
+        applied = transform(change)
+        self.assertTrue(applied['applied'],applied)
+        after = e.inspect_model(self.root,include_geometry=True,owner='alice')
+        self.assertEqual(bounds(after),bounds(before))
+        self.assertEqual(relative(after),relative(before))
+        self.assertEqual(after['inventory'],before['inventory'])
+        self.assertEqual(after['submodels'],before['submodels'])
+        self.assertEqual(after['pieces'][0],before['pieces'][0])
+        e.undo(self.root,4,owner='alice')
+        self.assertEqual(e.inspect_model(self.root,include_geometry=True,owner='alice'),{**before,'revision':5})
+        # The centred quarter turn is between studs. All equally ranked
+        # translations are replayable; even explicit snap may not choose one.
+        rotation = {'rotate_y_deg':90}
+        result = transform(rotation,5)
+        self.assertFalse(result['valid'])
+        self.assertTrue(result['suggestion_search']['complete'])
+        self.assertEqual(len(result['suggested_alternatives']),4)
+        for option in result['suggested_alternatives']:
+            self.assertTrue(transform(option,5,True)['valid'])
+        auto = transform({**rotation,'snap':{'axes':['right','up','forward']}},5)
+        self.assertEqual(auto['diagnostic']['reason'],'ambiguous_snap')
+        self.assertFalse(auto['applied'])
+        self.assertEqual(e.inspect_model(self.root,include_geometry=True,owner='alice'),{**before,'revision':5})
+        picked = transform(result['suggested_alternatives'][0],5)
+        self.assertTrue(picked['applied'],picked)
+        final = e.inspect_model(self.root,include_geometry=True,owner='alice')
+        self.assertEqual(relative(final),relative(before))
+        self.assertEqual(final['submodels'],before['submodels'])
+
     def test_transform_detach_nested_and_undo(self):
         e = self.e
         outer,inner = self.mounted()
