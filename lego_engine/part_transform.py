@@ -97,26 +97,20 @@ class RigidTransform(BaseModel):
         delta = tuple(sum(axis[i]*value for axis, value in zip(frame.vectors, shift)) for i in range(3))
         return self.rotated_pose(frame, original).moved(delta)
 
-
-class PartTransform(RigidTransform):
-    instance_id: str
-    snap: SnapTransform | None = None
-
     def with_geometry_center(self, bounds):
-        """Resolve the default part pivot once, in local geometry coordinates."""
+        """Resolve the default pivot once, in local geometry coordinates."""
         if self.pivot_local_ldu is not None or not any(self.angles):
             return self
         if bounds is None or any(not isfinite(v) for side in bounds for v in side):
-            raise ValueError('Part geometry has no finite bounds; provide pivot_local_ldu explicitly')
+            raise ValueError('Geometry has no finite bounds; provide pivot_local_ldu explicitly')
         center = tuple((lo + hi) / 2 for lo, hi in zip(*bounds))
         return self.model_copy(update={'pivot_local_ldu': center})
 
-    def resolved(self, frame, original, position):
-        """Return a replayable exact request, retaining rotation and pivot."""
+    def exact_fields(self, frame, original, position):
+        """Return replayable rotation, pivot and exact translation (without snap)."""
         rotated = self.rotated_pose(frame, original)
         delta = tuple(a-b for a,b in zip(frame.coordinates(position),frame.coordinates(rotated.translation)))
-        result = {'instance_id':self.instance_id, 'rotate_y_deg':self.rotate_y_deg,
-                  'translate_frame_ldu':delta}
+        result = {'rotate_y_deg':self.rotate_y_deg, 'translate_frame_ldu':delta}
         if self.rotate_x_deg:
             result['rotate_x_deg'] = self.rotate_x_deg
         if self.rotate_z_deg:
@@ -126,9 +120,18 @@ class PartTransform(RigidTransform):
         return result
 
 
+class PartTransform(RigidTransform):
+    instance_id: str
+    snap: SnapTransform | None = None
+
+    def resolved(self, frame, original, position):
+        return {'instance_id':self.instance_id, **self.exact_fields(frame, original, position)}
+
+
 class SubmodelTransform(RigidTransform):
-    """Rigid exact group correction; no independent component snapping."""
+    """Rigid group correction; optional snap translates all members together."""
     pivot_instance_id: str | None = None
+    snap: SnapTransform | None = None
 
 
 

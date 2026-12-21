@@ -63,11 +63,36 @@ Använd det monterade `submodel_id` från `add_submodel` eller
 `inspect_model`, inte det ursprungliga utkastets modell-ID.
 `transform_submodel` använder samma semantiska ram, kvartsvarv,
 LDU-translation och studförflyttning som `transform_parts`. Standardpivot
-är första gruppmedlemmens origo; välj en annan med
-`transform.pivot_instance_id`. `pivot_local_ldu` är koordinater i den
-valda medlemmens lokala LDraw-ram. En gemensam rigid deltapose används
-för alla medlemmar: T = ny pivotdelpose × invers(gammal pivotdelpose).
+är centrum för den kombinerade geometriska begränsningsboxen, beräknad
+från alla medlemmars lokala bounds i första medlemmens koordinatsystem,
+inklusive nästlade grupper. Ett explicit `transform.pivot_instance_id`
+behåller tidigare beteende (den valda medlemmens origo);
+`pivot_local_ldu` anger en punkt i vald medlems lokala LDraw-ram
+(första medlemmen om ingen anges). Vid rotation redovisas
+`pivot_local_ldu`, `previous_pivot_position_ldu` och vid giltigt slutläge
+`pivot_position_ldu`. En gemensam rigid deltapose används för alla
+medlemmar: T = ny pivotdelpose × invers(gammal pivotdelpose).
 Ingen individuell snap eller automatisk flytt av andra delar.
+
+Vid ogiltig ren rotation söker motorn närliggande översättningar av
+hela den roterade gruppen inom 20 LDU på alla tre ramaxlar.
+`suggested_transform` eller `suggested_alternatives` innehåller exakta
+transformobjekt som kan förhandsvisas eller tillämpas vid samma revision.
+`suggestion_search` anger fullständighet och budget. Ingen flytt sker
+utan nytt anrop. Explicit `snap` använder samma axlar och gränser som
+för enskilda delar (standard uppåt/nedåt, 20 LDU; maximalt 80 LDU).
+Bästa giltiga grupptranslation väljs efter minsta kvadrerade avstånd,
+därefter flest bibehållna och totala externa kontaktinstanser.
+Vid likvärdiga bästa poser returneras upp till fyra alternativ med
+`resolved_transform`; vid ofullständig sökning eller tvetydighet
+tillämpas inget. Ett lyckat snap returnerar `resolved_transform` och
+`snap.delta_frame_ldu`; om gruppen redan är där görs ingen mutation.
+
+Sökningen härleder kandidattranslationer från externa kopplingar till
+tidigare, icke-medlemmar, och använder samma slutposevalidator för hela
+modellen. Kandidatgränserna är 4096 kopplingsförslag och 64 validerade
+poser. Inga interna relativa poser ändras; stöd är begränsat till
+motorns verifierbara kopplingsfamiljer och ursprungliga byggordning.
 
 Exempel:
 
@@ -158,5 +183,5 @@ högst 31 monterade nivåer (Renderer tillåter 32 FILE-nivåer inklusive
 huvudmodellen), och en rigid slutpose. Källutkast är normala modeller
 och kan återanvändas om det finns lager. Ingen kontinuerlig
 reservbokning, fysisk monteringsbana, LPub3D-layout, automatisk
-identifiering av delmodeller från byggbeskrivningar, connectorstyrd
-snap för hel grupp eller kedjedemontering ingår.
+identifiering av delmodeller från byggbeskrivningar eller
+kedjedemontering ingår.

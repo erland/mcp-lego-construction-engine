@@ -329,11 +329,26 @@ optimering; praktisk nyttokontroll hör till D.
   asymmetriska delar kan behöva snap eller explicit kopplingscentrum.
   Ingen automatisk flytt av annan del eller dold förflyttning.
 
+### DEV-079 – Centrerad rigid delmodellskorrigering
+
+- **Mål:** samma rotationsprincip och hjälp med monteringsavvikelser som
+  DEV-078, med hela den valda delmodellen inklusive dess undergrupper.
+- **Omfattning:** gemensam geometrisk bounds-pivot, explicit pivot fortsatt
+  möjlig; kopplingsbaserade förslag och opt-in snap som endast translaterar
+  hela gruppen, med fast orientering. Exakta återspelbara transformobjekt
+  och samma mekaniska validator i både förhandsvisning och commit.
+- **Verifiering:** nästlad 180°-rotation med oförändrad utbredning,
+  relativa poser och lager; 90° med likvärdiga alternativ; horisontell
+  och vertikal snap, budgetstopp, beroende delar, preview och undo.
+- **Avgränsning:** ingen individuell korrigering, ändring av källutkast,
+  lager eller grupptillhörighet; begränsad kopplingsbaserad sökning
+  (4096 förslag, 64 slutposer), ingen commit vid ofullständighet.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-078 efter DEV-077; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-079 efter DEV-078; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

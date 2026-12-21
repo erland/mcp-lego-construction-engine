@@ -528,13 +528,17 @@ Utkastet är oberoende och kan återanvändas om lagret räcker.
 MPD-export bevarar gruppens egna byggsteg i separat FILE; inspektion
 visar grupp- och del-ID:n. Undo av senaste gruppmontering återför
 hela gruppens lager. `transform_submodel` flyttar eller roterar den
-monterade gruppen rigidt med en vald pivot; `preview_submodel_transform`
+monterade gruppen rigidt runt hela gruppens geometriska centrum som standard; `preview_submodel_transform`
 visar det validerade resultatet innan ändring. `detach_submodel` tar
 bort hela gruppen och återför dess lager, endast om kvarvarande
 modell fortfarande är mekaniskt sammanhängande. Båda stöder
 `dry_run` och kan ångras med `undo`. Källa/utkast ändras inte vid
-demontering. Ingen automatisk snap av grupp eller flytt av andra
-delar. En monterad grupp kan innehålla andra delmodeller; hela trädet
+demontering. En misslyckad ren rotation kan ge närliggande verifierade
+`suggested_transform` eller `suggested_alternatives`. Med explicit
+`snap: {"axes":["right","up","forward"]}` kan hela gruppen förskjutas
+rigidt till närmaste verifierade läge; likvärdiga alternativ kräver val
+och ofullständig sökning ändrar inget. Ingen individuell snap eller
+flytt av andra delar. En monterad grupp kan innehålla andra delmodeller; hela trädet
 kopieras med nya ID:n och behålls i MPD. I `inspect_model` anger
 `parent_submodel_id` den omslutande gruppen, och gruppens `instance_ids`
 inkluderar alla undergrupper. 1–32 fysiska delar inklusive undergrupper
@@ -1117,7 +1121,7 @@ automatiskt. Jämför `suggested_alternatives` med `preview_transforms`.
 Vill du tillåta automatisk justering, ange
 `snap: {"axes":["right","up","forward"]}`. Delar med asymmetriska utskott
 kan behöva en sådan korrigering eller en explicit kopplingsbaserad pivot.
-Delmodellers separata gruppivot är oförändrad.
+Delmodeller använder motsvarande centrum och snap för hela gruppen; se [delmodeller](docs/submodels.md).
 Likvärdiga alternativ ger `ambiguous_snap` vid explicit snap och högst fyra
 verifierade alternativ med `resolved_changes`. Vid strikt rotation behålls
 ursprunglig diagnostik och motsvarande förslag ges i `suggested_alternatives`. Välj en uttryckligen, eller precisera avsikten. Sökningen är begränsad

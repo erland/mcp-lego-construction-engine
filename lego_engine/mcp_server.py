@@ -80,7 +80,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. Use find_construction_options when the part is not known; it searches available part/color and checked placement together. Use find_build_steps for up to eight mixed exact and searched parts with earlier anchor_ref, then preview_build_steps and commit the selected exact parts using build_step. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. For a known set call resolve_inventory(set_number=...). Both approximation and partial inventory are enabled by default. When ready_to_create=true, use the returned color_inventory directly even if complete=false; report omitted_rows and approximate references and continue building with finite stock. Never silently change to unlimited inventory. Set both flags false for strict all-exact resolution. Keep returned rebrickable: IDs for placement and stock; create_model defaults to accepting validated approximations for finite color_inventory. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
-        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
+        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move or rotate a mounted group about its combined geometry centre; on failed pure rotation replay suggested_transform or compare suggested_alternatives via preview_submodel_transform. Explicit snap allows one bounded translation of the entire group, never individual parts. Use detach_submodel to remove a group safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Do not guess mounting height from part bounds or studs: use null for uncertain coordinate axes (e.g. position_ldu=[0,null,-80]); use preferred_position_ldu or preferred_position_frame_ldu for estimated coordinates. Both also work in placement for find_construction_options and find_build_steps. If an exact search returns suggestions, retry a suggested pose before mounting. Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
@@ -725,10 +725,20 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         draft model ID. Set the parent model frame first. Quarter-turn
         rotations use frame axes; translate_frame_ldu [right,up,forward]
         or translate_studs uses the same conventions as transform_parts.
-        Default pivot is the first member's origin. pivot_instance_id selects
-        another group member; pivot_local_ldu is in that member's coordinates.
-        No automatic snap or moving other parts. All final contacts and
-        collisions, including dependent later pieces, must validate.
+        Default pivot is the combined local geometry bounds centre, including
+        nested members. Set pivot_instance_id to explicitly use a member's
+        origin; pivot_local_ldu selects a point in that member's coordinates
+        (first member if not specified). The pivot positions before/after are
+        returned for rotations.
+        Failed pure rotations suggest exact whole-group corrections within
+        20 LDU on all frame axes (suggested_transform or suggested_alternatives;
+        suggestion_search reports completeness). Preview each exact suggestion
+        using preview_submodel_transform. Set snap={"axes":["right","up","forward"]}
+        to allow automatic nearest validated group translation (default axes
+        [up], max_distance_ldu=20, max 80). Snap never changes orientation;
+        resolved_transform is an exact replay at the same revision. Tied
+        alternatives or incomplete search never commit. All internal contacts,
+        collisions and dependent later pieces must validate. No other part moves.
         dry_run leaves revision unchanged. Undo reverses the whole correction.
         """
         return engine.transform_submodel(model_id, expected_revision, submodel_id, transform,
@@ -951,7 +961,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """Preview a validated rigid group correction with the whole group highlighted.
 
         Invalid transforms return diagnostics without an image; no changes
-        are committed. The intended transform can then be applied explicitly.
+        are committed. For rejected rotations inspect result.suggested_transform
+        or result.suggested_alternatives and preview a selected exact request.
+        For successful snap replay result.resolved_transform or submit the
+        same transform at the same revision.
         Response: JSON metadata (image_count) followed by PNG image items.
         Inspect type=image in MCP content or the client's content_items wrapper;
         metadata alone is not visual evidence. A zero count means no image emitted.
