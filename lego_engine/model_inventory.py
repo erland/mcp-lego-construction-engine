@@ -38,6 +38,9 @@ class ModelInventory:
         colored = None if entries is None else {}
         for row in entries or ():
             self.validate_color(row.color, physical=True)
+            reference = mold_references.get(row.part_id,{})
+            if 'required_ldraw_color' in reference and row.color!=reference['required_ldraw_color']:
+                raise ValueError(f'Unsupported assembly color for {row.part_id}: {row.color}')
             key = (row.part_id if row.part_id in mold_references else self.mechanics.canonical_part_id(row.part_id), row.color)
             if key in colored:
                 raise ValueError(f'Duplicate canonical color inventory entry: {key[0]} color {key[1]}')

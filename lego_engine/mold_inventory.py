@@ -11,6 +11,7 @@ from .part_identity import references, MAX_IMPORT_ROWS
 from .design_variants import design_variant_reference
 from .print_inventory import load_parent_evidence, print_reference
 from .legacy_variants import legacy_variant_reference
+from .assembly_inventory import add_assembly_evidence, assembly_reference
 
 PREFIX = 'rebrickable:'
 
@@ -53,6 +54,7 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
             for details in metadata.values():
                 details['ldraw_ids'] = sorted(set(details['ldraw_ids']))
             add_part_relationships(db, metadata)
+            add_assembly_evidence(db, metadata, mechanics)
             parent_evidence = load_parent_evidence(db, metadata)
     except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError('Local Rebrickable catalog unavailable; import CSV files first') from exc
@@ -60,11 +62,14 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
     report = analyze_coverage(mechanics, rows, rebrickable_metadata=metadata)
     result = {}
     for part in report['parts']:
-        if part['status'] != 'approximate_mold':
-            continue
         for row in part['inputs']:
-            evidence = row['mechanical_reference']
-            result[PREFIX + row['id']] = {**evidence, 'source_name': metadata[row['id']]['name'],
+            identifier = row['id']
+            evidence = row.get('mechanical_reference', {})
+            if part['status'] != 'approximate_mold':
+                evidence = assembly_reference(mechanics,identifier,metadata[identifier],evidence)
+                if evidence is None:
+                    continue
+            result[PREFIX + identifier] = {**evidence, 'source_name': metadata[identifier]['name'],
                 'catalog_imported_at': snapshot['imported_at']}
     # Use the same rule for import and create_model, which independently
     # revalidates the physical source ID against the current catalog.
