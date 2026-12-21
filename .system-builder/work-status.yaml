@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-077
+  recommended: DEV-078
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1205,15 +1205,35 @@ steps:
 
   DEV-077:
     title: Tydligt MCP-kontrakt för preview-bildblock
-    status: in_progress
+    status: completed
     verification:
       focused_mcp_28: passed
       authenticated_http_1: passed
       visual_feedback_2: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: e82ec3e51851b073a26242f0b88678c3259db505
+      workflow_run: 50745452536
+      merged_commit: a393113e0463b16a8ccec188d79e1403aeac5dc0
+      main_workflow_run: 50848415093
+      main_workflow_status: passed
     limitations:
       standard_mcp_content_unchanged: true
       client_image_visibility_not_guaranteed: true
+      live_builder_acceptance: pending
+
+  DEV-078:
+    title: Centrerad delrotation och närliggande korrigeringar
+    status: in_progress
+    verification:
+      focused_regression_33: passed
+      off_center_6215_180_and_roundtrip: passed
+      horizontal_and_vertical_suggestions: passed
+      ambiguous_alternatives_no_commit: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      bounds_center_not_always_connector_center: true
+      explicit_origin_pivot_preserves_old_behavior: true
+      default_suggestions_not_auto_committed: true
       live_builder_acceptance: pending
 
   DEV-067:

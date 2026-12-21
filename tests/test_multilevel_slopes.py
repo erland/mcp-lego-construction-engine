@@ -105,7 +105,8 @@ class MultiLevelSlopes(unittest.TestCase):
                 self.assertFalse(exact['valid'])
                 self.assertEqual(exact['diagnostic']['reason'],'no_free_contact')
                 self.assertEqual(exact['suggested_transform'], [
-                    {'instance_id':slope,'rotate_y_deg':180,'translate_frame_ldu':(0,-8,0)}])
+                    {'instance_id':slope,'rotate_y_deg':180,'translate_frame_ldu':(0,-8,0),
+                     'pivot_local_ldu':tuple((lo+hi)/2 for lo,hi in zip(*self.mechanics.info(part).shape.bounds))}])
                 limited = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'max_distance_ldu':4})
                 self.assertFalse(self.engine.transform_parts(model,4,[limited])['valid'])
                 change = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'axes':['up']})

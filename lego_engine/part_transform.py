@@ -1,4 +1,5 @@
 """Explicit rigid corrections around instance origins or local pivots."""
+from math import isfinite
 from typing import Annotated, Literal
 
 from app.connect import Pose
@@ -100,6 +101,15 @@ class RigidTransform(BaseModel):
 class PartTransform(RigidTransform):
     instance_id: str
     snap: SnapTransform | None = None
+
+    def with_geometry_center(self, bounds):
+        """Resolve the default part pivot once, in local geometry coordinates."""
+        if self.pivot_local_ldu is not None or not any(self.angles):
+            return self
+        if bounds is None or any(not isfinite(v) for side in bounds for v in side):
+            raise ValueError('Part geometry has no finite bounds; provide pivot_local_ldu explicitly')
+        center = tuple((lo + hi) / 2 for lo, hi in zip(*bounds))
+        return self.model_copy(update={'pivot_local_ldu': center})
 
     def resolved(self, frame, original, position):
         """Return a replayable exact request, retaining rotation and pivot."""

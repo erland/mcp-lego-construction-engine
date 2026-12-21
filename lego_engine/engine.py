@@ -784,6 +784,8 @@ class Engine:
             by_id = {p.id:p for p in model.pieces}
             if any(instance not in by_id for instance in ids):
                 raise ValueError('Unknown transform instance')
+            changes = [c.with_geometry_center(model.index.get(c.instance_id).shape.bounds)
+                       if any(c.angles) and c.pivot_local_ldu is None else c for c in changes]
             poses = {c.instance_id:c.pose(model.reference_frame, by_id[c.instance_id].pose) for c in changes}
             result, rebuilt, trial = self._evaluate_transform(model, poses)
             snaps = {c.instance_id:c.snap for c in changes if c.snap is not None}
@@ -796,13 +798,16 @@ class Engine:
                 if snaps:
                     result, rebuilt, trial = self._snap_transform(model, poses, snaps, result)
                 else:
-                    # An exact rotation never silently snaps. Offer only a fully
-                    # validated vertical correction for pure rotation requests.
-                    suggestions = {c.instance_id:SnapTransform() for c in changes
+                    # An exact rotation never silently snaps. Offer a fully
+                    # validated nearby correction on any frame axis.
+                    suggestions = {c.instance_id:SnapTransform(axes=['right','up','forward']) for c in changes
                                    if any(c.angles) and c.translate_frame_ldu is None
                                    and c.translate_studs is None}
                     if suggestions:
                         suggestion, _, _ = self._snap_transform(model, poses, suggestions, result)
+                        result['suggestion_search'] = {
+                            'axes':['right','up','forward'], 'max_distance_ldu':20,
+                            **suggestion['snap']}
                         if suggestion['valid']:
                             result['suggested_transform'] = resolved(suggestion['changes'])
                         elif suggestion['diagnostic']['reason'] == 'ambiguous_snap':
@@ -814,6 +819,16 @@ class Engine:
             elif snaps and 'alternatives' in result:
                 for alternative in result['alternatives']:
                     alternative['resolved_changes'] = resolved(alternative['changes'])
+            if result['valid']:
+                pivots = {c.instance_id:c.pivot_local_ldu for c in changes if any(c.angles)}
+                for row in result['changes']:
+                    instance = row['instance_id']
+                    if instance in pivots:
+                        pivot = pivots[instance]
+                        final_pose = Pose.from_ldraw(row['position_ldu'], row['rotation_ldraw'])
+                        row.update(pivot_local_ldu=pivot,
+                                   previous_pivot_position_ldu=by_id[instance].pose.point(pivot),
+                                   pivot_position_ldu=final_pose.point(pivot))
             if not result['valid'] or dry_run or not result['changes']:
                 return result
             model.transform_undo = self._registry.piece_rows(model.pieces)

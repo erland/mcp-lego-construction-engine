@@ -995,7 +995,7 @@ lagerantal och stegordning. Exempel på två individuella korrigeringar i ett an
 
 ```json
 {"changes":[
-  {"instance_id":"steering_wheel","rotate_y_deg":180},
+  {"instance_id":"steering_wheel","rotate_y_deg":180,"snap":{"axes":["right","up","forward"]}},
   {"instance_id":"seat","translate_studs":{"backward":1}}
 ],"dry_run":true}
 ```
@@ -1004,8 +1004,15 @@ Ange en signerad kvartsvridning (−270 till +270 grader) runt en av de
 ramrelativa LDraw-axlarna: `rotate_x_deg` (**höger**), `rotate_y_deg`
 (**nedåt**, oförändrad konvention) eller `rotate_z_deg` (**bakåt**).
 Högst en axel får ha en vinkel skild från noll per ändring.
-Standard är delens origo som rotationscentrum. Med `pivot_local_ldu: [x,y,z]`
-kan du välja ett annat centrum i delens **ursprungliga lokala LDraw-koordinater**,
+Standard för en enskild del är mitten av dess lokala geometriska
+begränsningsbox (bounds från den faktiska referensgeometrin). Det undviker
+att exempelvis en rundad 2×3-bit med origo en halv stud från mitten förskjuts
+en hel stud vid 180° rotation. LDraw-origots koordinater kan ändras även
+när bitens geometriska centrum är oförändrat. De returnerade ändringarna
+redovisar `pivot_local_ldu`, `previous_pivot_position_ldu` och
+`pivot_position_ldu` så klienten kan skilja dessa åt.
+Med `pivot_local_ldu: [x,y,z]` kan du välja ett annat centrum i delens
+**ursprungliga lokala LDraw-koordinater** (`[0,0,0]` för tidigare origo-beteende),
 till exempel ett anti-stud-centrum från `preview_part(show_connectors=true)`.
 Axeln är fortfarande ramrelativ, inte delrelativ. Välj den ramaxel som ligger
 längs kopplingsaxeln när du vill vrida runt en befintlig stud. Positiv vinkel
@@ -1102,11 +1109,18 @@ giltig pose behövs ingen sökning. `snap.adjustments` redovisar korrigering
 relativt begärd pose; `resolved_changes` är ett direkt återanvändbart exakt
 anrop vid samma revision, med samma rotationsaxel och pivot samt
 förskjutning från det roterade läget (tom lista betyder ingen mutation). En misslyckad
-strikt rotation utan explicit förskjutning kan ge `suggested_transform`
-med verifierade exakta ändringar, men tillämpar dem aldrig automatiskt.
-Likvärdiga alternativ ger `ambiguous_snap` och högst fyra verifierade
-alternativ med `resolved_changes` (eller `suggested_alternatives` vid strikt
-rotation). Välj en uttryckligen, eller precisera avsikten. Sökningen är begränsad
+strikt rotation utan explicit förskjutning söker även horisontellt, på alla
+tre ramaxlar inom 20 LDU från den begärda posen. `suggestion_search`
+redovisar om sökningen slutfördes. `suggested_transform` innehåller
+verifierade exakta ändringar inklusive använd pivot, men tillämpas aldrig
+automatiskt. Jämför `suggested_alternatives` med `preview_transforms`.
+Vill du tillåta automatisk justering, ange
+`snap: {"axes":["right","up","forward"]}`. Delar med asymmetriska utskott
+kan behöva en sådan korrigering eller en explicit kopplingsbaserad pivot.
+Delmodellers separata gruppivot är oförändrad.
+Likvärdiga alternativ ger `ambiguous_snap` vid explicit snap och högst fyra
+verifierade alternativ med `resolved_changes`. Vid strikt rotation behålls
+ursprunglig diagnostik och motsvarande förslag ges i `suggested_alternatives`. Välj en uttryckligen, eller precisera avsikten. Sökningen är begränsad
 till 256 kandidatgrenar; vid `snap_search_limit` är `snap.complete=false`
 och ingen ändring tillämpas. Sökningen är avgränsad till motorns stödda
 kopplingsfamiljer och ursprunglig byggordning; den bevisar ingen fysisk
