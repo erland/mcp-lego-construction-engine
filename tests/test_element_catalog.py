@@ -52,7 +52,7 @@ class ElementCatalogTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(related['rows'][0]['element_evidence']['related_design_ids'],['3023'])
 
     def test_fail_closed_and_curated_fallback(self):
-        result = self.resolve('100','103','105','106','not-found')
+        result = self.resolve('100','103','105','106','not-found',allow_mold_references=False,allow_partial_inventory=False)
         self.assertEqual([r['status'] for r in result['rows']],
                          ['resolved','unmapped_element_color','ambiguous_id','unresolved_element_part','unknown_id'])
         self.assertIsNone(result['color_inventory'])
@@ -67,7 +67,7 @@ class ElementCatalogTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(offline['element_catalog_status'],'unavailable')
 
     def test_element_mold_requires_opt_in(self):
-        self.assertFalse(self.resolve('107')['complete'])
+        self.assertFalse(self.resolve('107',allow_mold_references=False)['complete'])
         result = self.resolve('107',allow_mold_references=True)
         self.assertTrue(result['complete'],result)
         self.assertEqual(result['rows'][0]['status'],'resolved_approximate')

@@ -12,7 +12,7 @@ class ModelInventory:
         self.mechanics = mechanics
 
     def prepare(self, allowed_parts, inventory, color_inventory, *,
-                allow_mold_references=False, catalog_database=None):
+                allow_mold_references=None, catalog_database=None):
         parts = None if allowed_parts is None else frozenset(allowed_parts)
         if inventory is not None and color_inventory is not None:
             raise ValueError('Choose inventory or color_inventory, not both')
@@ -23,6 +23,8 @@ class ModelInventory:
             ColorInventoryEntry.model_validate(row) for row in color_inventory]
         declared = set(parts or ()) | set(stock or ()) | {row.part_id for row in entries or ()}
         mold_references = {}
+        if allow_mold_references is None:
+            allow_mold_references = entries is not None
         if allow_mold_references:
             if entries is None:
                 raise ValueError('Mold references require finite color_inventory')

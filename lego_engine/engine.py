@@ -46,7 +46,7 @@ class Engine:
         return self._registry.lock
 
     def create_model(self, allowed_parts=None, *, inventory=None, color_inventory=None, name=None, owner=None,
-                     allow_mold_references=False, catalog_database=None):
+                     allow_mold_references=None, catalog_database=None):
         return self._registry.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
             name=name, owner=owner, allow_mold_references=allow_mold_references, catalog_database=catalog_database)
 

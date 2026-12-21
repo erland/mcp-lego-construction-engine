@@ -559,7 +559,7 @@ Varje rad har `source`, `id` (sträng), `quantity` och vid behov `color`
 Alternativt kan hela setets lager hämtas direkt, utan att läsa PDF-listan:
 
 ```json
-{"set_number":"60383","include_spares":false,"allow_mold_references":true}
+{"set_number":"60383"}
 ```
 
 Ange exakt en av `rows` eller `set_number`. Setuppslaget använder senaste
@@ -567,16 +567,15 @@ lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
 antal per Rebrickable-del/färg och använder samma LDraw-identitets- och
 färgregler som CSV-elementuppslag. Lösta kanoniska alias summeras per färg
 endast för setbaserade källrader (inte manuellt inmatade dubletter).
-Max 2048 unika del/färgkombinationer per set, högst 256 kandidater för
-gjutformsuppslag. Svaret inkluderar setversioner och källrader med
+Max 2048 unika del/färgkombinationer per set och för gjutformsuppslag. Svaret inkluderar setversioner och källrader med
 `set_evidence`; `unmapped_set_color`, `unresolved_set_part` och
-`catalog_changed` är explicita felstatusar. Bara `complete=true` ger ett
-färdigt lager; använd det med befintliga `create_model`. Reservdelar
+`catalog_changed` är explicita felstatusar. `ready_to_create=true` ger ett användbart ändligt lager även om
+`complete=false`; använd dess `color_inventory` direkt i `create_model`. Reservdelar
 inkluderas endast med `include_spares:true`.
 
 Täckningsanalys av explicit element-ID använder också CSV-katalogen.
-Setanalysen fortsätter att summera per deltyp och kan använda ungefärliga
-geometrireferenser där strikt lagerimport måste bevara osäkerhet.
+Setanalysen fortsätter att summera per deltyp och redovisa ungefärliga
+geometrireferenser separat.
 
 - `ldraw`: exakt fil-ID (valfritt .dat). Motsvarande alias/flyttar normaliseras
   till den kanoniska lageridentiteten.
@@ -602,13 +601,17 @@ Svaret bevarar ursprunglig rad, antal, källbelägg, matchande fil-ID:n och stat
 `unmapped_element_color`, `unresolved_element_part` eller
 `duplicate_combination`. Max 256 manuellt angivna rader per anrop. Två manuella rader för samma
 kanoniska del/färg markeras båda som dublett; om de faktiskt avser olika
-fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
-`resolved` returneras en färdig `color_inventory` för `create_model`.
-Vid fel returneras null i stället för en partiell import. Ingen modell
-skapas eller ändras av uppslagningen.
+fysiska exemplar, slå ihop antal avsiktligt. Standard är `allow_partial_inventory:true` och `allow_mold_references:true`.
+Vid partiell upplösning innehåller lagret endast accepterade rader,
+`inventory_summary` visar rad- och antalssummor och `omitted_rows` listar
+utelämnade rader med orsak. `complete` är fortfarande false om något saknas.
+Ingen användbar positiv delmängd, ändrad katalogversion eller blockerat
+partiellt läge ger null; använd aldrig obegränsat lager som fallback.
+Strikt läge: sätt båda flaggorna till false. Ingen modell skapas eller ändras
+av uppslagningen.
 
-**Valfritt approximativt geometriskt stöd.** Anropa `resolve_inventory` med
-`allow_mold_references: true` för att tillåta direkta Rebrickable M-relationer
+**Approximativt geometriskt stöd som standard.** `resolve_inventory` har
+`allow_mold_references: true` som standard för att tillåta direkta Rebrickable M-relationer
 när originalets geometri saknas, även för CSV-baserade element-ID:n.
 Samma flagga tillåter en unik direkt namngiven kanonisk LDraw-geometri
 i en Rebrickable-dels designfamilj när minst ett design-ID saknar LDraw-geometri.
@@ -646,8 +649,10 @@ fysiska källfärgen (annars `assembly_color_conflict`); samma spärr gäller
 vid modellskapande. Detta stöd är inte artikulation, flexibla delar eller
 godtycklig rekonstruktion av flerfärgade/tryckta minifigurdelar.
 Rader med status `resolved_approximate`
-kan då ingå i en komplett import. Använd svarets `color_inventory` och
-`allow_mold_references` i `create_model`. Exempelvis kan
+kan ingå i både komplett och partiell import. Använd svarets
+`color_inventory` i `create_model` när `ready_to_create=true`. Vid ändligt
+färglager tillåts referenser som standard; sätt `allow_mold_references:false`
+för strikt modellskapande. Exempelvis kan
 `rebrickable:67688` använda 4488 som LDraw-geometri. Använd det returnerade
 original-ID:t vid placering, inte 4488. Den lokala katalogen kontrolleras
 på nytt vid skapande, och referensen sparas med modellen. Exakta delar
@@ -656,8 +661,7 @@ visar referensen; MPD använder den tillgängliga .dat-filen och ett
 provenienskommando för varje approximerad del. Motorns BOM behåller
 original-ID; en fristående MPD-läsares dellista kan visa referensnumret.
 Fysisk passform är inte verifierad. `preview_part` kan ta modell-ID för
-att visa den modellbundna referensen. Utan uttryckligt val ändras inte
-exakt inventarieupplösning. Se [modellbyggande med gjutformsreferenser](docs/mold-build-inventory.md).
+att visa den modellbundna referensen. Exakt lösta rader behåller företräde. Se [modellbyggande med gjutformsreferenser](docs/mold-build-inventory.md).
 
 **Källor och begränsningar (2026-12-19):** [LDraws delnummerstandard](https://www.ldraw.org/part-number-spec.html)
 skiljer design- och Element ID; LDraw har ingen generell färgspecifik

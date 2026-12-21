@@ -1,11 +1,11 @@
-# Valbart modellbyggande med approximativa geometrireferenser
+# Modellbyggande med approximativa geometrireferenser
 
 ## Kontrakt
 
-Exakt inventarieupplösning förblir standard. LLM/användare kan uttryckligen
-välja approximativ geometri i MCP:
+Exakt identitet har företräde. Approximativa referenser och partiellt
+ändligt lager är standard i MCP; strikt läge väljs med båda flaggorna false:
 
-1. `resolve_inventory(rows=[...], allow_mold_references=true)` läser den
+1. `resolve_inventory(rows=[...])` läser den
    lokala Rebrickable-katalogen. Oupplösta Rebrickable-, element- och
    setrader kan få status `resolved_approximate` via direkta M-regler,
    belagd samma-delfamilj av design-ID:n, styrkta äldre designreferenser,
@@ -32,8 +32,11 @@ välja approximativ geometri i MCP:
    Tryckförälderns geometri saknar originaltryck; evidensfältet
    `rendered_decoration: omitted` gör detta synligt. Förhandsvisningens
    metadata anger även `decoration_omitted_count` för synliga instanser.
-2. Vid komplett upplösning, använd `color_inventory` och
-   `allow_mold_references` från svaret i `create_model`. Servern väljer
+2. Vid `ready_to_create=true`, använd `color_inventory` från svaret i
+   `create_model`. Rapportera `omitted_rows` och `inventory_summary`.
+   `complete=false` kan betyda användbart partiellt lager, aldrig att
+   olösta delar har accepterats. Ändlig färginventering aktiverar tillåtna
+   referenser som standard; uttryckligt false väljer strikt läge. Servern väljer
    och validerar geometrin på nytt; klienten kan inte injicera en donator.
 3. Använd `part_id` från `list_parts` i alla bygganrop. En approximerad
    del har ett fysiskt, källspecificerat ID som `rebrickable:67688`, och
@@ -60,12 +63,13 @@ Den lokalt importerade CSV-katalogen gav tillgängliga referenser för
 42947 -> 18892. Tvetydiga 3660 förblir utan approximation.
 Test med faktisk geometri: bygg en modell med 67688, anslut en
 vanlig bricka och exportera original-ID separat från geometrin.
-Automatiska tester verifierar opt-in, tvetydighet, misslyckad import,
+Automatiska tester verifierar standardläge och strikt läge, tvetydighet, misslyckad import,
 separat lager, byte, undo, återläsning utan katalog, modellkopiering,
 ägarisolering, bild och MCP-transport. Isolerad PostgreSQL verifieras
 i GitHub CI.
 
 Fysisk utbytbarhet eller fullständiga kopplingar garanteras inte.
 Hela setinventariet kan hämtas via `resolve_inventory(set_number=...)`.
-Endast fullständig upplösning ger ett modellskapande lager; information
-om olösta rader behålls. Tryckreferenser garanterar inte visuell likhet.
+Partiellt lager tillåts endast med positiv accepterad mängd och utan
+upptäckt katalogversionskonflikt. Utelämnade rader redovisas av uppslagningen
+och ingår inte i modellens lager. Tryckreferenser garanterar inte visuell likhet.

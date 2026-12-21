@@ -70,7 +70,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. Use find_construction_options when the part is not known; it searches available part/color and checked placement together. Use find_build_steps for up to eight mixed exact and searched parts with earlier anchor_ref, then preview_build_steps and commit the selected exact parts using build_step. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
-        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable geometry (mould/design variants, corroborated legacy aliases, colour-specific rigid assemblies or undecorated print parents) use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
+        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. For a known set call resolve_inventory(set_number=...). Both approximation and partial inventory are enabled by default. When ready_to_create=true, use the returned color_inventory directly even if complete=false; report omitted_rows and approximate references and continue building with finite stock. Never silently change to unlimited inventory. Set both flags false for strict all-exact resolution. Keep returned rebrickable: IDs for placement and stock; create_model defaults to accepting validated approximations for finite color_inventory. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
@@ -170,7 +170,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                      inventory: dict[str, InventoryQuantity] | None = None,
                      name: str | None = None,
                      color_inventory: list[ColorInventoryEntry] | None = None,
-                     allow_mold_references: bool = False) -> dict[str, object]:
+                     allow_mold_references: bool | None = None) -> dict[str, object]:
         """Create a model with an optional allowlist and finite inventory.
 
         inventory maps exact supported part IDs to available quantities across
@@ -180,7 +180,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         (not 16/24). Quantities are per canonical part/color; duplicate canonical
         entries (including aliases) are rejected. Missing combinations have zero
         stock. Do not mix the two inventory formats. Omit both for unlimited counts.
-        Set name to identify the model in the web portal. With allow_mold_references=true,
+        Set name to identify the model in the web portal. Approximate references
+        default to enabled for finite color_inventory (set false to require exact
+        native IDs). Without color_inventory the default is unchanged. With allow_mold_references=true,
         missing rebrickable:<id> rows in color_inventory may use a unique server-
         validated direct mould, same-part design-family, corroborated legacy variant,
         colour-specific rigid assembly or undecorated direct print-parent geometry;
@@ -266,8 +268,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                              idempotentHint=True, openWorldHint=False))
     def resolve_inventory(rows: Annotated[list[InventoryReference],
                                          Field(min_length=1, max_length=MAX_IMPORT_ROWS)] | None = None,
-                          allow_mold_references: bool = False,
-                          set_number: str | None = None, include_spares: bool = False) -> dict[str, object]:
+                          allow_mold_references: bool = True,
+                          set_number: str | None = None, include_spares: bool = False,
+                          allow_partial_inventory: bool = True) -> dict[str, object]:
         """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
 
         Provide either rows (source, id, quantity, optional LDraw color) or set_number.
@@ -278,8 +281,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         sources require explicit LDraw color. Unmapped element colours are
         reported, never guessed. Unknown, ambiguous, unsupported,
         conflicting and duplicate combinations are reported individually. Do not
-        guess a match. Only complete=true returns a color_inventory array ready
-        for create_model. With allow_mold_references=true, unknown Rebrickable IDs,
+        guess a match. By default both allow_mold_references and allow_partial_inventory
+        are true. Use ready_to_create (not complete) to decide whether color_inventory
+        is usable. complete=false with partial_inventory=true means some parts are
+        omitted; report omitted_rows and inventory_summary, then build with the
+        finite accepted stock. Never switch to unlimited inventory. No usable
+        stock or a changed catalog snapshot yields ready_to_create=false.
+        For strict all-exact import set both flags false. With allow_mold_references=true, unknown Rebrickable IDs,
         CSV-backed element IDs and set rows can resolve as resolved_approximate
         through a direct CSV mould relation, a unique native geometry linked to the
         same Rebrickable part, a corroborated directly named native variant whose
@@ -296,6 +304,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         owner()
         return resolve_inventory_rows(engine, rows, set_number=set_number, include_spares=include_spares,
                                       allow_mold_references=allow_mold_references,
+                                      allow_partial_inventory=allow_partial_inventory,
                                       database=catalog_refresh.database)
 
     @server.tool(structured_output=False, meta=tool_meta,

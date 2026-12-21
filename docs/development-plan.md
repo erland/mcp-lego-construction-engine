@@ -270,11 +270,24 @@ optimering; praktisk nyttokontroll hör till D.
 - **Avgränsning:** ingen global aliasändring, ingen ny mekanik,
   ingen artikulation, inte flerfärgade ben, tryckt torso eller snöre.
 
+### DEV-075 – Byggbart ändligt lager som standard
+
+- **Mål:** påbörja byggande med verifierat eller belagt approximativt lager även
+  när några delar saknas, utan att klienten behöver konstruera ett eget lager.
+- **Omfattning:** båda flaggorna i resolve_inventory har standard true;
+  complete behåller sin betydelse, ready_to_create styr byggbarhet och
+  omitted_rows/inventory_summary visar omfattningen. create_model tillåter
+  belagda referenser som standard vid ändligt färglager.
+- **Verifiering:** strikt och partiellt läge, tomt lager, dubletter, versionskonflikt,
+  MCP-schema och direkt modellskapande samt verkliga set 60383/60312.
+- **Avgränsning:** ingen obegränsad fallback, ingen ny mekanik eller ändring
+  av Coverage. Klienter som kräver complete måste använda ready_to_create.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-074 efter DEV-073; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-075 efter DEV-074; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

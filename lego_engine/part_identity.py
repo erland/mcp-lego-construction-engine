@@ -147,8 +147,8 @@ MAX_SET_IMPORT_ROWS = 2048
 
 
 def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=False,
-                      allow_mold_references=False, database=None):
-    """Emit a create_model-ready payload only if all rows resolve unambiguously."""
+                      allow_mold_references=True, allow_partial_inventory=True, database=None):
+    """Resolve inventory; return finite accepted stock and explicit exclusions."""
     if (rows is None) == (set_number is None):
         raise ValueError('Provide exactly one of rows or set_number')
     if include_spares and set_number is None:
@@ -174,8 +174,9 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             [r.id.strip().casefold() for r in inputs if r.source=='element'], database)
         results = [resolve_row(engine,row,element_rows=catalog.get(row.id.strip().casefold()) if row.source=='element' else None,
                                catalog_status=catalog_status,imported_at=imported_at) for row in inputs]
+    approximation_catalog_status = None
     if allow_mold_references:
-        from .mold_inventory import PREFIX, resolve_mold_references, source_id
+        from .mold_inventory import PREFIX, resolve_mold_references, source_id, CatalogUnavailableError
         from .design_variants import METHOD as DESIGN_METHOD
         from .print_inventory import METHOD as PRINT_METHOD
         from .legacy_variants import METHOD as LEGACY_METHOD
@@ -202,7 +203,17 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
                     and bool(r.get('set_evidence') or r.get('element_evidence')))
         eligible = [(r,*mold_source(r)) for r in results if eligible_row(r)]
         eligible = [(r,i,c) for r,i,c in eligible if i and source_id(PREFIX+i) is not None]
-        evidence = resolve_mold_references(engine.mechanics,[i for _,i,_ in eligible],database=database)
+        try:
+            evidence = resolve_mold_references(engine.mechanics,[i for _,i,_ in eligible],database=database)
+        except CatalogUnavailableError:
+            # Offline exact lookup still works. Never silently treat a missing
+            # catalog as evidence of equivalence or mix a changed snapshot.
+            evidence = {}
+            approximation_catalog_status = 'unavailable'
+            for row,_,_ in eligible:
+                info = row.get('set_evidence') or row.get('element_evidence',{})
+                if info.get('source')=='rebrickable_csv':
+                    row['status'] = 'catalog_changed'
         for row, identifier, color in eligible:
             part_id = PREFIX + identifier
             if part_id not in evidence:
@@ -246,14 +257,37 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             row['status'] = 'duplicate_combination'
     complete = all(r['status'] in resolved for r in results)
     # Set rows are independent physical catalog records, not user-entered
-    # duplicates. Sum proven canonical aliases per physical color.
+    # duplicates. Sum proven canonical aliases per physical color. All manual
+    # duplicates have already been rejected; never choose one or double count.
+    accepted = [r for r in results if r['status'] in resolved]
+    omitted = [r for r in results if r['status'] not in resolved]
     stock = Counter()
-    if complete:
-        for r in results:
-            stock[r['part_id'],r['color']] += r['quantity']
+    for r in accepted:
+        stock[r['part_id'],r['color']] += r['quantity']
+    accepted_quantity = sum(stock.values())
+    omitted_quantity = sum(r['input']['quantity'] for r in omitted)
+    catalog_changed = any(r['status']=='catalog_changed' for r in omitted)
+    # A partial result is safe only when it contains usable stock and no
+    # mixed catalog snapshot. Complete retains its original literal meaning.
+    partial = not complete and allow_partial_inventory and accepted_quantity > 0 and not catalog_changed
+    ready = complete or partial
+
+    def omission(r):
+        source = r.get('set_evidence') or r.get('element_evidence',{})
+        return {'input':r['input'], 'status':r['status'],
+                **{k:source[k] for k in ('color_id','color_name','ldraw_color') if k in source},
+                **({'part_id':r['part_id']} if 'part_id' in r else {})}
+
     return {'mapping_version':element_mapping()['version'], 'complete':complete,
+            'ready_to_create':ready, 'partial_inventory':partial,
+            'allow_partial_inventory':allow_partial_inventory,
+            'inventory_summary':{'requested_rows':len(results), 'accepted_rows':len(accepted),
+                'omitted_rows':len(omitted), 'requested_quantity':accepted_quantity+omitted_quantity,
+                'accepted_quantity':accepted_quantity,'omitted_quantity':omitted_quantity},
+            'omitted_rows':[omission(r) for r in omitted],
+            **({'approximation_catalog_status':approximation_catalog_status} if approximation_catalog_status else {}),
             **({'set_inventory':set_info} if set_info is not None else {}),
             **({'element_catalog_status':catalog_status,'element_catalog_imported_at':imported_at} if catalog_status!='not_requested' else {}), 'rows':results,
-            'allow_mold_references': any(r['status']=='resolved_approximate' for r in results),
+            'allow_mold_references': any(r['status']=='resolved_approximate' for r in accepted),
             'color_inventory':([{'part_id':p,'color':c,'quantity':q} for (p,c),q in stock.items()]
-                               if complete else None)}
+                               if ready else None)}

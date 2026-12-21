@@ -52,7 +52,7 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
 
     def test_explicit_opt_in_and_conservative_candidates(self):
         rows = [dict(source='rebrickable',id='67688',color=4,quantity=2)]
-        exact = resolve_inventory(self.e, rows)
+        exact = resolve_inventory(self.e, rows,allow_mold_references=False)
         self.assertFalse(exact['complete'])
         result = resolve_inventory(self.e, rows, allow_mold_references=True, database=self.database)
         self.assertTrue(result['complete'])
@@ -60,7 +60,7 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(result['rows'][0]['status'],'resolved_approximate')
         self.assertEqual(result['color_inventory'],[stock(SOURCE,2)])
         with self.assertRaisesRegex(ValueError,'Unsupported parts'):
-            self.e.create_model(color_inventory=result['color_inventory'])
+            self.e.create_model(color_inventory=result['color_inventory'],allow_mold_references=False)
         for bad in ('conflict','chain','exact','unknown'):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,'Unsupported parts'):
                 self.create([stock('rebrickable:'+bad)])

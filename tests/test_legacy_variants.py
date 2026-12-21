@@ -46,7 +46,7 @@ class LegacyVariantTest(FixtureMixin, unittest.TestCase):
         return resolve_inventory(self.e,database=self.database,**kwargs)
 
     def test_set_and_parent_from_legacy_alias(self):
-        self.assertFalse(self.resolve(set_number='42')['complete'])
+        self.assertFalse(self.resolve(set_number='42',allow_mold_references=False)['complete'])
         r=self.resolve(set_number='42',allow_mold_references=True)
         self.assertTrue(r['complete'],r)
         rows={x['part_id']:x for x in r['rows']}
@@ -75,7 +75,7 @@ class LegacyVariantTest(FixtureMixin, unittest.TestCase):
         # keeps its strict result. This step only handles missing identities.
         for element in ('101','102'):
             inp=[dict(source='element',id=element,quantity=1)]
-            a=self.resolve(rows=inp)
+            a=self.resolve(rows=inp,allow_mold_references=False)
             b=self.resolve(rows=inp,allow_mold_references=True)
             self.assertTrue(a['complete'],a)
             self.assertEqual(a['color_inventory'],b['color_inventory'])
