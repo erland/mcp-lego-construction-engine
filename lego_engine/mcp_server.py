@@ -47,6 +47,14 @@ ModelView = Literal['isometric','opposite','top','bottom','positive_x','negative
 InventoryQuantity = Annotated[int, Field(strict=True, ge=0)]
 
 
+def preview_response(info, images=()) -> list[TextContent | ImageContent]:
+    """Emit standard MCP content blocks, with an explicit server-side image count."""
+    blocks = [Image(data=data, format='png').to_image_content() for data in images]
+    metadata = {**info, 'image_count':len(blocks),
+                'image_mime_type':'image/png' if blocks else None}
+    return [TextContent(type='text', text=json.dumps(metadata)), *blocks]
+
+
 def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh=None) -> FastMCP:
     thumbnails = ThumbnailCache()
     catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
@@ -76,6 +84,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Do not guess mounting height from part bounds or studs: use null for uncertain coordinate axes (e.g. position_ldu=[0,null,-80]); use preferred_position_ldu or preferred_position_frame_ldu for estimated coordinates. Both also work in placement for find_construction_options and find_build_steps. If an exact search returns suggestions, retry a suggested pose before mounting. Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
+        'All preview tools return a JSON metadata text item followed by actual PNG image items, not structuredContent. Inspect the returned image items by type=image (standard MCP content; a client wrapper may expose them as content_items). image_count is the number emitted by the server, not proof the client saw them. If image_count is positive but you see no image, inspect the client image items and retry one view before reporting visual inspection unavailable. Do not claim visual verification from metadata alone. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
@@ -323,17 +332,20 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         and preview color (neutral if omitted for legacy/unlimited inventory).
         Each tile has independent scale, not suitable for measuring relative size.
         At most six catalog results per page. No parts are mounted.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         rows = engine.list_parts(model_id, query, category, limit, offset,
                                  minimum_quantity=minimum_quantity, color=color, owner=owner())
         if not rows:
-            return [TextContent(type='text', text=json.dumps({'rows':[], 'offset':offset, 'view':view}))]
+            return preview_response({'rows':[], 'offset':offset, 'view':view})
         with thumbnails.lock:
             entries, data = catalog_comparison(engine, rows, view=view, color=16 if color is None else color)
         info = {'rows':entries, 'offset':offset, 'view':view, 'independent_scale':True,
                 'image_number':1, 'width':struct.unpack_from('>I',data,16)[0],
                 'height':struct.unpack_from('>I',data,20)[0]}
-        return [TextContent(type='text', text=json.dumps(info)), Image(data=data, format='png').to_image_content()]
+        return preview_response(info, [data])
 
     @server.tool(structured_output=True, meta=tool_meta)
     def create_submodel(model_id: str, expected_revision: int, name: str | None = None) -> dict[str, object]:
@@ -452,6 +464,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         Pass alternatives as arrays of exact parts, e.g. each find_build_steps
         alternative's parts array. Returns common-scale PNG contact sheets.
         Commit the chosen parts array with build_step at the same revision.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         base, rows = engine.build_step_preview_snapshot(model_id,expected_revision,alternatives,owner=owner())
         requested = views or ['isometric']
@@ -464,8 +479,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                            'width':struct.unpack_from('>I',data,16)[0],
                            'height':struct.unpack_from('>I',data,20)[0]}
                           for i,data in enumerate(images.values())]}
-        return [TextContent(type='text',text=json.dumps(info)),
-                *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+        return preview_response(info, images.values())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16, include_change_summary: bool = False) -> dict[str, object]:
@@ -789,6 +803,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         two images. selection can highlight up to 16 selected/recent instances with
         numbered x-ray labels, hide up to 64 instances visually, select whole parts
         intersecting focus_bounds_ldu, and show known connectors on highlighted parts.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         subject = owner()
         snapshot = engine.inspect_model(model_id, owner=subject)
@@ -810,8 +827,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                'width':struct.unpack_from('>I',images[r],16)[0],
                                'height':struct.unpack_from('>I',images[r],20)[0]}
                               for i,(v,r) in enumerate(zip(requested,resolved_views))]}
-            return [TextContent(type='text',text=json.dumps(info)),
-                    *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+            return preview_response(info, images.values())
         resolved = resolve_view(view, frame_data)
         data = thumbnails.get(engine, model_id, expected_revision, subject, resolved, detailed=True, model_directions=True)
         width, height = struct.unpack_from('>2I', data, 16)
@@ -820,8 +836,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                 'reference_frame':frame_data, 'ldraw_view':resolved,
                 **reference_preview_notice(snapshot['pieces']),
                 **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
-        return [TextContent(type='text', text=json.dumps(info)),
-                Image(data=data, format='png').to_image_content()]
+        return preview_response(info, [data])
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -840,6 +855,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         New geometry is highlighted pink and existing geometry muted gray by default;
         disable either option to see original colours. Use add_part or add_placement_pair
         or add_submodel with the selected ID after inspection. No model or revision is changed.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         base, alternatives = engine.placement_preview_snapshot(
             model_id, expected_revision, placement_ids, owner=owner())
@@ -872,8 +890,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                             'width': struct.unpack_from('>I', data, 16)[0],
                             'height': struct.unpack_from('>I', data, 20)[0]}
                            for i, (view, data) in enumerate(images.items())]}
-        return [TextContent(type='text', text=json.dumps(info)),
-                *[Image(data=data, format='png').to_image_content() for data in images.values()]]
+        return preview_response(info, images.values())
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -887,6 +904,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         final poses are rendered; invalid/ambiguous alternatives retain diagnostics.
         Images share framing and labels use the original alternative number. Changed
         instances are highlighted; no revision, inventory or candidate is changed.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         base, results = engine.transform_preview_snapshot(model_id,expected_revision,alternatives,owner=owner())
         reference = base['reference_frame']
@@ -912,8 +932,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                'width':struct.unpack_from('>I',images[r],16)[0],
                                'height':struct.unpack_from('>I',images[r],20)[0]}
                               for i,(v,r) in enumerate(zip(requested,resolved))]
-        return [TextContent(type='text',text=json.dumps(info)),
-                *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+        return preview_response(info, images.values())
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -926,6 +945,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
         Invalid transforms return diagnostics without an image; no changes
         are committed. The intended transform can then be applied explicitly.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         result,snapshot = engine.submodel_transform_preview_snapshot(
             model_id,expected_revision,submodel_id,transform,owner=owner())
@@ -948,8 +970,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                'width':struct.unpack_from('>I',images[r],16)[0],
                                'height':struct.unpack_from('>I',images[r],20)[0]}
                               for i,(v,r) in enumerate(zip(requested,resolved))]
-        return [TextContent(type='text',text=json.dumps(info)),
-                *[Image(data=data,format='png').to_image_content() for data in images.values()]]
+        return preview_response(info, images.values())
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -974,6 +995,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         Rebrickable part; the image and connectors describe its reference.
         Missing connector metadata is reported, not inferred; this does not prove
         physical fit. Use preview_placements to inspect a specific candidate.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper;
+        metadata alone is not visual evidence. A zero count means no image emitted.
         """
         subject = owner()
         geometry_id, evidence = part_id, {}
@@ -993,8 +1017,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         info['images'] = [{'view':view, 'image_number':i+1, 'width':struct.unpack_from('>I',data,16)[0],
                            'height':struct.unpack_from('>I',data,20)[0]}
                           for i,(view,data) in enumerate(images.items())]
-        return [TextContent(type='text', text=json.dumps(info)),
-                *[Image(data=data, format='png').to_image_content() for data in images.values()]]
+        return preview_response(info, images.values())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def export_model(model_id: str, expected_revision: int) -> dict[str, object]:
