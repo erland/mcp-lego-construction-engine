@@ -1,4 +1,4 @@
-"""Recover stud sockets on partial-wall tiles/wedges and recessed curved slopes.
+"""Recover stud sockets on partial-wall tiles/wedges and recessed mounting planes.
 
 Use the nominal stud grid and the actual flattened LDraw mesh, including
 mirrored references and patterned subparts. No part-ID profiles.
@@ -17,6 +17,8 @@ STUD_RADIUS = 6.0
 CONTACT_TOLERANCE = 0.5
 RAY_COUNT = 16
 BRICK_HEIGHT = 24.0
+PLATE_HEIGHT = 8.0
+RECESSED_PLATE_SOURCE = 'cavity:recessed_plate_grid'
 
 
 def grid_centres(low, high):
@@ -162,6 +164,39 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False, de
                                       deep_bottom=deep_bottom))
 
 
+def recessed_plate_sockets(service, info):
+    """Recover recessed standard plate seats on an existing top-stud lattice.
+
+    Each candidate is one plate below an actual upward stud, not just
+    any open space under a protruding flange. The full flattened mesh
+    must independently prove a bearing face, entry, roof and radial grip.
+    Existing lowest-plane and offset tube connectors remain untouched.
+    """
+    if info.shape.bounds is None:
+        return ()
+    bottom = info.shape.bounds[1][1]
+    existing = {c.position for c in info.connectors
+                if c.kind == 'anti_stud' and c.axis[1] > .99}
+    candidates = {(x,y+PLATE_HEIGHT,z) for c in info.connectors
+                  if c.kind == 'stud' and c.axis[1] < -.99
+                  for x,y,z in (c.position,) if y+PLATE_HEIGHT < bottom-1e-6}
+    candidates -= existing
+    if not candidates:
+        return ()
+    walker, _ = service.walker()
+    walk = walker.walk(info.name)
+    if not walk.found or walk.missing or walk.cycles:
+        return ()
+    mesh = walk.mesh
+    bottom = mesh.bottom()
+    if bottom is None:
+        return ()
+    return tuple(make('anti_stud',(x,y,z),(0,1,0),source=RECESSED_PLATE_SOURCE)
+                 for x,y,z in sorted(candidates)
+                 if y < bottom-1e-6 and supported_socket(mesh,x,y,z,bottom,partial=True))
+
+
+
 def clears_lower_stud(info, pose, stud):
     """A stud below a proven recessed socket does not reach its mounting face.
 
@@ -177,7 +212,7 @@ def clears_lower_stud(info, pose, stud):
     axis = inverse.direction(stud.axis)
     if axis[1] > -1 + 1e-8:
         return False
-    return any(c.kind == 'anti_stud' and c.source == 'cavity:curved_grid'
+    return any(c.kind == 'anti_stud' and c.source in {'cavity:curved_grid', RECESSED_PLATE_SOURCE}
                and c.axis[1] > 1 - 1e-8
                and c.position[1] < info.shape.bounds[1][1] - 1e-6
                and abs(x - c.position[0]) < 1e-6

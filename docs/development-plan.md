@@ -344,11 +344,30 @@ optimering; praktisk nyttokontroll hör till D.
   lager eller grupptillhörighet; begränsad kopplingsbaserad sökning
   (4096 förslag, 64 slutposer), ingen commit vid ofullständighet.
 
+### DEV-080 – Upphöjda undersidesfästen på konsoler
+
+- **Mål:** komplettera delvis identifierade konsoler där en låg och en
+  hög monteringsyta har separata undersidesfästen.
+- **Omfattning:** inom kategorin Bracket används verifierade toppstuds
+  som kandidater en platta under sin egen monteringsyta. Endast
+  verkligt försänkta platser med stöd från hela LDraw-meshen (fri
+  insticksvolym, tak, anläggningsyta och omslutande väggkontakt) godtas.
+  Återanvänd samma geometriprov som för försänkta slopes. Befintliga
+  native- och boxprofiler bevaras; ingen partspecifik implementation.
+- **Verifiering:** 33 nya fästen hos tio katalogdeltyper i aktuell
+  LDraw-version, mekanisk verifiering per fäste, 73562 med 0°/180°
+  samt 18671/5712 med stöd på två nivåer; MCP-preview, sökning,
+  diagnos, commit och negativa kollisions-/höjdprov.
+- **Avgränsning:** standardplattans höjd och kända toppstuds inom
+  Bracket, inte en komplett detektor för godtycklig undersidesgeometri.
+  Ingen ändring av solidkollisionsregler; 73562:s nederdel kan fortsatt
+  avvisas vid andra stödgeometrier.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-079 efter DEV-078; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-080 efter DEV-079; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

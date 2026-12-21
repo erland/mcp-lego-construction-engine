@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-079
+  recommended: DEV-080
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1250,12 +1250,35 @@ steps:
       horizontal_and_vertical_group_snap_preview_replay: passed
       ambiguous_and_budget_limit_no_commit: passed
       dependent_parts_and_undo: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 7dbe09217d3a8b4f9fe3fa279ff41cf6afabe670
+      workflow_run: 50903699909
+      merged_commit: f1dd07b080d82fa9bbb7ad03dfacc07be1d603f5
+      main_workflow_run: 50905037313
+      main_workflow_status: in_progress
     limitations:
       bounds_in_first_member_frame: true
       group_snap_connector_proposal_budget: 4096
       group_snap_pose_check_budget: 64
       explicit_snap_required_for_automatic_shift: true
+      live_builder_acceptance: pending
+
+  DEV-080:
+    title: Upphöjda undersidesfästen på konsoler
+    status: in_progress
+    verification:
+      focused_regression_37: passed
+      catalog_brackets_checked: 45
+      new_connector_part_types: 10
+      additional_individually_verified_sockets: 33
+      real_73562_preview_search_and_commit_0_180: passed
+      simultaneous_lower_and_upper_18671_5712: passed
+      wrong_height_and_bottom_holder_collision_rejected: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      bracket_category_standard_plate_height_only: true
+      native_connectors_retained: true
+      physical_build_not_verified: true
       live_builder_acceptance: pending
 
   DEV-067:
