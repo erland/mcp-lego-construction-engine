@@ -46,6 +46,14 @@ def piece_bounds(engine, piece):
     return placed_box(pose,info.shape.bounds) if info.shape.bounds is not None else None
 
 
+def reference_preview_notice(pieces):
+    """Warn when the rendered geometry or printed appearance is approximate."""
+    omitted = sum(p.get('mechanical_reference', {}).get('rendered_decoration') == 'omitted'
+                  for p in pieces)
+    return {**({'geometry_approximate': True} if any(p.get('geometry_approximate') for p in pieces) else {}),
+            **({'rendered_decoration': 'omitted', 'decoration_omitted_count': omitted} if omitted else {})}
+
+
 def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None, recent=0,
                  show_connectors=False, new_pieces=(), dim=False):
     """Select whole instances intersecting the LDraw region (not a geometric cut)."""
@@ -118,7 +126,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
                             highlight_ids=highlight_ids+[p['instance_id'] for p in additions if p.get('_highlight',True)])
     meta = {'labels':labels,'hidden_instance_ids':hide_ids,'focus_bounds_ldu':bounds,
             'visible_count':len(visible),'unknown_bounds':unknown,
-            **({'geometry_approximate':True} if any(p.get('geometry_approximate') for p in visible) else {}),
+            **reference_preview_notice(visible),
             'candidate_markers':[{'instance_id':p['instance_id'],'candidate_piece_number':i+1,
                                   'part_id':p['part_id']} for i,p in enumerate(additions)],'connector_markers':connectors,
             'connector_markers_truncated':total>len(connectors),'unknown_connector_instances':unknown_connectors,

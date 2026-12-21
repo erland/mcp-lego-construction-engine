@@ -232,7 +232,11 @@ def export_lines(engine, model):
         part = engine._catalog_part(model, piece.part_id).ldraw_id
         lines = []
         if piece.part_id in model.mold_references:
-            lines.append(f'0 !LEGO_ENGINE MOLD_REFERENCE {piece.part_id} {part} APPROXIMATE')
+            reference = model.mold_references[piece.part_id]
+            if reference.get('rendered_decoration') == 'omitted':
+                lines.append(f'0 !LEGO_ENGINE PRINT_REFERENCE {piece.part_id} {part} APPROXIMATE DECORATION_OMITTED')
+            else:
+                lines.append(f'0 !LEGO_ENGINE MOLD_REFERENCE {piece.part_id} {part} APPROXIMATE')
         lines.append(f'1 {piece.color} {transform(pose)} {part}.dat')
         return lines
 

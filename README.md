@@ -607,7 +607,7 @@ fysiska exemplar, slå ihop antal avsiktligt. Endast när alla rader är
 Vid fel returneras null i stället för en partiell import. Ingen modell
 skapas eller ändras av uppslagningen.
 
-**Valfritt approximativt gjutformsstöd.** Anropa `resolve_inventory` med
+**Valfritt approximativt geometriskt stöd.** Anropa `resolve_inventory` med
 `allow_mold_references: true` för att tillåta direkta Rebrickable M-relationer
 när originalets geometri saknas, även för CSV-baserade element-ID:n.
 Samma flagga tillåter en unik direkt namngiven kanonisk LDraw-geometri
@@ -617,6 +617,15 @@ geometri; även uttryckliga Rebrickable-nyckelord måste överensstämma.
 Ingen gissning utifrån enbart lika delnummer, ingen vald geometri vid
 konflikt. Belägget `rebrickable_design_variant_reference` sparas som
 approximativ geometri med separat fysisk lageridentitet.
+En entydig direkt Rebrickable P-relation till en otryckt grunddel kan
+också användas om tryckvariantens egna LDraw-referenser saknas.
+Grunddelens explicita Rebrickable- och tillgängliga designreferenser över
+alla färger måste peka på en enda stödd geometri; en motstridig native
+identitet, flera tryckföräldrar eller en tryckkedja godtas inte.
+Belägget `rebrickable_print_parent` innehåller `rendered_decoration: omitted`.
+Förhandsvisning och MPD visar **den otryckta grunddelen**, inte originaltrycket;
+förhandsvisningens metadata anger antal synliga delar utan originaldekor.
+Originalets ID, färg och antal bevaras i motorns BOM.
 Rader med status `resolved_approximate`
 kan då ingå i en komplett import. Använd svarets `color_inventory` och
 `allow_mold_references` i `create_model`. Exempelvis kan

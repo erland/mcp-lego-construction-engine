@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-071
+  recommended: DEV-072
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1013,7 +1013,7 @@ steps:
 
   DEV-070:
     title: Direkt setinventarium och gemensamt kataloguppslag
-    status: in_progress
+    status: completed
     verification:
       local_regression_total: 231
       local_regression_skipped: 15
@@ -1032,7 +1032,7 @@ steps:
       workflow_run: 50680822803
       merged_commit: 51379324c55bb212992786fb23eb6c82af0314ce
       main_workflow_run: 50689112925
-      main_workflow_status: pending
+      main_workflow_status: passed
     limitations:
       offline_curated_fallback_retained: true
       coverage_set_aggregate_policy_preserved: true
@@ -1040,24 +1040,53 @@ steps:
 
   DEV-071:
     title: Approximativ geometri inom samma Rebrickable-designfamilj
-    status: in_progress
+    status: completed
     verification:
       local_design_set_mold_focused_11: passed
       local_design_variant_tests_3: passed
-      local_regression: pending
+      local_regression: passed
+      local_regression_total: 234
+      local_regression_skipped: 15
       real_60383_part_color_rows: 55
       real_60383_exact_rows: 45
       real_60383_approximate_rows: 4
       real_60312_part_color_rows: 49
       real_60312_exact_rows: 38
       real_60312_approximate_rows: 6
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 52fe1c6f9f6d9e24cc7aa4e616938aecb9317732
+      workflow_run: 50689812768
+      merged_commit: 10c5b4ef691e370e041cfb957d41ff8913ec5b0b
+      main_workflow_run: 50723617581
+      main_workflow_status: passed
     limitations:
       explicit_opt_in_required: true
       conflicting_design_geometries_rejected: true
       mechanical_equivalence_not_verified: true
       incomplete_sets_no_stock_payload: true
       print_substitution_deferred: true
+
+  DEV-072:
+    title: Byggreferenser för tryckta och dekorerade delar
+    status: in_progress
+    verification:
+      local_print_tests_3: passed
+      local_existing_design_set_mold_tests_11: passed
+      local_regression: pending
+      real_60383_part_color_rows: 55
+      real_60383_exact_rows: 45
+      real_60383_approximate_rows: 6
+      real_60383_new_print_rows: 2
+      real_60312_part_color_rows: 49
+      real_60312_exact_rows: 38
+      real_60312_approximate_rows: 6
+      real_60312_print_parent_conflict: correctly_rejected
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      explicit_opt_in_required: true
+      rendered_decoration_omitted: true
+      conflicting_or_chained_parent_references_rejected: true
+      incomplete_sets_no_stock_payload: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

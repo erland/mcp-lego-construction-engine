@@ -225,11 +225,25 @@ optimering; praktisk nyttokontroll hör till D.
   av mekanik eller strikt inventarium; set-Coverage behåller preliminär
   geometrianalys. Fysiskt identiska gjutformer påstås inte.
 
+### DEV-072 – Byggreferenser för tryckta och dekorerade delar
+
+- **Mål:** använd tillgänglig otryckt LDraw-grundgeometri för saknade
+  tryckvarianter med direkt, entydig Rebrickable P-relation.
+- **Omfattning:** befintligt opt-in `allow_mold_references`, explicit
+  dekorbortfall och originalets lageridentitet. Kräv saknad egen geometri,
+  entydiga grunddelsreferenser (alla färger), inga kedjor eller konflikter.
+  Servern validerar på nytt och lagrar proveniens. MPD markerar P separat.
+- **Verifiering:** strikt/opt-in, set-, element- och manuella rader,
+  konflikt, kedja, exakt källidentitet, färglager, placering och export
+  efter återläsning. Verkliga set 60383/60312.
+- **Avgränsning:** ingen rekonstruktion av dekoren, ingen garanti om
+  mekanisk identitet, inga ändringar i Coverage-presentationen.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-071 prioriteras efter DEV-070; därefter utvärderas dekorrelationer och återstående mekaniska luckor samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-072 efter DEV-071; därefter bedöm återstående direkt belagda identitetskonflikter, mekaniska luckor samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

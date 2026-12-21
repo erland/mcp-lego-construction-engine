@@ -176,7 +176,8 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
                                catalog_status=catalog_status,imported_at=imported_at) for row in inputs]
     if allow_mold_references:
         from .mold_inventory import PREFIX, resolve_mold_references, source_id
-        from .design_variants import METHOD
+        from .design_variants import METHOD as DESIGN_METHOD
+        from .print_inventory import METHOD as PRINT_METHOD
         def mold_source(row):
             if row.get('set_evidence'):
                 info = row['set_evidence']
@@ -200,10 +201,12 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             if part_id not in evidence:
                 continue
             reference = evidence[part_id]
-            if row['status']=='ambiguous_id' and (
-                    reference.get('method')!=METHOD
-                    or any(p!=reference['ldraw_id'] for p in row.get('candidates',[]))):
-                continue
+            if row['status']=='ambiguous_id':
+                candidates = row.get('candidates', [])
+                if not ((reference.get('method') == DESIGN_METHOD
+                         and all(p == reference['ldraw_id'] for p in candidates))
+                        or (reference.get('method') == PRINT_METHOD and not candidates)):
+                    continue
             source_evidence = row.get('set_evidence') or row.get('element_evidence',{})
             if (source_evidence.get('source')=='rebrickable_csv'
                     and source_evidence.get('catalog_imported_at') != evidence[part_id]['catalog_imported_at']):

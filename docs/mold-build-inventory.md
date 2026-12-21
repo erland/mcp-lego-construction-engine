@@ -1,4 +1,4 @@
-# Valbart modellbyggande med gjutformsreferenser
+# Valbart modellbyggande med approximativa geometrireferenser
 
 ## Kontrakt
 
@@ -6,10 +6,16 @@ Exakt inventarieupplösning förblir standard. LLM/användare kan uttryckligen
 välja approximativ geometri i MCP:
 
 1. `resolve_inventory(rows=[...], allow_mold_references=true)` läser den
-   lokala Rebrickable-katalogen. Endast okända Rebrickable-ID:n kan få
-   status `resolved_approximate` via samma direkta M-regler som Coverage.
-   Elementens samtliga kända design-ID:n beaktas konservativt, eftersom
-   angiven färg är LDraw-kod och inte Rebrickable-färg-ID.
+   lokala Rebrickable-katalogen. Oupplösta Rebrickable-, element- och
+   setrader kan få status `resolved_approximate` via direkta M-regler,
+   belagd samma-delfamilj av design-ID:n eller en unik direkt P-relation.
+   Samtliga kända design-ID:n över alla färger beaktas konservativt.
+   P kräver att källans egen LDraw-referens saknas; grunddelens tillgängliga
+   externa och designreferenser måste överensstämma och identifiera en
+   stödd, vanlig LDraw-del. Kedjor och motstridiga geometrier avvisas.
+   Tryckförälderns geometri saknar originaltryck; evidensfältet
+   `rendered_decoration: omitted` gör detta synligt. Förhandsvisningens
+   metadata anger även `decoration_omitted_count` för synliga instanser.
 2. Vid komplett upplösning, använd `color_inventory` och
    `allow_mold_references` från svaret i `create_model`. Servern väljer
    och validerar geometrin på nytt; klienten kan inte injicera en donator.
@@ -26,7 +32,9 @@ visualisering. Vid ändring av katalogen migreras inte äldre modeller
 automatiskt till en annan geometri. Modelldetaljer och export visar
 original-ID; MPD använder tillgänglig LDraw-fil med ett metadatafält
 `0 !LEGO_ENGINE MOLD_REFERENCE rebrickable:67688 4488 APPROXIMATE` före
-delraden. Andra verktyg som själva återskapar BOM från MPD kan visa
+delraden. För P används i stället
+`0 !LEGO_ENGINE PRINT_REFERENCE rebrickable:<id> <parent> APPROXIMATE DECORATION_OMITTED`.
+Andra verktyg som själva återskapar BOM från MPD kan visa
 referens-ID:t i stället. Motorns BOM är auktoritativ för faktiskt lager.
 
 ## Verifiering
@@ -42,5 +50,6 @@ separat lager, byte, undo, återläsning utan katalog, modellkopiering,
 i GitHub CI.
 
 Fysisk utbytbarhet eller fullständiga kopplingar garanteras inte.
-Automatisk import av samtliga färgade delar från ett set ingår inte:
-användaren/LLM anger käll-ID, antal och fysisk LDraw-färg som tidigare.
+Hela setinventariet kan hämtas via `resolve_inventory(set_number=...)`.
+Endast fullständig upplösning ger ett modellskapande lager; information
+om olösta rader behålls. Tryckreferenser garanterar inte visuell likhet.
