@@ -8,11 +8,20 @@ välja approximativ geometri i MCP:
 1. `resolve_inventory(rows=[...], allow_mold_references=true)` läser den
    lokala Rebrickable-katalogen. Oupplösta Rebrickable-, element- och
    setrader kan få status `resolved_approximate` via direkta M-regler,
-   belagd samma-delfamilj av design-ID:n eller en unik direkt P-relation.
+   belagd samma-delfamilj av design-ID:n, styrkta äldre designreferenser
+   eller en unik direkt P-relation.
    Samtliga kända design-ID:n över alla färger beaktas konservativt.
    P kräver att källans egen LDraw-referens saknas; grunddelens tillgängliga
    externa och designreferenser måste överensstämma och identifiera en
-   stödd, vanlig LDraw-del. Kedjor och motstridiga geometrier avvisas.
+   stödd, vanlig LDraw-del. Kedjor avvisas. Den avgränsade regeln för äldre
+   designreferenser får också användas för en P-grunddel: direkt native
+   nummer plus matchande särskiljande variantprofil (studtyp, panelvägg
+   eller horisontell cliptyp); varje motstridig designreferens måste vara
+   ett alias/flyttat nummer till en variant med direkt M-relation och
+   styrkt alternativ profil i samma kategori. Explicita Rebrickable-
+   referenser eller konflikter mellan direkta native-ID:n väljs inte bort.
+   Regeln ändrar inte tidigare exakt lösta rader; en äldre designreferens
+   i en sådan rad kan fortfarande behöva separat identitetsgranskning.
    Tryckförälderns geometri saknar originaltryck; evidensfältet
    `rendered_decoration: omitted` gör detta synligt. Förhandsvisningens
    metadata anger även `decoration_omitted_count` för synliga instanser.

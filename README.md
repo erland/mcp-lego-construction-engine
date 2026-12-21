@@ -620,12 +620,23 @@ approximativ geometri med separat fysisk lageridentitet.
 En entydig direkt Rebrickable P-relation till en otryckt grunddel kan
 också användas om tryckvariantens egna LDraw-referenser saknas.
 Grunddelens explicita Rebrickable- och tillgängliga designreferenser över
-alla färger måste peka på en enda stödd geometri; en motstridig native
-identitet, flera tryckföräldrar eller en tryckkedja godtas inte.
+alla färger måste peka på en enda stödd geometri eller uppfylla den särskilda
+regeln för äldre designreferenser nedan. Flera tryckföräldrar eller en
+tryckkedja godtas inte.
 Belägget `rebrickable_print_parent` innehåller `rendered_decoration: omitted`.
 Förhandsvisning och MPD visar **den otryckta grunddelen**, inte originaltrycket;
 förhandsvisningens metadata anger antal synliga delar utan originaldekor.
 Originalets ID, färg och antal bevaras i motorns BOM.
+För tidigare olösta CSV-rader kan en direkt namngiven native gjutvariant
+användas när alla motstridiga designreferenser är LDraw-alias eller flyttade
+delnummer, var och en styrkt av en direkt M-relation inom samma kategori
+och en särskiljande variantbeskrivning. Regeln omfattar minifigurhuvudets
+studtyp, rundhörnade panelers väggtjocklek och plattor med horisontella
+clips. Den gäller även P-grunddelar och sparar belägget
+`rebrickable_legacy_variant_reference` (för P som underordnat belägg).
+Motstridiga direkta native-ID:n eller explicita Rebrickable-referenser
+åsidosätts inte. Tidigare exakt lösta rader, strikt läge och Coverage ändras
+inte; belägget är fortfarande approximativt.
 Rader med status `resolved_approximate`
 kan då ingå i en komplett import. Använd svarets `color_inventory` och
 `allow_mold_references` i `create_model`. Exempelvis kan

@@ -178,6 +178,7 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
         from .mold_inventory import PREFIX, resolve_mold_references, source_id
         from .design_variants import METHOD as DESIGN_METHOD
         from .print_inventory import METHOD as PRINT_METHOD
+        from .legacy_variants import METHOD as LEGACY_METHOD
         def mold_source(row):
             if row.get('set_evidence'):
                 info = row['set_evidence']
@@ -205,7 +206,10 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
                 candidates = row.get('candidates', [])
                 if not ((reference.get('method') == DESIGN_METHOD
                          and all(p == reference['ldraw_id'] for p in candidates))
-                        or (reference.get('method') == PRINT_METHOD and not candidates)):
+                        or (reference.get('method') == PRINT_METHOD and not candidates)
+                        or (reference.get('method') == LEGACY_METHOD
+                            and all(p == reference['ldraw_id'] or p in reference['legacy_ldraw_targets']
+                                    for p in candidates))):
                     continue
             source_evidence = row.get('set_evidence') or row.get('element_evidence',{})
             if (source_evidence.get('source')=='rebrickable_csv'
