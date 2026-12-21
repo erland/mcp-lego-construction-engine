@@ -283,11 +283,26 @@ optimering; praktisk nyttokontroll hör till D.
 - **Avgränsning:** ingen obegränsad fallback, ingen ny mekanik eller ändring
   av Coverage. Klienter som kräver complete måste använda ready_to_create.
 
+### DEV-076 – Flexibel och självkorrigerande placeringssökning
+
+- **Mål:** bygg från visuellt uppskattade placeringar utan att klienten behöver
+  härleda delens monteringshöjd eller använda en tidigare byggd modell.
+- **Omfattning:** glesa originfilter med null-axlar, mjukt önskat delorigo
+  i rå- eller ramkoordinater i enkel-, delval- och byggstegssökning.
+  Avslutad tom exakt enkelsökning ger separat budgeterade råd inom en
+  konfigurerbar radie, utan monterings-ID.
+- **Verifiering:** 65202 med 71752, 2412b och två 3710 utan angivna höjder,
+  exakt felhöjd med förslag, strikt avstängning, hårda gränser, ram,
+  MCP-schema och atomärt byggsteg.
+- **Avgränsning:** ingen mekanikändring, inga automatiska korrektioner i
+  commit, ingen lättnad av ankare, rotationer, lager eller reserverade volymer.
+  Ingen automatisk extra sökning per nod i gemensamt budgeterad sökning.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-075 efter DEV-074; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-076 efter DEV-075; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

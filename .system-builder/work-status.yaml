@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-075
+  recommended: DEV-076
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1158,7 +1158,7 @@ steps:
 
   DEV-075:
     title: Byggbart ändligt lager som standard
-    status: in_progress
+    status: completed
     verification:
       default_partial_and_strict_switches: passed
       mcp_partial_stock_create_without_flags: passed
@@ -1167,12 +1167,33 @@ steps:
       real_60312_created_quantity: 93
       real_60312_requested_quantity: 94
       real_sets_strict_no_partial_stock: passed
-      local_regression: pending
-      full_mcp_postgres_container_ci: pending
+      local_regression: passed
+      local_regression_total: 245
+      local_regression_skipped: 15
+      full_mcp_postgres_container_ci: passed
+      verified_commit: ff4bea5334c2165cc48696602aea27ce813a4713
+      merged_commit: 2fbbcb9afcd7d1ffe58dce3b9487516183f26ead
+      main_workflow_run: 50732959497
+      main_workflow_status: passed
     limitations:
       complete_remains_literal: true
       omitted_rows_reported_at_resolution_not_model_snapshot: true
       no_unlimited_fallback: true
+      live_builder_acceptance: pending
+
+  DEV-076:
+    title: Flexibel och självkorrigerande placeringssökning
+    status: in_progress
+    verification:
+      focused_18_tests: passed
+      60383_four_parts_missing_height_atomic: passed
+      wrong_height_suggestion_without_candidate_id: passed
+      mcp_null_soft_positions_and_exact_commit_schema: passed
+      local_regression: pending
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      automatic_suggestions_single_search_only: true
+      suggestions_require_exact_research: true
       live_builder_acceptance: pending
 
   DEV-067:

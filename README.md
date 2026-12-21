@@ -893,6 +893,32 @@ Använd `position_ldu` för råa LDraw-koordinater [x,y,z] och
 modellramen. `anchor_id` är den monterade instansens ID, inte delnumret.
 Exakta positioner, intervall och `constraints` är fortfarande hårda filter.
 
+I `find_placements`, och i `placement` för `find_construction_options`
+och `find_build_steps`, kan osäkra koordinataxlar anges som null.
+Exempelvis låter `position_ldu: [0,null,-80]` motorn bestämma
+monteringshöjden från kopplingsgeometrin. Minst en koordinat måste vara
+angiven. Exakta bygg-, diagnos- och transformationsanrop kräver fortfarande
+fullständiga koordinater.
+
+Ange hellre `preferred_position_ldu` eller `preferred_position_frame_ldu`
+(en av dem, även med null-axlar) när positionen är en uppskattning. Motorn
+prioriterar kortast avstånd mellan delorigo och önskade koordinater före
+övriga mjuka önskemål, och anger `position_distance_ldu` i kandidaterna.
+Oförändrade hårda filter, lager, konstruktionens reserverade volymer
+och mekanisk validering gäller fortfarande.
+
+Om en avslutad exakt originsökning i `find_placements` inte hittar
+någon kandidat, försöker motorn också inom 24 LDU (ställ
+`suggestion_radius_ldu` till 0 för att inaktivera, max 80). Endast ett
+fullständigt originsfilter i rå- eller ramkoordinater kan lättas; alla
+andra hårda filter behålls. `suggestions` är upp till tre verifierade
+råd utan placement_id, med separat `suggestion_search` och
+`relaxed_filter`. Sök om vald position innan montering. Den ordinarie
+sökningen behåller sitt resultat och sin complete-status. Den rådgivande
+sökningen är separat budgeterad (max 256 kontroller/16 384 förslag)
+och körs inte per rad i de gemensamt budgeterade byggstegs- eller
+delvalssökningarna.
+
 När flera placeringar är möjliga kan `preferences` rangordna dem utan att
 kräva att önskemålen uppfylls:
 

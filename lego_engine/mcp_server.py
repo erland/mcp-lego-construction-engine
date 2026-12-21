@@ -17,6 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolicy
 from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
+from .placement_validation import SearchPositionLDU, PositionPreference
 from .ldraw_install import install
 from .mechanics import Mechanics
 from .inventory import ColorInventoryEntry
@@ -73,7 +74,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. For a known set call resolve_inventory(set_number=...). Both approximation and partial inventory are enabled by default. When ready_to_create=true, use the returned color_inventory directly even if complete=false; report omitted_rows and approximate references and continue building with finite stock. Never silently change to unlimited inventory. Set both flags false for strict all-exact resolution. Keep returned rebrickable: IDs for placement and stock; create_model defaults to accepting validated approximations for finite color_inventory. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
-        'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
+        'Do not guess mounting height from part bounds or studs: use null for uncertain coordinate axes (e.g. position_ldu=[0,null,-80]); use preferred_position_ldu or preferred_position_frame_ldu for estimated coordinates. Both also work in placement for find_construction_options and find_build_steps. If an exact search returns suggestions, retry a suggested pose before mounting. Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
@@ -426,7 +427,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """Search a small ordered step with exact parts and bounded part/pose alternatives.
 
         Each row is either the exact build_step part, or ref plus part selection
-        (part_id or catalog filters), optional placement filters and anchor_ref
+        (part_id or catalog filters), optional placement filters (including null axes and preferred positions) and anchor_ref
         to an earlier step row. For relative constraints, reference_id='ref:NAME'
         refers to an earlier row; normal instance IDs refer to mounted pieces.
         A new empty model must start with an exact seed. Search checks remaining
@@ -475,19 +476,22 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     def find_placements(model_id: str, expected_revision: int, part_id: str, color: int = 16,
                         anchor_id: str | None = None, limit: int = 20,
                         side_studs_only: bool = False,
-                        position_ldu: PositionLDU | None = None,
+                        position_ldu: SearchPositionLDU | None = None,
                         position_tolerance_ldu: float = 0.001,
                         bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                         quarter_turns: list[int] | None = None,
                         rotation_ldraw: RotationLDraw | None = None,
                         anchor_top_region: TopRegion | None = None,
                         anchor_quarter_turns: list[int] | None = None,
-                        position_frame_ldu: PositionLDU | None = None,
+                        position_frame_ldu: SearchPositionLDU | None = None,
                         bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                         quarter_turns_frame: list[int] | None = None,
                         constraints: RelativeConstraints | None = None,
                         preferences: PlacementPreferences | None = None,
-                        construction_region: VolumeName | None = None) -> dict[str, object]:
+                        construction_region: VolumeName | None = None,
+                        preferred_position_ldu: SearchPositionLDU | None = None,
+                        preferred_position_frame_ldu: SearchPositionLDU | None = None,
+                        suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24) -> dict[str, object]:
         """Find checked placements; prefer model-frame coordinates after set_model_frame.
 
         anchor_id must be a mounted instance_id (not a catalog part_id) and requires
@@ -519,6 +523,15 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         preferences. All hard filters and mechanical checks remain mandatory.
         Global construction space is enforced automatically. construction_region
         optionally requires the entire part bounds inside a named target.
+        Null axes in position_ldu or position_frame_ldu are unconstrained: let
+        the engine find mounting height, e.g. [0,null,-80]. Specify at least
+        one axis. preferred_position_ldu or preferred_position_frame_ldu ranks
+        by distance on supplied axes without excluding valid poses. Use these
+        for estimated coordinates rather than hard filters.
+        A completed empty exact-origin search may return advisory suggestions
+        within suggestion_radius_ldu (default 24, 0 disables). Only the origin
+        filter is relaxed; all other hard constraints remain. Suggestions lack
+        placement IDs; search the suggested exact pose again before mounting.
         Search reports checked, filtered_by and truncation_reasons. complete=false
         means a budget or result limit was reached; zero results in an incomplete
         search do not prove that no valid pose exists. Narrow the region or anchor.
@@ -534,10 +547,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         frame_filter = None
         if any(value is not None for value in (position_frame_ldu, bounds_frame_ldu, quarter_turns_frame)):
             frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
+        target = None
+        if preferred_position_ldu is not None or preferred_position_frame_ldu is not None:
+            target = PositionPreference(preferred_position_ldu, preferred_position_frame_ldu)
         return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
-                                      preferences=preferences, construction_region=construction_region, owner=owner())
+                                      preferences=preferences, construction_region=construction_region, owner=owner(),
+                                      position_preference=target, suggestion_radius_ldu=suggestion_radius_ldu)
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -553,7 +570,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         Finite color stock yields its actual part/color rows. Otherwise specify
         color or use inherited color 16. Unlimited catalog requires a narrowed
         part_id/query/category. placement accepts the same hard anchor, raw
-        and frame filters, constraints and soft preferences as find_placements.
+        and frame filters, constraints and soft preferences as find_placements,
+        including null position axes and preferred_position_ldu/preferred_position_frame_ldu.
         A shared bounded budget covers catalog rows, part/color rows, yielded
         proposals and mechanical checks, not a full budget per part.
         complete=false means search/result limits; no candidates then does not

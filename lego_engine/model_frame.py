@@ -79,8 +79,10 @@ class FrameFilter:
     def __post_init__(self):
         if not isfinite(self.tolerance) or self.tolerance < 0:
             raise ValueError('Frame position tolerance must be finite and non-negative')
-        if self.position is not None and not all(map(isfinite, self.position)):
-            raise ValueError('Frame position must be finite')
+        if self.position is not None and (len(self.position) != 3 or
+                not any(v is not None for v in self.position) or
+                any(v is not None and not isfinite(v) for v in self.position)):
+            raise ValueError('Frame search position needs three axes, at least one finite coordinate')
         if self.bounds is not None and any(not isfinite(lo) or not isfinite(hi) or hi < lo
                                            for lo,hi in zip(*self.bounds)):
             raise ValueError('Frame bounds must be finite and ordered')
@@ -88,6 +90,6 @@ class FrameFilter:
             raise ValueError('Frame quarter turns must contain values from 0 to 3')
 
     def matches(self, xyz, turn):
-        return ((self.position is None or all(abs(a-b) <= self.tolerance for a,b in zip(xyz,self.position)))
+        return ((self.position is None or all(b is None or abs(a-b) <= self.tolerance for a,b in zip(xyz,self.position)))
                 and (self.bounds is None or all(lo <= x <= hi for lo,x,hi in zip(self.bounds[0],xyz,self.bounds[1])))
                 and (self.turns is None or turn in self.turns))
