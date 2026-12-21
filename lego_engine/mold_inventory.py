@@ -9,6 +9,7 @@ from .set_inventory import add_part_relationships
 from .coverage import analyze_coverage
 from .part_identity import references, MAX_IMPORT_ROWS
 from .design_variants import design_variant_reference
+from .print_inventory import load_parent_evidence, print_reference
 
 PREFIX = 'rebrickable:'
 
@@ -18,7 +19,7 @@ def source_id(part_id):
 
 
 def resolve_mold_references(mechanics, identifiers, *, database=None):
-    """Direct M candidates or a corroborated same-part design-family geometry.
+    """Direct M/P candidates or a corroborated same-part design-family geometry.
 
     All known design IDs are considered (no inferred Rebrickable/LDraw color
     correspondence). The entire lookup uses one read-only CSV snapshot.
@@ -51,6 +52,7 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
             for details in metadata.values():
                 details['ldraw_ids'] = sorted(set(details['ldraw_ids']))
             add_part_relationships(db, metadata)
+            parent_designs, decorated_parents = load_parent_evidence(db, metadata)
     except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError('Local Rebrickable catalog unavailable; import CSV files first') from exc
     rows = [dict(source='rebrickable', id=i, quantity=1) for i in metadata]
@@ -69,7 +71,8 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
         key = PREFIX + identifier
         if key in result:
             continue
-        evidence = design_variant_reference(mechanics,identifier,details['design_ids'])
+        evidence = (print_reference(mechanics, identifier, details, parent_designs, decorated_parents)
+                    or design_variant_reference(mechanics,identifier,details['design_ids']))
         if evidence:
             result[key] = {**evidence,'source_name':details['name'],
                            'catalog_imported_at':snapshot['imported_at']}

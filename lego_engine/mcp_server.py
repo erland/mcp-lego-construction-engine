@@ -28,7 +28,7 @@ from .rebrickable_catalog import CatalogRefresh
 from .coverage_portal import CoverageJobs, MAX_INPUT_ROWS, PAGE_SIZE
 from .coverage_mcp import start_analysis, get_analysis
 from .thumbnail import PreviewView, ThumbnailCache, comparison_sheet
-from .visual_feedback import VisualSelection, select_scene, render_scene
+from .visual_feedback import VisualSelection, select_scene, render_scene, reference_preview_notice
 from .preview import mesh_bounds
 from .part_preview import part_comparison, catalog_comparison
 from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
@@ -70,7 +70,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. Use find_construction_options when the part is not known; it searches available part/color and checked placement together. Use find_build_steps for up to eight mixed exact and searched parts with earlier anchor_ref, then preview_build_steps and commit the selected exact parts using build_step. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
-        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable moulds use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Use preview_catalog_parts for a numbered visual catalog page. '
+        'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. Use resolve_inventory with explicit identifier sources; only import when complete. For optional approximate Rebrickable geometry (mould/design variants or undecorated print parents) use allow_mold_references=true in both resolve_inventory and create_model; keep the returned rebrickable: IDs for placement and stock. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move the whole mounted group and detach_submodel to remove it safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
@@ -182,7 +182,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         stock. Do not mix the two inventory formats. Omit both for unlimited counts.
         Set name to identify the model in the web portal. With allow_mold_references=true,
         missing rebrickable:<id> rows in color_inventory may use a unique server-
-        validated direct mould or same-part design-family geometry; physical ID and stock stay separate.
+        validated direct mould, same-part design-family or undecorated direct print-parent
+        geometry; physical ID and stock stay separate. Printed reference geometry
+        omits the original decoration in preview and export.
         This is approximate geometry, not verified interchangeability.
         """
         return engine.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
@@ -278,9 +280,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         guess a match. Only complete=true returns a color_inventory array ready
         for create_model. With allow_mold_references=true, unknown Rebrickable IDs,
         CSV-backed element IDs and set rows can resolve as resolved_approximate
-        through a direct CSV mould
-        relation or a unique native geometry linked to the same Rebrickable part;
-        multiple conflicting geometries remain unresolved;
+        through a direct CSV mould relation, a unique native geometry linked to the
+        same Rebrickable part, or a uniquely identified direct print parent.
+        Printed approximations omit decoration in preview and export.
+        Multiple conflicting geometries remain unresolved;
         use the returned allow_mold_references flag and color_inventory at creation.
         No model is created or modified.
         """
@@ -782,6 +785,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         info = {'model_id': model_id, 'revision': expected_revision, 'view': view,
                 'width': width, 'height': height, 'visual_preview_only': True,
                 'reference_frame':frame_data, 'ldraw_view':resolved,
+                **reference_preview_notice(snapshot['pieces']),
                 **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
         return [TextContent(type='text', text=json.dumps(info)),
                 Image(data=data, format='png').to_image_content()]
