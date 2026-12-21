@@ -76,7 +76,7 @@ class SideStudRotationTest(unittest.TestCase):
                 before = e.inspect_model(m,include_geometry=True)
                 self.assertIn(PIVOT,[c.position for c in self.mechanics.info(part).connectors if c.kind=='anti_stud'])
                 original = Pose.from_ldraw((0,0,-14),START)
-                bad = e.transform_parts(m,3,[PartTransform(instance_id=item,**{field:90})])
+                bad = e.transform_parts(m,3,[PartTransform(instance_id=item,**{field:90},pivot_local_ldu=(0,0,0))])
                 self.assertFalse(bad['valid'],bad)
                 self.assertEqual(e.inspect_model(m,include_geometry=True),before)
                 request = PartTransform(instance_id=item,**{field:90},pivot_local_ldu=PIVOT)

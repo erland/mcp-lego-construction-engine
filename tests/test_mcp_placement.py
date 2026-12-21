@@ -191,7 +191,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
             result = await call('add_part', expected_revision=revision, placement_id=options['candidates'][0]['placement_id'], **ref)
             revision = result['revision']
             ids.append(result['instance_id'])
-        changes = [{'instance_id':ids[0],'rotate_y_deg':180},
+        changes = [{'instance_id':ids[0],'rotate_y_deg':180,'pivot_local_ldu':[0,0,0]},
                    {'instance_id':ids[1],'translate_studs':{'backward':1}}]
         await call('transform_parts', expected_revision=revision, changes=changes, expect_error='Set the model reference frame', **ref)
         frame = await call('set_model_frame', expected_revision=revision, forward='-x', up='-y', right='-z',

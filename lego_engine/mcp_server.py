@@ -86,7 +86,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
         'All preview tools return a JSON metadata text item followed by actual PNG image items, not structuredContent. Inspect the returned image items by type=image (standard MCP content; a client wrapper may expose them as content_items). image_count is the number emitted by the server, not proof the client saw them. If image_count is positive but you see no image, inspect the client image items and retry one view before reporting visual inspection unavailable. Do not claim visual verification from metadata alone. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
-        'Use transform_parts to correct existing parts, including horizontal-axis rotations and explicit local pivots; use snap={axes:[up]} per change to keep horizontal position while automatically adjusting mounting height. Dry-run and preview_model to verify. '
+        'Use transform_parts to correct parts: rotations default to the local geometry bounding-box centre (not LDraw origin); do not add a compensating shift just because the origin moves. A failed pure rotation can suggest nearby exact transforms on all three frame axes; replay suggested_transform or compare suggested_alternatives via preview_transforms, without guessing. Explicit snap={axes:[right,up,forward]} permits automatic bounded adjustment; use axes:[up] for height-only. Dry-run and preview_model to verify. '
         'Use replace_parts for atomic part or color replacements at unchanged poses, including parts supporting other parts. '
         'Use side_studs_only in find_placements to search for sideways stud connections. '
         'For catalog or set coverage, start_coverage_analysis and poll get_coverage_analysis; use view=gaps for prioritized missing/uncertain support and view=parts for all rows; likely support is not complete support. '
@@ -688,10 +688,14 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
         Set the model frame first. Each change can rotate by signed quarter turns
         about one axis: rotate_x_deg (frame right), rotate_y_deg (frame down),
-        rotate_z_deg (frame back). Default pivot is the instance origin; supply
+        rotate_z_deg (frame back). Default pivot is the centre of local geometry
+        bounds (so an off-centre LDraw origin may move while the part stays centred); supply
         pivot_local_ldu [x,y,z] in the part's original LDraw-local coordinates,
-        e.g. a connector centre from preview_part(show_connectors=true).
-        The pivot is fixed during rotation, then translate_frame_ldu [right, up,
+        e.g. a connector centre from preview_part(show_connectors=true), or
+        [0,0,0] for the old origin-based rotation.
+        The pivot is fixed during rotation; returned changes report previous
+        and final pivot_position_ldu separately from the LDraw origin.
+        Then translate_frame_ldu [right, up,
         forward] or translate_studs
         {right, left, forward, backward} (20 LDU per horizontal stud).
         Exact by default; set snap={"axes":["up"]} on a change for connector-aware
@@ -699,7 +703,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         explicit permission. max_distance_ldu defaults to 20 (maximum 80).
         Snap can shift the pivot by the permitted correction but never changes orientation.
         Exact requests never silently move;
-        a failed pure rotation may return suggested_transform (exact changes).
+        a failed pure rotation searches all three frame axes within 20 LDU
+        and may return suggested_transform or suggested_alternatives (exact
+        replayable changes including resolved pivot); suggestion_search reports
+        search completeness. Compare alternatives using preview_transforms.
         Snap returns resolved_changes; equally ranked alternatives require a
         new explicit exact request. Search limits never commit partial results.
         All final poses must pass the existing validator in original build order;
