@@ -239,11 +239,27 @@ optimering; praktisk nyttokontroll hör till D.
 - **Avgränsning:** ingen rekonstruktion av dekoren, ingen garanti om
   mekanisk identitet, inga ändringar i Coverage-presentationen.
 
+### DEV-073 – Äldre designreferenser och verifierbara gjutvarianter
+
+- **Mål:** lös oidentifierade CSV-rader där äldre LDraw-alias hänvisar
+  till en annan gjutvariant trots att direkt namngiven native del finns.
+- **Omfattning:** opt-in för matchande explicita variantprofiler inom
+  minifigurhuvuden, paneler med angiven väggtjocklek och plattor med
+  horisontella clips. Varje motstridig referens måste vara alias/flyttat
+  nummer och styrkas av en direkt M-relation till samma kategori samt
+  skild variantprofil. Regeln återanvänds för P-föräldrar.
+- **Verifiering:** strikt och opt-in, set/element, CSV-källbelägg,
+  negativ direkt native-konflikt, M-relation saknas, felaktig variant,
+  explicit Rebrickable-konflikt, modellskapande och export.
+  Kontroll av 60383/60312 med verklig katalog.
+- **Avgränsning:** ändra inte redan lösta rader, globalt LDraw-alias,
+  Coverage, mekaniska regler eller strikt identitetsupplösning.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-072 efter DEV-071; därefter bedöm återstående direkt belagda identitetskonflikter, mekaniska luckor samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-073 efter DEV-072; därefter utvärdera stöd för mekaniska/rigida sammansättningar och färgspecifika minifigurassemblies samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

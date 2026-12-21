@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-072
+  recommended: DEV-073
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1068,11 +1068,13 @@ steps:
 
   DEV-072:
     title: Byggreferenser för tryckta och dekorerade delar
-    status: in_progress
+    status: completed
     verification:
       local_print_tests_3: passed
       local_existing_design_set_mold_tests_11: passed
-      local_regression: pending
+      local_regression: passed
+      local_regression_total: 237
+      local_regression_skipped: 15
       real_60383_part_color_rows: 55
       real_60383_exact_rows: 45
       real_60383_approximate_rows: 6
@@ -1081,11 +1083,40 @@ steps:
       real_60312_exact_rows: 38
       real_60312_approximate_rows: 6
       real_60312_print_parent_conflict: correctly_rejected
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: ed9e3933a4e420edba828bb6dd33bcac33d680af
+      workflow_run: 50724582635
+      merged_commit: 9214b842d8e29df470b00aa3b8ef4cebc3f2e3d7
+      main_workflow_run: 50725371526
+      main_workflow_status: passed
     limitations:
       explicit_opt_in_required: true
       rendered_decoration_omitted: true
       conflicting_or_chained_parent_references_rejected: true
+      incomplete_sets_no_stock_payload: true
+
+  DEV-073:
+    title: Äldre designreferenser och verifierbara gjutvarianter
+    status: in_progress
+    verification:
+      local_legacy_print_design_set_mold_focused_17: passed
+      local_final_legacy_tests_3: passed
+      local_regression: pending
+      real_60383_part_color_rows: 55
+      real_60383_exact_rows: 45
+      real_60383_approximate_rows: 7
+      real_60383_unsupported_rows: 3
+      real_60312_part_color_rows: 49
+      real_60312_exact_rows: 38
+      real_60312_approximate_rows: 8
+      real_60312_unsupported_rows: 3
+      real_sets_remaining_identity_gaps: 0
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      explicit_opt_in_required: true
+      already_resolved_rows_unchanged: true
+      direct_native_or_explicit_rebrickable_conflicts_rejected: true
+      mechanically_unsupported_rows_remain: true
       incomplete_sets_no_stock_payload: true
 
   DEV-067:
