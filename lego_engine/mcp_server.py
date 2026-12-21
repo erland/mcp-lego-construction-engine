@@ -182,7 +182,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         stock. Do not mix the two inventory formats. Omit both for unlimited counts.
         Set name to identify the model in the web portal. With allow_mold_references=true,
         missing rebrickable:<id> rows in color_inventory may use a unique server-
-        validated direct mould geometry; physical ID and stock stay separate.
+        validated direct mould or same-part design-family geometry; physical ID and stock stay separate.
         This is approximate geometry, not verified interchangeability.
         """
         return engine.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
@@ -276,8 +276,11 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         reported, never guessed. Unknown, ambiguous, unsupported,
         conflicting and duplicate combinations are reported individually. Do not
         guess a match. Only complete=true returns a color_inventory array ready
-        for create_model. With allow_mold_references=true, unknown Rebrickable IDs and CSV-backed element IDs
-        can resolve as resolved_approximate through a direct CSV mould relation;
+        for create_model. With allow_mold_references=true, unknown Rebrickable IDs,
+        CSV-backed element IDs and set rows can resolve as resolved_approximate
+        through a direct CSV mould
+        relation or a unique native geometry linked to the same Rebrickable part;
+        multiple conflicting geometries remain unresolved;
         use the returned allow_mold_references flag and color_inventory at creation.
         No model is created or modified.
         """

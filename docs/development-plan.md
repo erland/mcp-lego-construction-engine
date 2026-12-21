@@ -209,11 +209,27 @@ optimering; praktisk nyttokontroll hör till D.
 - **Avgränsning:** ingen automatisk partiell lagerimport, inga nya
   mekaniska regler, ingen ny MCP-verktygstyp eller API-integration.
 
+### DEV-071 – Approximativ geometri inom samma Rebrickable-designfamilj
+
+- **Mål:** stödja setlager där flera design-ID tillhör samma Rebrickable-del
+  men en eller flera designreferenser saknas i LDraw.
+- **Omfattning:** återanvänd opt-in `allow_mold_references` och modellbundna
+  geometrireferenser. Kräv minst en saknad design och en unik, direkt namngiven
+  kanonisk LDraw-del som stöds av samtliga tillgängliga designreferenser
+  över alla färger. Bevara originalidentitet, färg, antal, källbelägg och
+  approximativ status; separat servervalidering vid modellskapande.
+- **Verifiering:** strikt läge, opt-in, färgspecifika luckor, konflikt mellan
+  geometrier även över färger, avsaknad av native-identitet, modellskapande,
+  placering och export samt regressionskontroll av 60383 och 60312.
+- **Avgränsning:** ingen automatisk dekor-/printsubstitution, ingen uppluckring
+  av mekanik eller strikt inventarium; set-Coverage behåller preliminär
+  geometrianalys. Fysiskt identiska gjutformer påstås inte.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-070 prioriteras efter DEV-069; därefter åtgärdas återstående identitetsluckor eller DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-071 prioriteras efter DEV-070; därefter utvärderas dekorrelationer och återstående mekaniska luckor samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

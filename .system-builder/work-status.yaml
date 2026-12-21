@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-070
+  recommended: DEV-071
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1027,11 +1027,37 @@ steps:
       real_60312_physical_quantity: 94
       real_60312_resolved_rows: 38
       curated_element_csv_parity_11: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 105171e645c1326641de33010b7e9793e5e54821
+      workflow_run: 50680822803
+      merged_commit: 51379324c55bb212992786fb23eb6c82af0314ce
+      main_workflow_run: 50689112925
+      main_workflow_status: pending
     limitations:
       offline_curated_fallback_retained: true
       coverage_set_aggregate_policy_preserved: true
       incomplete_sets_no_stock_payload: true
+
+  DEV-071:
+    title: Approximativ geometri inom samma Rebrickable-designfamilj
+    status: in_progress
+    verification:
+      local_design_set_mold_focused_11: passed
+      local_design_variant_tests_3: passed
+      local_regression: pending
+      real_60383_part_color_rows: 55
+      real_60383_exact_rows: 45
+      real_60383_approximate_rows: 4
+      real_60312_part_color_rows: 49
+      real_60312_exact_rows: 38
+      real_60312_approximate_rows: 6
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      explicit_opt_in_required: true
+      conflicting_design_geometries_rejected: true
+      mechanical_equivalence_not_verified: true
+      incomplete_sets_no_stock_payload: true
+      print_substitution_deferred: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

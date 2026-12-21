@@ -609,7 +609,15 @@ skapas eller ändras av uppslagningen.
 
 **Valfritt approximativt gjutformsstöd.** Anropa `resolve_inventory` med
 `allow_mold_references: true` för att tillåta direkta Rebrickable M-relationer
-när originalets geometri saknas, även för CSV-baserade element-ID:n. Rader med status `resolved_approximate`
+när originalets geometri saknas, även för CSV-baserade element-ID:n.
+Samma flagga tillåter en unik direkt namngiven kanonisk LDraw-geometri
+i en Rebrickable-dels designfamilj när minst ett design-ID saknar LDraw-geometri.
+Samtliga tillgängliga designreferenser över alla färger måste peka på samma
+geometri; även uttryckliga Rebrickable-nyckelord måste överensstämma.
+Ingen gissning utifrån enbart lika delnummer, ingen vald geometri vid
+konflikt. Belägget `rebrickable_design_variant_reference` sparas som
+approximativ geometri med separat fysisk lageridentitet.
+Rader med status `resolved_approximate`
 kan då ingå i en komplett import. Använd svarets `color_inventory` och
 `allow_mold_references` i `create_model`. Exempelvis kan
 `rebrickable:67688` använda 4488 som LDraw-geometri. Använd det returnerade

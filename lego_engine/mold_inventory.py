@@ -8,6 +8,7 @@ from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
 from .set_inventory import add_part_relationships
 from .coverage import analyze_coverage
 from .part_identity import references, MAX_IMPORT_ROWS
+from .design_variants import design_variant_reference
 
 PREFIX = 'rebrickable:'
 
@@ -17,7 +18,7 @@ def source_id(part_id):
 
 
 def resolve_mold_references(mechanics, identifiers, *, database=None):
-    """Only direct M candidates that pass the existing coverage decision.
+    """Direct M candidates or a corroborated same-part design-family geometry.
 
     All known design IDs are considered (no inferred Rebrickable/LDraw color
     correspondence). The entire lookup uses one read-only CSV snapshot.
@@ -39,12 +40,13 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
                 f'JOIN part_categories c ON c.id=p.part_cat_id WHERE p.part_num IN ({placeholders})', ids
             ):
                 metadata[part.casefold()] = {'name': name, 'part_cat_id': category,
-                    'category_name': label, 'ldraw_ids': []}
+                    'category_name': label, 'ldraw_ids': [], 'design_ids': []}
             for identifier, design in db.execute(
                 f'SELECT DISTINCT part_num,design_id FROM elements WHERE part_num IN ({placeholders}) '
                 'AND design_id IS NOT NULL', ids
             ):
                 if identifier.casefold() in metadata:
+                    metadata[identifier.casefold()]['design_ids'].append(design)
                     metadata[identifier.casefold()]['ldraw_ids'].extend(references(mechanics, 'design', design))
             for details in metadata.values():
                 details['ldraw_ids'] = sorted(set(details['ldraw_ids']))
@@ -61,4 +63,14 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
             evidence = row['mechanical_reference']
             result[PREFIX + row['id']] = {**evidence, 'source_name': metadata[row['id']]['name'],
                 'catalog_imported_at': snapshot['imported_at']}
+    # Use the same rule for import and create_model, which independently
+    # revalidates the physical source ID against the current catalog.
+    for identifier, details in metadata.items():
+        key = PREFIX + identifier
+        if key in result:
+            continue
+        evidence = design_variant_reference(mechanics,identifier,details['design_ids'])
+        if evidence:
+            result[key] = {**evidence,'source_name':details['name'],
+                           'catalog_imported_at':snapshot['imported_at']}
     return result
