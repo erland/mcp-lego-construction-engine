@@ -637,6 +637,14 @@ clips. Den gäller även P-grunddelar och sparar belägget
 Motstridiga direkta native-ID:n eller explicita Rebrickable-referenser
 åsidosätts inte. Tidigare exakt lösta rader, strikt läge och Coverage ändras
 inte; belägget är fortfarande approximativt.
+Äldre färgkodade sammansättningar kan också ge modellbundna
+`rebrickable_colour_assembly_reference` för ratt med fast svart rattdel
+och standardhöft med ben i samma färg. Kräver entydig fysisk färg-wrapper,
+stödd modern rigid geometri och källbelagd komponent- och färgstruktur.
+Rattens fasta färg bevaras, benens och höftens färg måste matcha den
+fysiska källfärgen (annars `assembly_color_conflict`); samma spärr gäller
+vid modellskapande. Detta stöd är inte artikulation, flexibla delar eller
+godtycklig rekonstruktion av flerfärgade/tryckta minifigurdelar.
 Rader med status `resolved_approximate`
 kan då ingå i en komplett import. Använd svarets `color_inventory` och
 `allow_mold_references` i `create_model`. Exempelvis kan

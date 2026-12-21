@@ -255,11 +255,26 @@ optimering; praktisk nyttokontroll hör till D.
 - **Avgränsning:** ändra inte redan lösta rader, globalt LDraw-alias,
   Coverage, mekaniska regler eller strikt identitetsupplösning.
 
+### DEV-074 – Modellbundna färgspecifika rigida sammansättningar
+
+- **Mål:** återanvänd stödd modern rigid geometri för äldre fysiska
+  färg-shortcuts med bevarad lageridentitet och fysisk färg.
+- **Omfattning:** opt-in för entydigt belagda ratt-/stativassemblies
+  med fast rattfärg samt stående enfärgade minifigurhöfter och ben,
+  med explicit färgsyskonbelägg. Kräv komplett källgeometri,
+  kända komponentfärger och exponerat monteringsstöd. Validera
+  färgkonflikt både vid inventarieupplösning och modellskapande.
+- **Verifiering:** strikt och opt-in, set/element/manuella källrader,
+  färgkonflikt, motstridiga design-ID:n, saknat färgsyskon,
+  verklig placering och export samt katalogkontroll av 60383/60312.
+- **Avgränsning:** ingen global aliasändring, ingen ny mekanik,
+  ingen artikulation, inte flerfärgade ben, tryckt torso eller snöre.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-073 efter DEV-072; därefter utvärdera stöd för mekaniska/rigida sammansättningar och färgspecifika minifigurassemblies samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-074 efter DEV-073; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

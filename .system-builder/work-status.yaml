@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-073
+  recommended: DEV-074
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1101,7 +1101,9 @@ steps:
     verification:
       local_legacy_print_design_set_mold_focused_17: passed
       local_final_legacy_tests_3: passed
-      local_regression: pending
+      local_regression: passed
+      local_regression_total: 240
+      local_regression_skipped: 15
       real_60383_part_color_rows: 55
       real_60383_exact_rows: 45
       real_60383_approximate_rows: 7
@@ -1111,13 +1113,41 @@ steps:
       real_60312_approximate_rows: 8
       real_60312_unsupported_rows: 3
       real_sets_remaining_identity_gaps: 0
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: c3d32bbb8257ba0ecfca5add3b563557841093d2
+      workflow_run: 50726168311
+      merged_commit: 1b0c866d37bd1cc83449c7bb8f8c379c13888182
+      main_workflow_run: 50728815188
+      main_workflow_status: pending
     limitations:
       explicit_opt_in_required: true
       already_resolved_rows_unchanged: true
       direct_native_or_explicit_rebrickable_conflicts_rejected: true
       mechanically_unsupported_rows_remain: true
       incomplete_sets_no_stock_payload: true
+
+  DEV-074:
+    title: Modellbundna färgspecifika rigida sammansättningar
+    status: in_progress
+    verification:
+      local_assembly_legacy_print_design_set_mold_focused_20: passed
+      local_final_assembly_tests_3: passed
+      local_regression: pending
+      real_60383_part_color_rows: 55
+      real_60383_exact_rows: 45
+      real_60383_approximate_rows: 9
+      real_60383_unsupported_rows: 1
+      real_60312_part_color_rows: 49
+      real_60312_exact_rows: 38
+      real_60312_approximate_rows: 10
+      real_60312_unsupported_rows: 1
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      explicit_opt_in_required: true
+      plain_lower_body_requires_matching_colour: true
+      rigid_pose_only: true
+      incomplete_sets_no_stock_payload: true
+      printed_torso_and_flexible_string_deferred: true
 
   DEV-067:
     title: Bred täckningsbaseline och prioritering

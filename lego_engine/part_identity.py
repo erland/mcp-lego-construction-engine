@@ -179,6 +179,8 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
         from .design_variants import METHOD as DESIGN_METHOD
         from .print_inventory import METHOD as PRINT_METHOD
         from .legacy_variants import METHOD as LEGACY_METHOD
+        from .assembly_inventory import METHOD as ASSEMBLY_METHOD
+        from app.library.index import KIND_PHYSICAL_COLOUR, kind_of
         def mold_source(row):
             if row.get('set_evidence'):
                 info = row['set_evidence']
@@ -192,6 +194,10 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
         def eligible_row(r):
             if r['status'] in ('unknown_id','unresolved_element_part','unresolved_set_part'):
                 return True
+            if r['status']=='unsupported_part' and (r.get('set_evidence') or
+                    r.get('element_evidence',{}).get('source')=='rebrickable_csv'):
+                header = engine.mechanics.catalog_headers.get(r.get('part_id'))
+                return header is not None and kind_of(header)==KIND_PHYSICAL_COLOUR
             return (r['status']=='ambiguous_id' and len(r.get('candidates',[]))<=1
                     and bool(r.get('set_evidence') or r.get('element_evidence')))
         eligible = [(r,*mold_source(r)) for r in results if eligible_row(r)]
@@ -202,6 +208,10 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             if part_id not in evidence:
                 continue
             reference = evidence[part_id]
+            if row['status']=='unsupported_part' and (
+                    reference.get('method')!=ASSEMBLY_METHOD
+                    or reference['source_ldraw_id']!=row.get('part_id')):
+                continue
             if row['status']=='ambiguous_id':
                 candidates = row.get('candidates', [])
                 if not ((reference.get('method') == DESIGN_METHOD
@@ -219,6 +229,9 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             row.update(part_id=part_id, mechanical_reference=evidence[part_id])
             if color is None:
                 row['status'] = 'missing_color'
+                continue
+            if 'required_ldraw_color' in reference and color!=reference['required_ldraw_color']:
+                row['status'] = 'assembly_color_conflict'
                 continue
             try:
                 engine._validate_color(color, physical=True)
