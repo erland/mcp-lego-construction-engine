@@ -1,6 +1,6 @@
 """Shared hard placement filters and final-contact rejection classification."""
 from dataclasses import dataclass
-from math import isclose, isfinite
+from math import isclose, isfinite, sqrt
 
 from app.connect import Pose
 
@@ -11,12 +11,42 @@ from .relative_constraints import RelativeConstraints
 
 
 PositionLDU = tuple[float, float, float]
+SearchPositionLDU = tuple[float | None, float | None, float | None]
 RotationLDraw = tuple[float, float, float, float, float, float, float, float, float]
+
+
+def validate_search_position(position):
+    if position is not None and (len(position) != 3 or
+            not any(v is not None for v in position) or
+            any(v is not None and not isfinite(v) for v in position)):
+        raise ValueError('Search position needs three axes, at least one finite coordinate')
+
+
+@dataclass(frozen=True)
+class PositionPreference:
+    """Rank origins by distance on specified axes only; never filter."""
+    raw: SearchPositionLDU | None = None
+    semantic: SearchPositionLDU | None = None
+
+    def __post_init__(self):
+        if (self.raw is None) == (self.semantic is None):
+            raise ValueError('Specify exactly one preferred position')
+        validate_search_position(self.raw)
+        validate_search_position(self.semantic)
+
+    def validate_frame(self, frame):
+        if self.semantic is not None and frame is None:
+            raise ValueError('Set the model reference frame before using a preferred frame position')
+
+    def distance(self, frame, pose):
+        xyz, target = ((pose.translation, self.raw) if self.raw is not None else
+                       (frame.coordinates(pose.translation), self.semantic))
+        return sqrt(sum((v-t)**2 for v,t in zip(xyz,target) if t is not None))
 
 
 @dataclass(frozen=True)
 class PlacementFilter:
-    position_ldu: PositionLDU | None = None
+    position_ldu: SearchPositionLDU | None = None
     position_tolerance_ldu: float = 0.001
     bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None
     quarter_turns: list[int] | None = None
@@ -25,8 +55,7 @@ class PlacementFilter:
     def __post_init__(self):
         if not isfinite(self.position_tolerance_ldu) or self.position_tolerance_ldu < 0:
             raise ValueError('Position tolerance must be finite and non-negative')
-        if self.position_ldu is not None and not all(map(isfinite, self.position_ldu)):
-            raise ValueError('Position must be finite')
+        validate_search_position(self.position_ldu)
         if self.bounds_ldu is not None:
             lower, upper = self.bounds_ldu
             if any(not isfinite(lo) or not isfinite(hi) or hi < lo for lo, hi in zip(lower, upper)):
@@ -41,7 +70,8 @@ class PlacementFilter:
     def matches(self, pose):
         xyz = pose.translation
         if self.position_ldu is not None and any(
-            abs(value - target) > self.position_tolerance_ldu for value, target in zip(xyz, self.position_ldu)
+            target is not None and abs(value - target) > self.position_tolerance_ldu
+            for value, target in zip(xyz, self.position_ldu)
         ):
             return False
         if self.bounds_ldu is not None:

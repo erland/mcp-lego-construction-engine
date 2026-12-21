@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .model_frame import FrameFilter
 from . import construction_space
 from .placement_intent import AnchorIntent, TopRegion
-from .placement_validation import PlacementFilter, PositionLDU, RotationLDraw
+from .placement_validation import PlacementFilter, PositionLDU, SearchPositionLDU, PositionPreference, RotationLDraw
 from .relative_constraints import RelativeConstraints, PlacementPreferences
 
 Text = Annotated[str, Field(min_length=1, max_length=128)]
@@ -38,18 +38,20 @@ class PlacementSelection(BaseModel):
     anchor_id: Text | None = None
     construction_region: construction_space.VolumeName | None = None
     side_studs_only: bool = False
-    position_ldu: PositionLDU | None = None
+    position_ldu: SearchPositionLDU | None = None
     position_tolerance_ldu: Annotated[float, Field(ge=0, allow_inf_nan=False)] = .001
     bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None
     quarter_turns: Annotated[list[Turn], Field(min_length=1, max_length=4)] | None = None
     rotation_ldraw: RotationLDraw | None = None
     anchor_top_region: TopRegion | None = None
     anchor_quarter_turns: Annotated[list[Turn], Field(min_length=1, max_length=4)] | None = None
-    position_frame_ldu: PositionLDU | None = None
+    position_frame_ldu: SearchPositionLDU | None = None
     bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None
     quarter_turns_frame: Annotated[list[Turn], Field(min_length=1, max_length=4)] | None = None
     constraints: RelativeConstraints | None = None
     preferences: PlacementPreferences | None = None
+    preferred_position_ldu: SearchPositionLDU | None = None
+    preferred_position_frame_ldu: SearchPositionLDU | None = None
 
     def filters(self, model):
         construction_space.prepare(model,self.construction_region)
@@ -75,7 +77,11 @@ class PlacementSelection(BaseModel):
             raise ValueError('Set the model reference frame before using frame filters, constraints or preferences')
         if self.constraints is not None and any(model.index.get(r.reference_id) is None for r in self.constraints.relations):
             raise ValueError('Unknown constraint reference instance')
-        return {'anchor_id':self.anchor_id, 'side_studs_only':self.side_studs_only,
+        target = None
+        if self.preferred_position_ldu is not None or self.preferred_position_frame_ldu is not None:
+            target = PositionPreference(self.preferred_position_ldu, self.preferred_position_frame_ldu)
+            target.validate_frame(model.reference_frame)
+        return {'position_preference':target, 'anchor_id':self.anchor_id, 'side_studs_only':self.side_studs_only,
                 'placement_filter':raw, 'anchor_intent':anchor, 'frame_filter':frame,
                 'constraints':self.constraints, 'preferences':self.preferences, 'construction_region':self.construction_region}
 
@@ -90,7 +96,7 @@ class ConstructionSearchBudget(BaseModel):
 
 def rank(row):
     # Same geometric tie-breakers as the single-part search, then exact identity.
-    return (tuple(row.get('preference_rank', ())),
+    return (row.get('position_distance_ldu', 0), tuple(row.get('preference_rank', ())),
             row.get('anchor_alignment', {}).get('center_distance_squared_ldu', 0),
             -len(row['contacts']), sum(v*v for v in row['position_ldu']),
             tuple(row['position_ldu']), tuple(row['rotation_ldraw']), row['part_id'], row['color'])

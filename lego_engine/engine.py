@@ -17,7 +17,7 @@ from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw,
-                                   PreparedPlacementFilters, mechanical_rejection)
+                                   PreparedPlacementFilters, mechanical_rejection, PositionPreference)
 from .model_frame import ModelFrame
 from .part_transform import MAX_CHANGES, MAX_SNAP_BRANCHES, SnapTransform
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
@@ -263,19 +263,56 @@ class Engine:
     def find_placements(self, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
                         diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
+                        position_preference=None, suggestion_radius_ldu=24,
                         _proposal_budget=None, _candidate_sink=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            return self._find_placements(model_id, model, part_id, color, anchor_id, limit,
-                side_studs_only=side_studs_only, placement_filter=placement_filter, anchor_intent=anchor_intent,
-                frame_filter=frame_filter, constraints=constraints, preferences=preferences,
-                diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius, construction_region=construction_region,
+            if not isfinite(suggestion_radius_ldu) or not 0 <= suggestion_radius_ldu <= 80:
+                raise ValueError('Suggestion radius must be between 0 and 80 LDU')
+            options = dict(side_studs_only=side_studs_only, placement_filter=placement_filter,
+                frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints,
+                preferences=preferences, position_preference=position_preference,
+                construction_region=construction_region)
+            result = self._find_placements(model_id, model, part_id, color, anchor_id, limit,
+                **options, diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
                 _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink)
+            # Only a completed failed exact-origin search gets a separate, bounded
+            # advisory retry. Never relax other hard requirements or cache these poses.
+            if (suggestion_radius_ldu and diagnostic_target is None and _pose_budget is None
+                    and _proposal_budget is None and _candidate_sink is None and result.get('complete')
+                    and not result['candidates'] and 'search' in result):
+                self._suggest_nearby_origin(model_id, model, part_id, color, anchor_id,
+                                            options, suggestion_radius_ldu, result)
+            return result
+
+    def _suggest_nearby_origin(self, model_id, model, part_id, color, anchor_id, options, radius, result):
+        raw, frame = options['placement_filter'], options['frame_filter']
+        raw_position = raw.position_ldu if raw else None
+        frame_position = frame.position if frame else None
+        # If both coordinate constraints are present do not guess which to relax.
+        if (raw_position is None) == (frame_position is None):
+            return
+        position = raw_position if raw_position is not None else frame_position
+        if any(v is None for v in position):
+            return
+        if raw_position is not None:
+            options = {**options, 'placement_filter':replace(raw, position_ldu=None)}
+        else:
+            reference = model.reference_frame
+            position = tuple(reference.origin_ldu[i] + sum(v*axis[i] for v,axis in
+                zip(position, reference.vectors)) for i in range(3))
+            options = {**options, 'frame_filter':replace(frame, position=None)}
+        nearby = self._find_placements(model_id, model, part_id, color, anchor_id,
+            MAX_DIAGNOSTIC_SUGGESTIONS, **options, diagnostic_target=Pose.from_ldraw(position, ROTATIONS[0]),
+            diagnostic_radius=radius)
+        result['suggestions'] = nearby.pop('candidates')
+        result['suggestion_search'] = nearby
+        result['relaxed_filter'] = 'position_ldu' if raw_position is not None else 'position_frame_ldu'
 
     def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
                          side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
                          constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40, construction_region=None,
-                         _pose_budget=None, _proposal_budget=None, _candidate_sink=None):
+                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None):
         """Search an authorized current or isolated trial model; caller holds lock."""
         self._inventory_rules.part(model, part_id, color)
         if frame_filter is not None and model.reference_frame is None:
@@ -305,14 +342,17 @@ class Engine:
             preferences.prepare(model.reference_frame, moving_bounds)
         if (shortage := self._inventory_search_result(model, part_id, color, 1)) is not None:
             return shortage
-        ranked_search = preferences is not None or diagnostic_target is not None
+        if position_preference is not None:
+            position_preference.validate_frame(model.reference_frame)
+        ranked_search = preferences is not None or diagnostic_target is not None or position_preference is not None
         pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
         proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active else None
         if _proposal_budget is not None:
             proposal_budget = _proposal_budget
         def target_rank(pose):
             if diagnostic_target is None:
-                return ()
+                return (() if position_preference is None else
+                        (position_preference.distance(model.reference_frame, pose),))
             return (dist(pose.translation, diagnostic_target.translation),
                     sum((a-b)**2 for a,b in zip(pose.rotation,diagnostic_target.rotation)))
 
@@ -398,6 +438,8 @@ class Engine:
                 candidates[-1]['anchor_alignment'] = relative
             if constraint_result is not None:
                 candidates[-1]['constraints'] = constraint_result
+            if position_preference is not None:
+                candidates[-1]['position_distance_ldu'] = position_preference.distance(model.reference_frame, pose)
             if preferences is not None:
                 candidates[-1]['preference_rank'] = preference_rank
             if model.reference_frame is not None:
