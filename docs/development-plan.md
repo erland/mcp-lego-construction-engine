@@ -298,11 +298,24 @@ optimering; praktisk nyttokontroll hör till D.
   commit, ingen lättnad av ankare, rotationer, lager eller reserverade volymer.
   Ingen automatisk extra sökning per nod i gemensamt budgeterad sökning.
 
+### DEV-077 – Tydligt MCP-kontrakt för preview-bildblock
+
+- **Mål:** undvika att klienten missar bilder trots lyckat serveranrop.
+- **Omfattning:** samma standardiserade text- och PNG-block som tidigare,
+  explicit image_count och image_mime_type i all preview-metadata,
+  samt verktygs- och serverinstruktioner om content/content_items.
+- **Verifiering:** antal och typ av faktiska MCP-block för noll/en/två
+  bilder, PNG-avkodning och bildstorlek, oförändrad modell,
+  åtkomstkontroll över HTTP och befintliga preview-regressioner.
+- **Avgränsning:** ingen alternativ bildtransport, ingen duplicerad base64
+  eller förändring av renderingen; klientens tillgång till bilder måste
+  fortfarande bedömas separat.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-076 efter DEV-075; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-077 efter DEV-076; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

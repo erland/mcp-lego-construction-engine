@@ -663,6 +663,9 @@ class HttpAuthTest(unittest.TestCase):
         self.assertFalse(catalog_preview.get('isError', False))
         meta, image = catalog_preview['content']
         self.assertEqual(json.loads(meta['text'])['connector_count'], 2)
+        self.assertEqual(json.loads(meta['text'])['image_count'], 1)
+        self.assertEqual(json.loads(meta['text'])['image_mime_type'], 'image/png')
+        self.assertEqual(image['type'], 'image')
         self.assertEqual(image['mimeType'], 'image/png')
         self.assertEqual(read_png(b64decode(image['data'])).shape, (324,480,3))
         self.assertEqual(tool(bob_access, 'preview_part', **args)['content'], catalog_preview['content'])

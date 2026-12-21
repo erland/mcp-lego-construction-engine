@@ -762,6 +762,21 @@ Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och 
 
 Välj `isometric`, `opposite`, `top`, `bottom`, `positive_x`, `negative_x`, `positive_z` eller `negative_z`. Axelvyerna betraktas från respektive LDraw-axel; `top` betraktas från negativ Y. Verktyget är läsande, ägarisolerat och revisionsbundet och återanvänder webbportalens begränsade cache med separata nycklar för vy och upplösning. Raka vyer markerar djupskillnader så att exempelvis studsarna kan urskiljas. PNG-visningen är enkel och kan dölja delar bakom andra; den är inte bevis på fysisk byggbarhet. Använd även `inspect_model` vid behov. MCP-klienten behöver stödja bildblock för att LLM ska kunna analysera bilden.
 
+**MCP-svarskontrakt för samtliga preview-verktyg:** första innehållsblocket
+är JSON-metadata som text, därefter följer noll, ett eller flera riktiga
+MCP-bildblock (`type=image`, `mimeType=image/png`). Standard-MCP
+heter `content`; vissa klientwrappers (t.ex. modellbyggarens) exponerar
+samma block som `content_items`. Leta efter bildblock efter typ, inte
+enbart i ett förmodat fält eller i `structuredContent`. Ingen duplicerad
+base64 i metadata. `image_count` anger antalet bildblock som servern
+skickar; `image_mime_type` är `image/png` eller null om inga bilder
+emitteras. `image_number` är ettbaserat bland bildblocken där det finns
+flera vyer. En positiv count bevisar inte att klienten faktiskt kan se
+bilden. Läs de faktiska bildblocken före visuell verifiering; vid saknad
+bild, prova en enskild vy och rapportera kvarstående visuell kontroll
+om klienten fortfarande inte visar bildinnehåll. Tom katalog eller
+ogiltiga transformationsalternativ kan legitimt ge count 0.
+
 **Fokuserad inspektion:** ange `views=["top","front"]` (max två) och valfri `selection`:
 ```json
 {"highlight_recent":2,"highlight_instance_ids":[],"hide_instance_ids":[],

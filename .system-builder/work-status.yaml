@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-076
+  recommended: DEV-077
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1183,17 +1183,37 @@ steps:
 
   DEV-076:
     title: Flexibel och självkorrigerande placeringssökning
-    status: in_progress
+    status: completed
     verification:
       focused_18_tests: passed
       60383_four_parts_missing_height_atomic: passed
       wrong_height_suggestion_without_candidate_id: passed
       mcp_null_soft_positions_and_exact_commit_schema: passed
-      local_regression: pending
-      full_mcp_postgres_container_ci: pending
+      local_regression: failed_one_coverage_poll_timeout
+      local_regression_total: 250
+      local_regression_skipped: 15
+      coverage_http_test_targeted_rerun: passed
+      full_mcp_postgres_container_ci: passed
+      workflow_run: 50735918891
+      merged_commit: e0f0221385efbf94e35d3e9734102011aacf8f2d
+      main_workflow_run: 50736695873
+      main_workflow_status: passed
     limitations:
       automatic_suggestions_single_search_only: true
       suggestions_require_exact_research: true
+      live_builder_acceptance: pending
+
+  DEV-077:
+    title: Tydligt MCP-kontrakt för preview-bildblock
+    status: in_progress
+    verification:
+      focused_mcp_28: passed
+      authenticated_http_1: passed
+      visual_feedback_2: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      standard_mcp_content_unchanged: true
+      client_image_visibility_not_guaranteed: true
       live_builder_acceptance: pending
 
   DEV-067:
