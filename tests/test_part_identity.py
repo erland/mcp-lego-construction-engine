@@ -51,7 +51,7 @@ class PartIdentityTest(unittest.TestCase):
                 ref('ldraw','3004'),ref('element','4109995',4),ref('design','3004',24),
                 ref('ldraw','3004',4)]
         before = self.engine.list_models()
-        result = resolve_inventory(self.engine,rows)
+        result = resolve_inventory(self.engine,rows,allow_mold_references=False,allow_partial_inventory=False)
         self.assertFalse(result['complete'])
         self.assertIsNone(result['color_inventory'])
         self.assertEqual([r['status'] for r in result['rows']],

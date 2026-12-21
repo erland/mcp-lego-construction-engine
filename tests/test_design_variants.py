@@ -37,7 +37,7 @@ class DesignVariantTest(FixtureMixin, unittest.TestCase):
         return resolve_inventory(self.e,set_number=number,database=self.database,**kwargs)
 
     def test_strict_vs_approximate_set_and_model(self):
-        self.assertFalse(self.resolve('42')['complete'])
+        self.assertFalse(self.resolve('42',allow_mold_references=False)['complete'])
         r = self.resolve('42',allow_mold_references=True)
         self.assertTrue(r['complete'],r)
         self.assertEqual([x['status'] for x in r['rows']],['resolved_approximate']*2)
@@ -50,7 +50,7 @@ class DesignVariantTest(FixtureMixin, unittest.TestCase):
             self.assertEqual(evidence['missing_design_ids'],['999999901','999999902'])
             self.assertEqual(evidence['geometry_equivalence'],'not_verified')
         with self.assertRaises(ValueError):
-            self.e.create_model(color_inventory=r['color_inventory'],catalog_database=self.database)
+            self.e.create_model(color_inventory=r['color_inventory'],catalog_database=self.database,allow_mold_references=False)
         model = self.e.create_model(color_inventory=r['color_inventory'],
             allow_mold_references=True,catalog_database=self.database)['model_id']
         seeded = self.e.seed_part(model,0,'rebrickable:3024',1)

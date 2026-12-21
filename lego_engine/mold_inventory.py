@@ -7,13 +7,17 @@ import sqlite3
 from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
 from .set_inventory import add_part_relationships
 from .coverage import analyze_coverage
-from .part_identity import references, MAX_IMPORT_ROWS
+from .part_identity import references, MAX_SET_IMPORT_ROWS
 from .design_variants import design_variant_reference
 from .print_inventory import load_parent_evidence, print_reference
 from .legacy_variants import legacy_variant_reference
 from .assembly_inventory import add_assembly_evidence, assembly_reference
 
 PREFIX = 'rebrickable:'
+
+
+class CatalogUnavailableError(ValueError):
+    """Local optional approximation catalog cannot be read."""
 
 
 def source_id(part_id):
@@ -29,13 +33,13 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
     ids = sorted(set(identifiers))
     if not ids:
         return {}
-    if len(ids) > MAX_IMPORT_ROWS or any(source_id(PREFIX + i) is None for i in ids):
+    if len(ids) > MAX_SET_IMPORT_ROWS or any(source_id(PREFIX + i) is None for i in ids):
         raise ValueError('Invalid or too many Rebrickable mold IDs')
     placeholders = ','.join('?' for _ in ids)
     try:
         with closing(sqlite3.connect(catalog_path(database).resolve().as_uri() + '?mode=ro', uri=True)) as db:
             if db.execute('PRAGMA user_version').fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
-                raise ValueError('Unsupported local Rebrickable catalog schema')
+                raise CatalogUnavailableError('Unsupported local Rebrickable catalog schema')
             snapshot = json.loads(db.execute('SELECT metadata FROM snapshot').fetchone()[0])
             metadata = {}
             for part, name, category, label in db.execute(
@@ -57,7 +61,7 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
             add_assembly_evidence(db, metadata, mechanics)
             parent_evidence = load_parent_evidence(db, metadata)
     except (sqlite3.Error, OSError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError('Local Rebrickable catalog unavailable; import CSV files first') from exc
+        raise CatalogUnavailableError('Local Rebrickable catalog unavailable; import CSV files first') from exc
     rows = [dict(source='rebrickable', id=i, quantity=1) for i in metadata]
     report = analyze_coverage(mechanics, rows, rebrickable_metadata=metadata)
     result = {}

@@ -39,7 +39,7 @@ class AssemblyInventoryTest(FixtureMixin, unittest.TestCase):
         return resolve_inventory(self.e,database=self.database,**kwargs)
 
     def test_set_stock_placement_and_export(self):
-        self.assertFalse(self.resolve(set_number='42')['complete'])
+        self.assertFalse(self.resolve(set_number='42',allow_mold_references=False)['complete'])
         result=self.resolve(set_number='42',allow_mold_references=True)
         self.assertTrue(result['complete'],result)
         rows={r['part_id']:r for r in result['rows']}
@@ -51,7 +51,7 @@ class AssemblyInventoryTest(FixtureMixin, unittest.TestCase):
         self.assertEqual({x['ldraw_color'] for x in wheel['component_colors']},{0,16})
         self.assertEqual({x['ldraw_color'] for x in legs['component_colors']},{16})
         with self.assertRaises(ValueError):
-            self.e.create_model(color_inventory=result['color_inventory'],catalog_database=self.database)
+            self.e.create_model(color_inventory=result['color_inventory'],catalog_database=self.database,allow_mold_references=False)
         for part,color,target in [('rebrickable:3829c01',71,'3829c01'),('rebrickable:970c05',272,'73200b-f1')]:
             model=self.e.create_model(color_inventory=result['color_inventory'],allow_mold_references=True,
                                       catalog_database=self.database)['model_id']

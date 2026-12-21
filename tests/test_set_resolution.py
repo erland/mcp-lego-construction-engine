@@ -28,13 +28,13 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
                    ('67688','Plate Special 2 x 2 with Wheel Holder with Widened Center Pin',1,'Plastic'),
                    ('4488','Plate Special 2 x 2 with Wheel Holder',1,'Plastic')],
             sets=[('42-1','Root',2025,1,10),('43-1','Child',2025,1,1),
-                  ('44-1','Mold',2025,1,1),('45-1','Unmapped',2025,1,1),('46-1','Ambiguous',2025,1,1)],
+                  ('44-1','Mold',2025,1,1),('45-1','Unmapped',2025,1,1),('46-1','Ambiguous',2025,1,1),('47-1','Mixed',2025,1,6)],
             inventories=[(1,1,'42-1'),(2,2,'42-1'),(3,1,'43-1'),(4,1,'fig-1'),
-                         (5,1,'44-1'),(6,1,'45-1'),(7,1,'46-1')],
+                         (5,1,'44-1'),(6,1,'45-1'),(7,1,'46-1'),(8,1,'47-1')],
             inventory_parts=[(1,'alpha',1,99,'False'),(2,'alpha',1,2,'False'),
                              (2,'alpha',1,1,'True'),(2,'alpha',2,3,'False'),
                              (3,'alpha',2,1,'False'),(4,'beta',1,1,'False'),
-                             (5,'67688',2,1,'False'),(6,'alpha',3,1,'False'),(7,'alpha',4,1,'False')],
+                             (5,'67688',2,1,'False'),(6,'alpha',3,1,'False'),(7,'alpha',4,1,'False'),(8,'alpha',1,2,'False'),(8,'67688',2,3,'False'),(8,'alpha',3,1,'False')],
             elements=[('100','alpha',1,'3023'),('101','alpha',2,'3023'),
                       ('102','beta',1,'3023'),('103','alpha',3,'3023'),('104','alpha',4,'3023'),('105','alpha',4,'3020')],
             part_relationships=[('M','67688','4488')])
@@ -59,7 +59,7 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(sum(r['quantity'] for r in old['rows']),9)
 
     def test_explicit_mold_and_failure(self):
-        self.assertFalse(self.resolve('44')['complete'])
+        self.assertFalse(self.resolve('44',allow_mold_references=False)['complete'])
         r = self.resolve('44',allow_mold_references=True)
         self.assertTrue(r['complete'],r)
         self.assertEqual(r['color_inventory'],[dict(part_id='rebrickable:67688',color=4,quantity=1)])
@@ -79,6 +79,49 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
         for kwargs in ({},{'rows':[], 'set_number':'42'},{'rows':[], 'include_spares':True}):
             with self.assertRaises(ValueError):
                 resolve_inventory(self.e,database=self.database,**kwargs)
+
+    def test_default_partial_stock_and_strict_switches(self):
+        r = self.resolve('47')
+        self.assertFalse(r['complete'])
+        self.assertTrue(r['ready_to_create'])
+        self.assertTrue(r['partial_inventory'])
+        self.assertTrue(r['allow_mold_references'])
+        self.assertEqual(r['inventory_summary'],dict(requested_rows=3,accepted_rows=2,
+            omitted_rows=1,requested_quantity=6,accepted_quantity=5,omitted_quantity=1))
+        self.assertEqual(r['omitted_rows'][0]['status'],'unmapped_set_color')
+        self.assertEqual(r['omitted_rows'][0]['input']['quantity'],1)
+        self.assertEqual(r['omitted_rows'][0]['color_id'],3)
+        model = self.e.create_model(color_inventory=r['color_inventory'],
+            catalog_database=self.database)['model_id']
+        self.assertEqual(sum(x['remaining'] for x in self.e.model_details(model)['inventory']),5)
+        self.e.seed_part(model,0,'rebrickable:67688',4)
+        self.assertIsNone(self.resolve('47',allow_partial_inventory=False)['color_inventory'])
+        exact = self.resolve('47',allow_mold_references=False)
+        self.assertEqual(exact['inventory_summary']['accepted_quantity'],2)
+        self.assertTrue(exact['ready_to_create'])
+        strict = self.resolve('47',allow_partial_inventory=False,allow_mold_references=False)
+        self.assertFalse(strict['ready_to_create'])
+        self.assertIsNone(strict['color_inventory'])
+        with patch('lego_engine.mold_inventory.resolve_mold_references',return_value={
+                'rebrickable:67688':{'catalog_imported_at':'other_snapshot'}}):
+            changed = self.resolve('47')
+        self.assertFalse(changed['ready_to_create'])
+        self.assertIsNone(changed['color_inventory'])
+
+    def test_partial_manual_offline_and_empty_stock(self):
+        exact = dict(source='ldraw',id='3024',color=4,quantity=2)
+        missing = dict(source='rebrickable',id='not-found',color=4,quantity=3)
+        r = resolve_inventory(self.e,[exact,missing],database=self.root/'absent.db')
+        self.assertTrue(r['ready_to_create'])
+        self.assertEqual(r['approximation_catalog_status'],'unavailable')
+        self.assertEqual(r['inventory_summary']['omitted_quantity'],3)
+        self.assertFalse(resolve_inventory(self.e,[missing],database=self.database)['ready_to_create'])
+        self.assertFalse(resolve_inventory(self.e,[dict(exact,quantity=0),missing],
+            database=self.database)['ready_to_create'])
+        other = dict(source='ldraw',id='3023',color=1,quantity=1)
+        duplicate = resolve_inventory(self.e,[exact,exact,other],database=self.database)
+        self.assertEqual(duplicate['inventory_summary']['accepted_quantity'],1)
+        self.assertEqual([x['status'] for x in duplicate['omitted_rows']],['duplicate_combination']*2)
 
     def test_element_coverage_uses_csv_identification(self):
         row = dict(source='element',id='101',quantity=2)
@@ -100,6 +143,13 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
                     self.assertFalse(result.isError,result)
                     stock = result.structuredContent
                     self.assertTrue(stock['complete'],stock)
+                    created = await session.call_tool('create_model',{'color_inventory':stock['color_inventory']})
+                    self.assertFalse(created.isError,created)
+                    partial = await session.call_tool('resolve_inventory',{'set_number':'47'})
+                    self.assertFalse(partial.isError,partial)
+                    stock = partial.structuredContent
+                    self.assertTrue(stock['ready_to_create'],stock)
+                    self.assertFalse(stock['complete'])
                     created = await session.call_tool('create_model',{'color_inventory':stock['color_inventory']})
                     self.assertFalse(created.isError,created)
                     bad = await session.call_tool('resolve_inventory',{'set_number':'42','rows':[]})

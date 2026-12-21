@@ -43,7 +43,7 @@ class PrintInventoryTest(FixtureMixin, unittest.TestCase):
         return resolve_inventory(self.e,database=self.database,**kwargs)
 
     def test_set_stock_export_and_persistence(self):
-        self.assertFalse(self.resolve(set_number='42')['complete'])
+        self.assertFalse(self.resolve(set_number='42',allow_mold_references=False)['complete'])
         r = self.resolve(set_number='42',allow_mold_references=True)
         self.assertTrue(r['complete'],r)
         rows = {x['part_id']:x for x in r['rows']}
@@ -55,7 +55,7 @@ class PrintInventoryTest(FixtureMixin, unittest.TestCase):
             self.assertEqual(evidence['geometry_equivalence'],'not_verified')
             self.assertEqual(evidence['parent_id'],'3024')
         with self.assertRaises(ValueError):
-            self.e.create_model(color_inventory=r['color_inventory'],catalog_database=self.database)
+            self.e.create_model(color_inventory=r['color_inventory'],catalog_database=self.database,allow_mold_references=False)
         model=self.e.create_model(color_inventory=r['color_inventory'],allow_mold_references=True,
                                   catalog_database=self.database)['model_id']
         self.e.seed_part(model,0,'rebrickable:print-a',1)
@@ -99,7 +99,7 @@ class PrintInventoryTest(FixtureMixin, unittest.TestCase):
                         allow_mold_references=True,catalog_database=self.database)
         exact=self.resolve(rows=[dict(source='element',id='107',quantity=1)],allow_mold_references=True)
         self.assertEqual(exact['rows'][0]['status'],'resolved')
-        strict=self.resolve(rows=[dict(source='element',id='107',quantity=1)])
+        strict=self.resolve(rows=[dict(source='element',id='107',quantity=1)],allow_mold_references=False)
         self.assertEqual(exact['color_inventory'],strict['color_inventory'])
         self.assertEqual(exact['color_inventory'][0]['part_id'],self.e.mechanics.canonical_part_id('3023'))
         with self.assertRaises(ValueError):

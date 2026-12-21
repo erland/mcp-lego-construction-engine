@@ -56,7 +56,7 @@ class ModelRegistry:
         self.lock = RLock()
 
     def create_model(self, allowed_parts=None, *, inventory=None, color_inventory=None, name=None, owner=None,
-                     allow_mold_references=False, catalog_database=None):
+                     allow_mold_references=None, catalog_database=None):
         with self.lock:
             parts, stock, colored, mold_references = self.inventory.prepare(
                 allowed_parts, inventory, color_inventory,
