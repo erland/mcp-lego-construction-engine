@@ -1,6 +1,6 @@
 mode: IMPROVE
 next:
-  recommended: MCP-03
+  recommended: MCP-02
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1524,7 +1524,7 @@ steps:
       bounded_search_and_final_pose_only: true
   MCP-03:
     title: Förklarande sökdiagnostik
-    status: in_progress
+    status: completed
     verification:
       baseline_mcp01b_pr_and_main_ci: passed
       baseline_commit: 846f20971a71611c4db65a26e54b8db042997ad4
@@ -1532,7 +1532,12 @@ steps:
       baseline_source_137_relevant_files: passed
       local_focused_and_related_55_tests: passed
       exact_pre_post_48_default_responses: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: ed0b77279b97dd693ce7cdb889f12f229bdfe6e0
+      workflow_run: 51031857044
+      merged_commit: 67b8c8a1fd325243c2842f6b2b4c3a9d31d58e3d
+      main_workflow_run: 51035196827
+      main_workflow_status: passed
     limitations:
       opt_in_single_part_search_and_exact_pose: true
       representative_samples_and_bounded_extra_blockers: true

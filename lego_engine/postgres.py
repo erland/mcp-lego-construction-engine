@@ -38,7 +38,7 @@ class PostgresModels:
                 )
             """)
             versions = {row[0] for row in db.execute("SELECT version FROM lego_schema_migrations")}
-            if versions - {1, 2, 3}:
+            if versions - {1, 2, 3, 4}:
                 raise ValueError('Database schema is newer than this engine')
             if 1 not in versions:
                 db.execute("""
@@ -89,6 +89,43 @@ class PostgresModels:
                 db.execute("CREATE INDEX lego_web_expiry ON lego_web_sessions (expires_at)")
                 db.execute("INSERT INTO lego_schema_migrations (version) VALUES (3)")
 
+            if 4 not in versions:
+                # Lock against concurrent legacy writers until trigger and baseline
+                # snapshots are committed together.
+                db.execute("LOCK TABLE lego_models IN SHARE ROW EXCLUSIVE MODE")
+                db.execute("""
+                    CREATE TABLE lego_model_revisions (
+                        model_id text NOT NULL REFERENCES lego_models(model_id) ON DELETE CASCADE,
+                        revision bigint NOT NULL CHECK (revision >= 0),
+                        snapshot jsonb NOT NULL,
+                        saved_at timestamptz NOT NULL,
+                        backfilled boolean NOT NULL DEFAULT false,
+                        PRIMARY KEY (model_id, revision)
+                    )
+                """)
+                db.execute("""
+                    INSERT INTO lego_model_revisions (model_id, revision, snapshot, saved_at, backfilled)
+                    SELECT model_id, revision, snapshot, updated_at, true FROM lego_models
+                """)
+                # The trigger runs in the same transaction as the successful CAS.
+                # This also captures revisions written by an older running worker.
+                db.execute("""
+                    CREATE FUNCTION lego_record_model_revision() RETURNS trigger
+                    LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+                    BEGIN
+                        INSERT INTO lego_model_revisions (model_id, revision, snapshot, saved_at)
+                        VALUES (NEW.model_id, NEW.revision, NEW.snapshot, NEW.updated_at);
+                        RETURN NEW;
+                    END;
+                    $$
+                """)
+                db.execute("""
+                    CREATE TRIGGER lego_record_model_revision
+                    AFTER INSERT OR UPDATE OF revision ON lego_models
+                    FOR EACH ROW EXECUTE FUNCTION lego_record_model_revision()
+                """)
+                db.execute("INSERT INTO lego_schema_migrations (version) VALUES (4)")
+
     def create(self, model_id, owner, snapshot):
         with self.connect() as db:
             db.execute("INSERT INTO lego_models (model_id, owner, revision, snapshot) VALUES (%s, %s, 0, %s)",
@@ -99,6 +136,35 @@ class PostgresModels:
             return db.execute(
                 "SELECT revision, snapshot FROM lego_models WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s",
                 (model_id, owner)).fetchone()
+
+    def load_revision(self, model_id, owner, revision):
+        """Read a historical snapshot through the current owner boundary."""
+        with self.connect() as db:
+            return db.execute("""
+                SELECT r.snapshot FROM lego_model_revisions r
+                JOIN lego_models m ON m.model_id = r.model_id
+                WHERE r.model_id = %s AND m.owner IS NOT DISTINCT FROM %s AND r.revision = %s
+            """, (model_id, owner, revision)).fetchone()
+
+    def list_revisions(self, model_id, owner, limit, before_revision=None):
+        with self.connect() as db:
+            # One statement, including owner and cursor, avoids leaking deleted
+            # or foreign revisions between separate authorization/read queries.
+            rows = db.execute("""
+                SELECT r.revision, r.saved_at, jsonb_array_length(r.snapshot->'pieces'),
+                       r.snapshot->>'name', r.backfilled, r.revision = m.revision
+                FROM lego_model_revisions r JOIN lego_models m ON m.model_id = r.model_id
+                WHERE r.model_id = %s AND m.owner IS NOT DISTINCT FROM %s
+                    AND (%s::bigint IS NULL OR r.revision < %s)
+                ORDER BY r.revision DESC LIMIT %s
+            """, (model_id, owner, before_revision, before_revision, limit)).fetchall()
+            if not rows and db.execute("""
+                SELECT 1 FROM lego_models WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s
+            """, (model_id, owner)).fetchone() is None:
+                raise ValueError('Unknown model')
+        return [dict(revision=rev, saved_at=saved.isoformat(), piece_count=count,
+                     name=name, backfilled=backfilled, current=current)
+                for rev,saved,count,name,backfilled,current in rows]
 
     def save(self, model_id, owner, revision, snapshot):
         """Compare-and-swap: commit the whole new revision or nothing."""

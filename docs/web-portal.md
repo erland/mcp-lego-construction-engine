@@ -9,3 +9,27 @@ Webbinloggningen har en separat, säker HttpOnly-cookie; den kan inte användas 
 På detaljsidan kan du spara namn, duplicera modellen, ladda ned aktuell MPD och radera modellen permanent efter en separat bekräftelse. Duplicering skapar nya modell- och instans-ID:n och en oberoende kopia av inventory och delplaceringar, med revision 0. Namnbyte skapar en ny revision och ogiltigförklarar äldre placeringsförslag. Ändringar använder aktuell revision och CSRF-skydd; radering och duplicering är ägarisolade och tillgängliga via webben, inte via nya MCP-verktyg. En tom modell saknar MPD tills den har en monterad del. Namn lagras i befintliga modellsnapshots utan ny databasmigration.
 
 Detaljsidan för en byggd modell har en interaktiv 3D-förhandsvisning med verklig LDraw-geometri från FormBlocks. Dra för att rotera, använd scroll, nypgest eller knappar för att zooma och återställ vyn vid behov. Piltangenter, +/− och Home fungerar också. Geometrin hämtas från samma tjänst, ägarisolerad och låst till aktuell revision. WebGL krävs; visningen använder opaka material och har en gräns på 500 000 trianglar. MPD och modellhantering fungerar även när förhandsvisningen saknas. Ingen renderingsserver, extern JavaScript-tjänst eller ny databas krävs. Modellöversikten visar automatiska miniatyrbilder (320 × 200 PNG) av samma geometri i en fast 3D-vy. Bilder hämtas först när de behövs, är ägarisolerade och låsta till modellrevisionen. De genereras lokalt på servern och återanvänds i en begränsad minnescache (128 bilder); efter omstart byggs de upp igen vid behov utan databasändring. Tomma modeller har en platshållare; mycket komplex geometri kan sakna miniatyrbild utan att modellhanteringen påverkas.
+
+
+## Versionshistorik
+
+När PostgreSQL är konfigurerat visas **Versionshistorik** på modellens
+detaljsida. Listan visar sparade revisioner från nyast till äldst,
+modellnamnet vid revisionen, delantal och sparad tid. Klicka på en
+revision för att se dess 3D-modell, dellista och inventory eller ladda ned
+en MPD med revisionsnummer i filnamnet. Äldre revisioner är skrivskyddade;
+de kan inte byta namn, raderas separat, monteras vidare på eller
+återställas i denna första leverans. Befintliga aktuella revisionslänkar
+fortsätter att avvisa inaktuella revisionsnummer.
+
+Migrering 4 fyller på historiken med den senaste revision som finns
+för varje redan sparad modell och markerar den som införd vid migrering.
+Tidigare överskrivna tillstånd kan inte återställas. Varje efterföljande
+lyckad revision sparas, inklusive revision 0 för nya modeller.
+Visningsgeometri och MPD skapas från historiskt tillstånd med den
+LDraw-katalog som är installerad vid visningstillfället; historiken
+arkiverar inte äldre katalogfiler.
+
+Modellens historik är ägarisolerad och raderas tillsammans med modellen.
+Paginering visar högst 20 revisioner åt gången. Processlokala modeller
+utan PostgreSQL har ingen permanent versionshistorik.

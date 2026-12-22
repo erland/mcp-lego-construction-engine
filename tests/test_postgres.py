@@ -33,6 +33,65 @@ class ConfigurationTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('LEGO_TEST_POSTGRES') == '1', 'Requires isolated PostgreSQL test database')
 class PostgresTest(unittest.TestCase):
+    def test_revision_history_migration_cas_and_delete(self):
+        # Isolate a v3-to-v4 migration from every other CI test using a schema.
+        from psycopg import sql
+        db = PostgresModels.from_env()
+        schema = 'history_' + uuid4().hex
+        with db.connect() as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        try:
+            settings = {**db._settings, 'options': f'-c search_path={schema}'}
+            legacy = PostgresModels(settings)
+            snapshot = {'pieces':[], 'name':'Before'}
+            model_id = uuid4().hex
+            with legacy.connect() as conn:
+                conn.execute("DROP TRIGGER lego_record_model_revision ON lego_models")
+                conn.execute("DROP FUNCTION lego_record_model_revision()")
+                conn.execute("DROP TABLE lego_model_revisions")
+                conn.execute("DELETE FROM lego_schema_migrations WHERE version=4")
+                conn.execute("INSERT INTO lego_models (model_id,owner,revision,snapshot) VALUES (%s,%s,7,%s)",
+                             (model_id,'alice',legacy._json(snapshot)))
+            migrated = PostgresModels(settings)
+            self.assertEqual(migrated.load_revision(model_id,'alice',7)[0],snapshot)
+            self.assertIsNone(migrated.load_revision(model_id,'alice',6))
+            self.assertTrue(migrated.list_revisions(model_id,'alice',10)[0]['backfilled'])
+            # New saves by an already running v3 worker are captured atomically.
+            legacy.save(model_id,'alice',7,{**snapshot,'name':'After'})
+            with self.assertRaisesRegex(ValueError,'Stale revision'):
+                legacy.save(model_id,'alice',7,{**snapshot,'name':'Lost race'})
+            self.assertEqual(migrated.load_revision(model_id,'alice',8)[0]['name'],'After')
+            self.assertIsNone(migrated.load_revision(model_id,'alice',9))
+            rows = migrated.list_revisions(model_id,'alice',10)
+            self.assertEqual([r['revision'] for r in rows],[8,7])
+            self.assertEqual([r['current'] for r in rows],[True,False])
+            self.assertFalse(rows[0]['backfilled'])
+            self.assertEqual(migrated.list_revisions(model_id,'alice',1,before_revision=8),rows[1:])
+            self.assertIsNone(migrated.load_revision(model_id,'bob',8))
+            with self.assertRaisesRegex(ValueError,'Unknown model'):
+                migrated.list_revisions(model_id,'bob',10)
+            with self.assertRaisesRegex(ValueError,'Unknown model'):
+                migrated.list_revisions(model_id,'bob',10,before_revision=0)
+            self.assertEqual(PostgresModels(settings).list_revisions(model_id,'alice',10),rows)
+            # Direct transaction rollback must roll back history together with latest row.
+            with self.assertRaises(RuntimeError):
+                with migrated.connect() as conn:
+                    conn.execute("UPDATE lego_models SET revision=9 WHERE model_id=%s",(model_id,))
+                    raise RuntimeError('abort')
+            self.assertIsNone(migrated.load_revision(model_id,'alice',9))
+            self.assertEqual(migrated.load(model_id,'alice')[0],8)
+            migrated.delete(model_id,'alice',8)
+            self.assertIsNone(migrated.load_revision(model_id,'alice',7))
+            with migrated.connect() as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM lego_model_revisions").fetchone()[0],0)
+            new = uuid4().hex
+            migrated.create(new,None,snapshot)
+            self.assertEqual(migrated.load_revision(new,None,0)[0],snapshot)
+            self.assertIsNone(migrated.load_revision(new,'alice',0))
+        finally:
+            with db.connect() as conn:
+                conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
     def test_construction_space_survives_restart(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:

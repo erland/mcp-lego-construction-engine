@@ -133,6 +133,25 @@ class ModelRegistry:
             raise ValueError(f'Stale revision: current revision is {model.revision}')
         return model
 
+    def get_revision(self, model_id, revision, *, owner=None):
+        """Detached historical model; never cache it or expose candidate state."""
+        if self.storage is None or type(revision) is not int or not 0 <= revision <= 2**63-1:
+            raise ValueError('Unknown model revision')
+        row = self.storage.load_revision(model_id, owner, revision)
+        if row is None:
+            raise ValueError('Unknown model revision')
+        return self.restore(owner, revision, row[0])
+
+    def list_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
+        with self.lock:
+            if self.storage is None:
+                raise ValueError('Version history requires PostgreSQL')
+            if type(limit) is not int or not 1 <= limit <= 64:
+                raise ValueError('Limit must be between 1 and 64')
+            if before_revision is not None and (type(before_revision) is not int or not 0 <= before_revision <= 2**63-1):
+                raise ValueError('Invalid revision')
+            return self.storage.list_revisions(model_id, owner, limit, before_revision)
+
     def list_models(self, limit=32, offset=0, *, owner=None):
         with self.lock:
             if not 1 <= limit <= 64 or offset < 0:
