@@ -112,6 +112,11 @@ def augment_info(mechanics, part_id, part, info):
         extra = curved_sockets.recessed_plate_sockets(mechanics.service, info)
         if extra:
             info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
+    if part is not None and info.found and part.category.casefold() == 'plate':
+        # Complete partial native profiles at the standard bottom plane.
+        extra = curved_sockets.plate_sockets(mechanics.service, info)
+        if extra:
+            info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
     if part is not None and info.found and part.category.casefold() in {'tile', 'slope', 'wedge'}:
         category = part.category.casefold()
         underside = tuple(c for c in info.connectors if underside_stud_socket(c))
@@ -123,7 +128,13 @@ def augment_info(mechanics, part_id, part, info):
         # Existing sockets can cover only the lowest mounting plane.
         # Recover recessed sockets independently of that partial result.
         recessed_only = category == 'slope' and bool(underside) and not tube_only
-        if category == 'wedge' or not underside or tube_only or recessed_only:
+        # Curved tiles can have valid offset tube seats but omit the
+        # outer standard grid seats. Re-check missing geometry even with a
+        # partial native profile; ordinary rectangular tiles keep their
+        # inexpensive native path.
+        curved_tile = category == 'tile' and bool(search(
+            r'\b(round|rounded|curved)\b', part.description.casefold()))
+        if category == 'wedge' or not underside or tube_only or recessed_only or curved_tile:
             sockets = curved_sockets.sockets(
                 mechanics.service, info, category, tube_only=tube_only,
                 recessed_only=recessed_only,

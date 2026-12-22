@@ -363,11 +363,28 @@ optimering; praktisk nyttokontroll hör till D.
   Ingen ändring av solidkollisionsregler; 73562:s nederdel kan fortsatt
   avvisas vid andra stödgeometrier.
 
+### DEV-081 – Undersidesfästen på rundade plates och tiles
+
+- **Mål:** möjliggör stapling av 18980 och komplettera ofullständiga
+  undersidesprofiler generellt, utan delnummerregler.
+- **Omfattning:** Plate med verkliga toppstuds får kandidater vid
+  standardplatthöjd på lägsta monteringsplanet. Runda/rundade/kurvade
+  Tile får saknade rutnätspositioner prövade även vid native-fästen.
+  Återanvänd samma geometriprov och behåll native- och tubfästen.
+- **Verifiering:** 30 kompletterade säten individuellt monterade på
+  åtta LDraw-deltyper; tre staplade 18980 med tio kontakter i varje
+  skarv; MCP-preview, exakt diagnos, sökning och commit. Negativa
+  hörn-, hål- och höjdprov samt oförändrade native-profiler.
+- **Avgränsning:** standardplatthöjd och känd toppstudsgeometri
+  respektive helt nominellt rutnät för tiles, inte godtyckliga höjder,
+  offsetpositioner eller fysisk passformsprovning. Ingen förändring
+  av mekanisk kollisionsvalidering eller MCP-kontrakt.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-080 efter DEV-079; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-081 efter DEV-080; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 

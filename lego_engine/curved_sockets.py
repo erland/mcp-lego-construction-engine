@@ -1,4 +1,4 @@
-"""Recover stud sockets on partial-wall tiles/wedges and recessed mounting planes.
+"""Recover stud sockets on partial-wall plates/tiles/wedges and recessed planes.
 
 Use the nominal stud grid and the actual flattened LDraw mesh, including
 mirrored references and patterned subparts. No part-ID profiles.
@@ -19,6 +19,7 @@ RAY_COUNT = 16
 BRICK_HEIGHT = 24.0
 PLATE_HEIGHT = 8.0
 RECESSED_PLATE_SOURCE = 'cavity:recessed_plate_grid'
+FLAT_PLATE_SOURCE = 'cavity:flat_plate_grid'
 
 
 def grid_centres(low, high):
@@ -155,7 +156,7 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False, de
             centres = sorted({(c.position[0], c.position[2]) for c in info.connectors
                               if c.kind == 'stud' and c.axis[1] < -0.99})
     existing = {c.position for c in info.connectors
-                if c.kind == 'anti_stud' and c.axis[1] > 0.99} if category == 'wedge' else set()
+                if c.kind == 'anti_stud' and c.axis[1] > 0.99} if category in {'wedge', 'tile'} else set()
     return tuple(make('anti_stud', (x, y, z), (0, 1, 0), source='cavity:curved_grid')
                  for x, z in centres for y in levels
                  if (x, y, z) not in existing
@@ -164,22 +165,25 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False, de
                                       deep_bottom=deep_bottom))
 
 
-def recessed_plate_sockets(service, info):
-    """Recover recessed standard plate seats on an existing top-stud lattice.
+def plate_sockets(service, info, *, recessed=False):
+    """Recover missing standard plate seats on an existing top-stud lattice.
 
-    Each candidate is one plate below an actual upward stud, not just
-    any open space under a protruding flange. The full flattened mesh
-    must independently prove a bearing face, entry, roof and radial grip.
-    Existing lowest-plane and offset tube connectors remain untouched.
+    Each candidate is one plate below an actual upward stud. The full
+    flattened mesh must independently prove a bearing face, entry, roof
+    and radial grip. Existing native and offset tube connectors remain.
     """
     if info.shape.bounds is None:
         return ()
     bottom = info.shape.bounds[1][1]
+
+    def mounting_plane(y, lowest):
+        return y < lowest-1e-6 if recessed else abs(y-lowest) < 1e-6
+
     existing = {c.position for c in info.connectors
                 if c.kind == 'anti_stud' and c.axis[1] > .99}
     candidates = {(x,y+PLATE_HEIGHT,z) for c in info.connectors
                   if c.kind == 'stud' and c.axis[1] < -.99
-                  for x,y,z in (c.position,) if y+PLATE_HEIGHT < bottom-1e-6}
+                  for x,y,z in (c.position,) if mounting_plane(y+PLATE_HEIGHT,bottom)}
     candidates -= existing
     if not candidates:
         return ()
@@ -191,9 +195,14 @@ def recessed_plate_sockets(service, info):
     bottom = mesh.bottom()
     if bottom is None:
         return ()
-    return tuple(make('anti_stud',(x,y,z),(0,1,0),source=RECESSED_PLATE_SOURCE)
+    source = RECESSED_PLATE_SOURCE if recessed else FLAT_PLATE_SOURCE
+    return tuple(make('anti_stud',(x,y,z),(0,1,0),source=source)
                  for x,y,z in sorted(candidates)
-                 if y < bottom-1e-6 and supported_socket(mesh,x,y,z,bottom,partial=True))
+                 if mounting_plane(y,bottom) and supported_socket(mesh,x,y,z,bottom,partial=True))
+
+
+def recessed_plate_sockets(service, info):
+    return plate_sockets(service, info, recessed=True)
 
 
 
