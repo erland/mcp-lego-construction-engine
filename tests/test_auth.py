@@ -709,6 +709,16 @@ class HttpAuthTest(unittest.TestCase):
         for access in (alice_access, bob_access):
             self.assertEqual(tool(access, 'list_models')['structuredContent']['result'], [])
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
+        for name, args in (
+            ('list_model_revisions', {'model_id':model_id}),
+            ('inspect_mounted_submodel', {'model_id':model_id,'submodel_id':'unknown','expected_revision':0}),
+            ('copy_model_revision', {'model_id':model_id,'source_revision':0}),
+            ('restore_model_revision', {'model_id':model_id,'expected_revision':0,'source_revision':0}),
+        ):
+            definition = next(t for t in available if t['name']==name)
+            self.assertEqual(definition['_meta']['securitySchemes'][0]['scopes'],[SCOPE])
+            self.assertEqual(mcp('tools/call', {'name':name,'arguments':args}).status_code,401)
+            self.assertTrue(tool(bob_access,name,**args)['isError'])
         for name in ('resolve_inventory','preview_catalog_parts'):
             definition = next(t for t in available if t['name']==name)
             self.assertTrue(definition['annotations']['readOnlyHint'])

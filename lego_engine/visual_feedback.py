@@ -56,19 +56,21 @@ def reference_preview_notice(pieces):
 
 
 def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None, recent=0,
-                 show_connectors=False, new_pieces=(), dim=False):
+                 show_connectors=False, new_pieces=(), dim=False, scope_ids=None):
     """Select whole instances intersecting the LDraw region (not a geometric cut)."""
     original = snapshot['pieces']
     known = {p['instance_id'] for p in original}
+    scoped = original if scope_ids is None else [p for p in original if p['instance_id'] in scope_ids]
+    selectable = {p['instance_id'] for p in scoped}
     highlight_ids, hide_ids = list(highlight_ids), list(hide_ids)
     if not 0 <= recent <= MAX_HIGHLIGHTS:
         raise ValueError('Recent highlight count must be 0–16')
     if recent:
-        highlight_ids = list(dict.fromkeys(highlight_ids+[p['instance_id'] for p in original[-recent:]]))
+        highlight_ids = list(dict.fromkeys(highlight_ids+[p['instance_id'] for p in scoped[-recent:]]))
     if (len(highlight_ids)>MAX_HIGHLIGHTS or len(set(highlight_ids))!=len(highlight_ids)
             or len(hide_ids)>MAX_HIDDEN or len(set(hide_ids))!=len(hide_ids)):
         raise ValueError('Select at most 16 distinct highlights and 64 hidden instances')
-    if not set(highlight_ids+hide_ids)<=known:
+    if not set(highlight_ids+hide_ids)<=selectable:
         raise ValueError('Unknown visual instance')
     if set(highlight_ids)&set(hide_ids):
         raise ValueError('Cannot highlight and hide the same instance')
@@ -76,7 +78,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         validate_bounds(bounds)
     visible = []
     unknown = 0
-    for p in original:
+    for p in scoped:
         if p['instance_id'] in hide_ids:
             continue
         if bounds is not None:
