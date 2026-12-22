@@ -4,7 +4,7 @@ Callers choose the mounting plane, entry samples and depth, and decide
 whether the observed contacts constitute a grip or only passive clearance.
 These are the existing sampled geometry checks, not solid collision tests.
 """
-from math import cos, sin, tau
+from math import atan2, cos, hypot, sin, tau
 
 from app.connect.geometry import _ray_hit
 from app.connect.kinds.stud import DATA
@@ -77,3 +77,40 @@ def surrounds(contacts):
 
 def opposed_contacts(contacts):
     return any((i + RAY_COUNT // 2) % RAY_COUNT in contacts for i in contacts)
+
+
+def wall_contacts(mesh, x, y, z):
+    """Angles of the nearest wall points touching a stud at a mesh slice.
+
+    Unlike radial_contacts this measures every cut triangle edge, so a sharp
+    corner between two ray directions is not missed. None means intrusion.
+    """
+    angles = []
+    for tri in mesh.triangles:
+        corners = (tri[0:3], tri[3:6], tri[6:9])
+        cut = [
+            (a[0]+(b[0]-a[0])*t, a[2]+(b[2]-a[2])*t)
+            for a, b in zip(corners, corners[1:]+corners[:1])
+            if (a[1]-y)*(b[1]-y) < 0
+            for t in ((y-a[1])/(b[1]-a[1]),)
+        ]
+        if len(cut) != 2:
+            continue
+        (ax, az), (bx, bz) = cut
+        dx, dz = bx-ax, bz-az
+        length = dx*dx+dz*dz
+        t = max(0, min(1, ((x-ax)*dx+(z-az)*dz)/length)) if length else 0
+        nx, nz = ax+dx*t-x, az+dz*t-z
+        distance = hypot(nx, nz)
+        if distance < STUD_RADIUS - CONTACT_TOLERANCE:
+            return None
+        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
+            angles.append(atan2(nz, nx) % tau)
+    return sorted(angles)
+
+
+def encircles(angles):
+    """True when no half circle is free of contacts."""
+    return len(angles) >= 3 and max(
+        b - a for a, b in zip(angles, angles[1:] + [angles[0] + tau])
+    ) < tau / 2 - .02
