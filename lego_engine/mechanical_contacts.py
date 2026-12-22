@@ -24,13 +24,16 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             if block.side == 'placed':
                 stud = piece.model_connectors[block.index]
                 other, other_pose = info, pose
+                owner, owner_pose = piece.info, piece.pose
             else:
                 stud = info.connectors[block.index].placed(pose)
                 other, other_pose = piece.info, piece.pose
+                owner, owner_pose = info, pose
             return (curved_sockets.clears_lower_stud(other, other_pose, stud)
                 or stud_clearance.clears_footprint(
                 stud, other, other_pose, mechanics.solids.get(other.name),
-                mechanics.service.registry, SNAP.mate_distance)
+                mechanics.service.registry, SNAP.mate_distance,
+                service=mechanics.service, stud_owner=owner, stud_owner_pose=owner_pose)
                 or brick_sockets.clears_passive(mechanics, other, other_pose, stud, SNAP.mate_distance))
 
         options = [replace(option, rejected=False, blocked=())

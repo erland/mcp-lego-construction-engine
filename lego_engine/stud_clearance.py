@@ -4,9 +4,11 @@ import numpy as np
 from app.connect.kinds.stud import DATA
 
 from .curved_sockets import STUD_RADIUS
+from .faceted_stud_clearance import clears_faceted_stud
 
 
-def clears_footprint(stud, other, pose, shape, registry, mate_distance):
+def clears_footprint(stud, other, pose, shape, registry, mate_distance, *,
+                     service=None, stud_owner=None, stud_owner_pose=None):
     """Prove an unmatched stud has an empty entry volume in the other part.
 
     The upstream blocker works in the other part's local underside plane.
@@ -50,4 +52,10 @@ def clears_footprint(stud, other, pose, shape, registry, mate_distance):
     radial_squared = np.sum(near * near, axis=1)
     epsilon = 1e-8  # numerical roundoff only, not a physical clearance tolerance
     axial_overlap = (cell_low[:, 1] < y - epsilon) & (cell_high[:, 1] > y - height + epsilon)
-    return not bool(np.any(axial_overlap & (radial_squared < STUD_RADIUS**2 - epsilon)))
+    if not np.any(axial_overlap & (radial_squared < STUD_RADIUS**2 - epsilon)):
+        return True
+    # The conservative cylinder can cut into matching 16-sided recesses.
+    # Only use the exact source proof when both geometries and the original
+    # native stud pose are available. Never loosen the socket guard above.
+    return (service is not None and stud_owner is not None and stud_owner_pose is not None
+            and clears_faceted_stud(service,other,pose,stud,stud_owner,stud_owner_pose))

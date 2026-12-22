@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-081
+  recommended: DEV-082
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1288,7 +1288,7 @@ steps:
 
   DEV-081:
     title: Undersidesfästen på rundade plates, tiles, bricks samt omvänd studmontering
-    status: in_progress
+    status: completed
     verification:
       local_regression_273_total_15_skipped: passed
       local_renderer_preflight_25_mpd: passed
@@ -1304,12 +1304,40 @@ steps:
       five_offset_tube_sockets_and_half_stud_placement: passed
       passive_tangencies_not_fake_contacts: passed
       reverse_mcp_and_top_side_constraints: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 30a59753d1266b7f9356da81ca9f69972e887ead
+      workflow_run: 50970217153
+      merged_commit: 3e9162a634dd6160282b21d711c99b49cfec938f
+      main_workflow_run: 50971809210
+      main_workflow_status: passed
     limitations:
       plate_standard_bottom_height_and_top_studs: true
       tile_round_family_and_nominal_grid: true
       brick_standard_height_and_known_top_studs: true
       native_connectors_retained_except_brick_grid_roundoff: true
+      assembly_path_not_verified: true
+      physical_build_not_verified: true
+      live_builder_acceptance: pending
+
+  DEV-082:
+    title: Exakt frigång för facetterade studs
+    status: in_progress
+    verification:
+      baseline_dev081_pr_and_main_ci: passed
+      local_focused_22_tests: passed
+      local_regression_277_total_15_skipped: passed
+      local_renderer_preflight_25_mpd: passed
+      seven_windscreen_variants_six_both_build_orders: passed
+      reported_car_exact_pose_two_real_contacts: passed
+      native_stud_and_stud2_with_orientation_guards: passed
+      thin_intrusion_offset_occupancy_missing_geometry: passed
+      mcp_diagnose_search_commit: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      standard_native_stud_and_bottom_plane_only: true
+      source_roundoff_ldu: 0.002
+      existing_solid_collision_and_socket_guards_retained: true
+      inverse_snap_41883_separate_limitation: true
       assembly_path_not_verified: true
       physical_build_not_verified: true
       live_builder_acceptance: pending
