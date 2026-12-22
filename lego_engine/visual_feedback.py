@@ -143,10 +143,10 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
     return mesh,meta,markers,numbered+markers[:MAX_NUMBERED_CONNECTORS]
 
 
-def render_scene(scene, views, reference, *, shared=None, comparison=False):
+def render_scene(scene, views, reference, *, shared=None, comparison=False, xray_translucent=False):
     mesh,meta,markers,numbered = scene
     opts={'frame':ModelFrame(**reference) if reference else None,'frame_bounds':shared,
-          'markers_scene':markers,'numbered_scene':numbered}
+          'markers_scene':markers,'numbered_scene':numbered,'xray_translucent':xray_translucent}
     result={}
     for view in views:
         if comparison:

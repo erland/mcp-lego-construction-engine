@@ -1542,3 +1542,16 @@ steps:
       opt_in_single_part_search_and_exact_pose: true
       representative_samples_and_bounded_extra_blockers: true
       registry_occupancy_is_observational: true
+  MCP-02:
+    title: Visuell feldiagnostik av exakt delplacering
+    status: in_progress
+    verification:
+      baseline_commit: 67cd516bb369f9a81a141e40a1b936d4eb0da659
+      baseline_pr_117_ci: passed
+      local_focused_and_related_24_tests: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      exact_single_part_pose_only: true
+      visual_part_mesh_not_collision_volume: true
+      bounded_evidence_and_suggestion_search: true
+      existing_text_and_transform_contracts_preserved: true

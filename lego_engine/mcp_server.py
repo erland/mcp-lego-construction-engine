@@ -31,7 +31,8 @@ from .coverage_portal import CoverageJobs, MAX_INPUT_ROWS, PAGE_SIZE
 from .coverage_mcp import start_analysis, get_analysis
 from .thumbnail import PreviewView, ThumbnailCache, comparison_sheet
 from .visual_feedback import VisualSelection, select_scene, render_scene, reference_preview_notice
-from .preview import mesh_bounds
+from .preview import mesh_bounds, PreviewUnavailable
+from .diagnostic_preview import render_diagnosis
 from .part_preview import part_comparison, catalog_comparison
 from .part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
 from .model_frame import Axis, FrameFilter, ModelFrame
@@ -84,7 +85,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move or rotate a mounted group about its combined geometry centre; on failed pure rotation replay suggested_transform or compare suggested_alternatives via preview_submodel_transform. Explicit snap allows one bounded translation of the entire group, never individual parts. Use detach_submodel to remove a group safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Do not guess mounting height from part bounds or studs: use null for uncertain coordinate axes (e.g. position_ldu=[0,null,-80]); use preferred_position_ldu or preferred_position_frame_ldu for estimated coordinates. Both also work in placement for find_construction_options and find_build_steps. If an exact search returns suggestions, retry a suggested pose before mounting. Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
-        'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. '
+        'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. Use preview_placement_diagnosis for visual evidence of rejected exact poses and nearby verified alternatives. '
         'All preview tools return a JSON metadata text item followed by actual PNG image items, not structuredContent. Inspect the returned image items by type=image (standard MCP content; a client wrapper may expose them as content_items). image_count is the number emitted by the server, not proof the client saw them. If image_count is positive but you see no image, inspect the client image items and retry one view before reporting visual inspection unavailable. Do not claim visual verification from metadata alone. '
         'Use preview_part to understand a part’s orientation, preview_placements to compare plausible candidates before mounting, then preview_model to visually check the assembly. '
         'Use transform_parts to correct parts: rotations default to the local geometry bounding-box centre (not LDraw origin); do not add a compensating shift just because the origin moves. A failed pure rotation can suggest nearby exact transforms on all three frame axes; replay suggested_transform or compare suggested_alternatives via preview_transforms, without guessing. Explicit snap={axes:[right,up,forward]} permits automatic bounded adjustment; use axes:[up] for height-only. Dry-run and preview_model to verify. '
@@ -623,6 +624,23 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         return engine.find_construction_options(model_id, expected_revision, part, placement,
                                                 limit=limit, budget=budget, owner=owner())
 
+    def diagnosis_options(position_ldu, position_frame_ldu, rotation_ldraw, anchor_id, side_studs_only,
+                          bounds_ldu, bounds_frame_ldu, quarter_turns, quarter_turns_frame,
+                          anchor_top_region, anchor_quarter_turns, constraints, suggestion_radius_ldu,
+                          construction_region, connector_requirements, diagnostic_blocker_budget):
+        raw_filter = PlacementFilter(bounds_ldu=bounds_ldu,quarter_turns=quarter_turns) if (
+            bounds_ldu is not None or quarter_turns is not None) else None
+        frame_filter = FrameFilter(bounds=bounds_frame_ldu,turns=quarter_turns_frame) if (
+            bounds_frame_ldu is not None or quarter_turns_frame is not None) else None
+        anchor_intent = AnchorIntent(anchor_top_region,tuple(anchor_quarter_turns) if anchor_quarter_turns is not None else None) if (
+            anchor_top_region is not None or anchor_quarter_turns is not None) else None
+        return dict(position_ldu=position_ldu, position_frame_ldu=position_frame_ldu,
+                    rotation_ldraw=rotation_ldraw, anchor_id=anchor_id, side_studs_only=side_studs_only,
+                    placement_filter=raw_filter, frame_filter=frame_filter, anchor_intent=anchor_intent,
+                    constraints=constraints, suggestion_radius_ldu=suggestion_radius_ldu,
+                    construction_region=construction_region, connector_requirements=connector_requirements,
+                    diagnostic_blocker_budget=diagnostic_blocker_budget)
+
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
@@ -660,18 +678,74 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         no placement IDs. Search the suggested pose again before mounting.
         This call does not mutate parts, revision, inventory or candidate IDs.
         """
-        raw_filter = PlacementFilter(bounds_ldu=bounds_ldu,quarter_turns=quarter_turns) if (
-            bounds_ldu is not None or quarter_turns is not None) else None
-        frame_filter = FrameFilter(bounds=bounds_frame_ldu,turns=quarter_turns_frame) if (
-            bounds_frame_ldu is not None or quarter_turns_frame is not None) else None
-        anchor_intent = AnchorIntent(anchor_top_region,tuple(anchor_quarter_turns) if anchor_quarter_turns is not None else None) if (
-            anchor_top_region is not None or anchor_quarter_turns is not None) else None
-        return engine.diagnose_placement(model_id,expected_revision,part_id,color,
-                   position_ldu=position_ldu,position_frame_ldu=position_frame_ldu,rotation_ldraw=rotation_ldraw,
-                   anchor_id=anchor_id,side_studs_only=side_studs_only,placement_filter=raw_filter,
-                   frame_filter=frame_filter,anchor_intent=anchor_intent,constraints=constraints,
-                   suggestion_radius_ldu=suggestion_radius_ldu,construction_region=construction_region,owner=owner(),
-                   connector_requirements=connector_requirements, diagnostic_blocker_budget=diagnostic_blocker_budget)
+        return engine.diagnose_placement(model_id, expected_revision, part_id, color, owner=owner(),
+                                         **diagnosis_options(
+            position_ldu, position_frame_ldu, rotation_ldraw, anchor_id, side_studs_only,
+            bounds_ldu, bounds_frame_ldu, quarter_turns, quarter_turns_frame, anchor_top_region,
+            anchor_quarter_turns, constraints, suggestion_radius_ldu, construction_region,
+            connector_requirements, diagnostic_blocker_budget))
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_placement_diagnosis(model_id: str, expected_revision: int, part_id: str, color: int = 16,
+                           position_ldu: PositionLDU | None = None,
+                           position_frame_ldu: PositionLDU | None = None,
+                           rotation_ldraw: RotationLDraw = (1,0,0,0,1,0,0,0,1),
+                           anchor_id: str | None = None, side_studs_only: bool = False,
+                           bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                           bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
+                           quarter_turns: list[int] | None = None,
+                           quarter_turns_frame: list[int] | None = None,
+                           anchor_top_region: TopRegion | None = None,
+                           anchor_quarter_turns: list[int] | None = None,
+                           constraints: RelativeConstraints | None = None,
+                           suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
+                           construction_region: VolumeName | None = None,
+                           connector_requirements: ConnectorRequirements | None = None,
+                           diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] = 8,
+                           views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
+                           max_alternatives: Annotated[int, Field(strict=True, ge=0, le=3)] = 2
+                           ) -> list[TextContent | ImageContent]:
+        """Visualize an exact requested pose (including rejection) and nearby verified suggestions.
+
+        Same pose and hard filters as diagnose_placement. Default: 24 LDU nearby
+        search, 8 extra collision checks, up to 2 suggestions. Up to two views,
+        each a numbered contact sheet with shared camera and scale. The blue
+        translucent x-ray candidate is not mounted. Red marks solid-overlap blockers;
+        amber means approximate or unknown geometry, not exact solid collision.
+        Numbered connector callouts link to evidence (occupancy is observational).
+        Nothing changes on the model or in its candidate registry.
+        Response: JSON metadata (image_count) followed by PNG image items.
+        Inspect type=image in MCP content or the client's content_items wrapper.
+        If rendering is unavailable, diagnosis remains and preview_error explains why.
+        Suggestions must be searched again before mounting.
+        """
+        diagnosis, base, ldraw_id = engine.placement_diagnosis_snapshot(
+            model_id, expected_revision, part_id, color, owner=owner(), **diagnosis_options(
+            position_ldu, position_frame_ldu, rotation_ldraw, anchor_id, side_studs_only,
+            bounds_ldu, bounds_frame_ldu, quarter_turns, quarter_turns_frame, anchor_top_region,
+            anchor_quarter_turns, constraints, suggestion_radius_ldu, construction_region,
+            connector_requirements, diagnostic_blocker_budget))
+        requested = views or ['isometric']
+        frame_data = base.get('reference_frame')
+        resolved = [resolve_view(v, frame_data) for v in requested]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError('Provide distinct resolved views')
+        info = {'model_id':model_id, 'revision':expected_revision, 'diagnosis':diagnosis,
+                'reference_frame':frame_data, 'visual_preview_only':True,
+                **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
+        try:
+            with thumbnails.lock:
+                visual, images = render_diagnosis(engine, base, diagnosis, ldraw_id, resolved,
+                                                  max_alternatives=max_alternatives)
+        except PreviewUnavailable as exc:
+            return preview_response({**info, 'preview_available':False, 'preview_error':str(exc), 'images':[]})
+        return preview_response({**info, **visual, 'preview_available':True,
+                                 'images':[{'view':v, 'ldraw_view':r, 'image_number':i+1,
+                                            'width':struct.unpack_from('>I',images[r],16)[0],
+                                            'height':struct.unpack_from('>I',images[r],20)[0]}
+                                           for i,(v,r) in enumerate(zip(requested,resolved))]}, images.values())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,

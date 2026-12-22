@@ -29,7 +29,7 @@ class PreviewResponseTest(MCPScenarioTestCase):
         tools = {t.name:t for t in (await session.list_tools()).tools}
         names = {name for name in tools if name.startswith('preview_')}
         self.assertEqual(names, {'preview_model','preview_catalog_parts','preview_part',
-            'preview_placements','preview_build_steps','preview_transforms','preview_submodel_transform'})
+            'preview_placements','preview_placement_diagnosis','preview_build_steps','preview_transforms','preview_submodel_transform'})
         for name in names:
             self.assertIn('content_items', tools[name].description)
             self.assertIn('image_count', tools[name].description)

@@ -43,7 +43,7 @@ def png(rgb):
             + chunk(b'IEND', b''))
 
 
-def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_threshold=None, alpha=None):
+def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_threshold=None, alpha=None, xray_translucent=False):
     """Orthographic screen-space triangles, nearest (largest Z) wins per pixel."""
     image = np.full((height * width, 3), BACKGROUND, dtype=np.uint8)
     depth = np.full(height * width, -np.inf, dtype=np.float32)
@@ -95,11 +95,12 @@ def rasterize(triangles, colors, width=WIDTH, height=HEIGHT, *, depth_edge_thres
         start = stop
     if translucent:
         # Composite only the nearest transparent surface in front of opaque
-        # geometry. No refraction, multiple transparent layers or physical glass.
-        visible = transparent_depth > depth
+        # geometry by default. Diagnostic x-ray mode deliberately ignores occlusion.
+        # No refraction, multiple transparent layers or physical glass.
+        visible = np.isfinite(transparent_depth) if xray_translucent else transparent_depth > depth
         amount = transparent_alpha[visible, None].astype(np.float32)/255
         image[visible] = np.rint(transparent_rgb[visible]*amount + image[visible]*(1-amount)).astype(np.uint8)
-        depth[visible] = transparent_depth[visible]
+        depth[visible] = np.maximum(depth[visible], transparent_depth[visible])
     image = image.reshape(height, width, 3)
     if depth_edge_threshold is not None:
         # Distinguish same-colour surfaces at different depths (e.g. studs seen
@@ -130,7 +131,7 @@ def camera_axes(view):
 
 
 def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *,
-                     frame_bounds=None, markers_scene=None, numbered_scene=None):
+                     frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False):
     _, count, *bounds = HEADER.unpack_from(data)
     vertices = np.frombuffer(data, dtype=VERTEX, offset=HEADER.size, count=count)
     frame = bounds if frame_bounds is None else frame_bounds
@@ -157,7 +158,7 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
     # Orthographic views may otherwise hide same-colour studs in a flat colour.
     edge_threshold = max(.65, 3/scale) if view not in ('isometric', 'opposite') else None
     image = rasterize(projected.reshape(-1, 3, 3), colors, width, height, depth_edge_threshold=edge_threshold,
-                      alpha=vertices['color'][::3, 3])
+                      alpha=vertices['color'][::3, 3], xray_translucent=xray_translucent)
     if markers_scene is not None and len(markers_scene):
         xy = (((np.asarray(markers_scene) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
         # X-ray view of connector centres: intentionally not depth tested.
@@ -256,11 +257,11 @@ def axis_panel(view, rotation, *, glyphs=AXIS_GLYPHS, height=COMPARISON_HEIGHT):
 FRAME_GLYPHS = ('110 101 110 101 101', '101 101 101 101 111', '111 100 110 100 100')  # R/U/F
 
 
-def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None, markers_scene=None, numbered_scene=None):
+def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False):
     if frame is None:
-        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene)
+        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene, xray_translucent=xray_translucent)
     matrix = np.array(frame.vectors).T.flatten()
-    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene)
+    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene, xray_translucent=xray_translucent)
     return np.concatenate([pixels, axis_panel(view, matrix, glyphs=FRAME_GLYPHS, height=height)], axis=1)
 
 
