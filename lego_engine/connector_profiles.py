@@ -13,6 +13,7 @@ AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
 STUD_MATES = {'stud': 'anti_stud', 'anti_stud': 'stud'}
 SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}
+ROUNDOFF = .002
 
 
 def top_stud(connector):
@@ -72,8 +73,24 @@ def capabilities(mechanics, part_id):
     return studs + tuple(sorted(shafts | hinges | wheels))
 
 
+def remove_roundoff(info):
+    """Undo curved-outline roundoff, which would otherwise break exact mating.
+
+    Sockets derived from a bounding box such as x=-20.0005 land .001 LDU off
+    the half-LDU lattice. Larger offsets are kept as genuine geometry.
+    """
+    def clean(value):
+        nearest = round(value * 2) / 2
+        return nearest if abs(value - nearest) <= ROUNDOFF else value
+
+    return replace(info, connectors=tuple(
+        replace(c, position=tuple(map(clean, c.position))) if c.kind == 'anti_stud' else c
+        for c in info.connectors))
+
+
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
+    info = remove_roundoff(info)
     if (part is not None and info.found and part.category.casefold() in
             {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
         canonical = mechanics.canonical_part_id(part_id)

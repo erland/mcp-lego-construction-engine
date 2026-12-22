@@ -45,6 +45,18 @@ class RoundedBrickSockets(unittest.TestCase):
                  if underside_stud_socket(c)}
         self.assertEqual(sockets,{(0,24,0),*((x,24,z) for x in (-10,10) for z in (-10,10))})
 
+    def test_rounded_outline_parts_mate_in_either_order(self):
+        for anchor,moving,y in [('92947','4032a',-8),('3003','4032b',-8),('3003','18674',-8),
+                                ('4032a','92947',8),('3022','4150',-8)]:
+            with self.subTest(anchor=anchor,moving=moving):
+                e=Engine(self.mechanics);model=e.create_model()['model_id']
+                e.seed_part(model,0,anchor)
+                exact=e.diagnose_placement(model,1,moving,position_ldu=(0,y,0))
+                self.assertTrue(exact['valid'],exact)
+                self.assertTrue(exact['evidence']['matched_connections'])
+                shifted=e.diagnose_placement(model,1,moving,position_ldu=(1,y,0))
+                self.assertFalse(shifted['valid'],shifted)
+
     def test_native_roundoff_and_recovered_connections(self):
         m=self.mechanics
         for part,expected in [('3063b',{(0,24,-20),(20,24,0)}),

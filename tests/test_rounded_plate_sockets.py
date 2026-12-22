@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from lego_engine.connector_profiles import remove_roundoff
 from lego_engine.curved_sockets import FLAT_PLATE_SOURCE
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
@@ -37,7 +38,7 @@ class RoundedSockets(unittest.TestCase):
     def test_partial_profiles_preserve_native_and_add_verified_seats(self):
         for part, expected in (PLATES | TILES).items():
             with self.subTest(part=part):
-                native = self.mechanics.service.info(part+'.dat').connectors
+                native = remove_roundoff(self.mechanics.service.info(part+'.dat')).connectors
                 final = self.mechanics.info(part).connectors
                 before = {c.position for c in native if underside_stud_socket(c)}
                 after = {c.position for c in final if underside_stud_socket(c)}
@@ -57,7 +58,7 @@ class RoundedSockets(unittest.TestCase):
     def test_standard_profiles_and_empty_regions(self):
         for part in ('3020','3023','35480','77850','11833','15535','66857'):
             with self.subTest(part=part):
-                native = self.mechanics.service.info(part+'.dat').connectors
+                native = remove_roundoff(self.mechanics.service.info(part+'.dat')).connectors
                 final = self.mechanics.info(part).connectors
                 self.assertEqual(set(native),set(final))
         for part, socket in [('18980',(-50,8,-10)),('18980',(50,8,-10)),
