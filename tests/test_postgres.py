@@ -183,10 +183,28 @@ class PostgresTest(unittest.TestCase):
             chosen = e.find_submodel_placements(root,1,outer,2,anchor,source_anchor_id=seed,limit=1,owner=owner)
             mounted = e.add_submodel(root,1,chosen['candidates'][0]['placement_id'],owner=owner)
             before = e.export_model(root,2,owner=owner)
-            e.delete_model(outer,2,owner=owner)
+            e = restart()
+            roles = {r['model_id']:r for r in e.list_portal_models(owner=owner)}
+            self.assertIsNone(roles[root]['draft_origin'])
+            self.assertFalse(roles[root]['mounted_source'])
+            self.assertEqual(roles[outer]['draft_origin'],{'parent_model_id':root,'parent_revision':1})
+            self.assertTrue(roles[outer]['mounted_source'])
+            self.assertTrue(roles[inner]['mounted_source'])
+            self.assertEqual(e.list_portal_models(owner='other-'+owner),[])
+            # A source without draft provenance is still recognizable through mounted metadata.
+            legacy = e.storage.load(outer,owner)[1]
+            legacy.pop('draft_origin')
+            e.storage.save(outer,owner,2,legacy)
+            roles = {r['model_id']:r for r in e.list_portal_models(owner=owner)}
+            self.assertIsNone(roles[outer]['draft_origin'])
+            self.assertTrue(roles[outer]['mounted_source'])
+            e.delete_model(outer,3,owner=owner)
             e.delete_model(inner,1,owner=owner)
             e = restart()
             self.assertEqual(e.export_model(root,2,owner=owner),before)
+            view = e.mounted_submodel_view(root,mounted['submodel_id'],owner=owner,expected_revision=2)
+            self.assertEqual(len(view['pieces']),2)
+            self.assertEqual(len(view['submodels']),1)
             a,b = before['submodels']
             self.assertEqual(b['parent_submodel_id'],a['submodel_id'])
             self.assertTrue(e.detach_submodel(root,2,mounted['submodel_id'],owner=owner)['applied'])

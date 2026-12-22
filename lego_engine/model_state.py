@@ -45,6 +45,7 @@ class Model:
     submodels: dict = field(default_factory=dict)
     submodel_candidates: dict = field(default_factory=dict)
     construction_space: ConstructionSpace | None = None
+    draft_origin: dict | None = None  # provenance, never a live link to a parent
 
 
 class ModelRegistry:
@@ -82,6 +83,7 @@ class ModelRegistry:
             **({'mold_references': model.mold_references} if model.mold_references else {}),
             **({'submodels': model.submodels} if model.submodels else {}),
             'name': model.name,
+            **({'draft_origin': model.draft_origin} if model.draft_origin is not None else {}),
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
             **({'construction_space':model.construction_space.model_dump(mode='json')} if model.construction_space is not None else {}),
             'pieces': ModelRegistry.piece_rows(model.pieces),
@@ -107,7 +109,7 @@ class ModelRegistry:
                       reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
                       construction_space=ConstructionSpace.model_validate(snapshot['construction_space']) if snapshot.get('construction_space') is not None else None,
                       transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
-                      submodels=snapshot.get('submodels', {}))
+                      submodels=snapshot.get('submodels', {}), draft_origin=snapshot.get('draft_origin'))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -164,6 +166,22 @@ class ModelRegistry:
                  for key, model in reversed(self.models.items()) if model.owner == owner),
                 offset, offset + limit))
 
+    def list_portal_models(self, limit=32, offset=0, *, owner=None):
+        """Add display-only roles to the paginated list; never hide a model."""
+        with self.lock:
+            rows = self.list_models(limit, offset, owner=owner)
+            ids = [row['model_id'] for row in rows]
+            if not ids:
+                return rows
+            if self.storage is not None:
+                roles = self.storage.model_roles(owner, ids)
+            else:
+                used = {g.get('source_model_id') for m in self.models.values() if m.owner==owner
+                        for g in m.submodels.values()}
+                roles = {key: {'draft_origin':self.models[key].draft_origin,
+                               'mounted_source':key in used} for key in ids}
+            return [{**row, **roles.get(row['model_id'],{})} for row in rows]
+
     @staticmethod
     def name(name):
         if name is None:
@@ -204,6 +222,7 @@ class ModelRegistry:
         snapshot = self.snapshot(model)
         snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
         snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
+        snapshot.pop('draft_origin', None)  # copies are independent models
         snapshot['name'] = (model.name or f'Modell {model_id[:8]}')[:100-len(suffix)] + suffix
         ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
         groups = {group: uuid4().hex for group in model.submodels}
@@ -276,7 +295,8 @@ class ModelRegistry:
                           inventory=remaining if parent.inventory is not None else None,
                           color_inventory=remaining if parent.color_inventory is not None else None,
                           name=self.name(name) or 'Delmodell',
-                          mold_references=dict(parent.mold_references))
+                          mold_references=dict(parent.mold_references),
+                          draft_origin={'parent_model_id':model_id,'parent_revision':parent.revision})
             child_id = uuid4().hex
             if self.storage is not None:
                 self.storage.create(child_id, owner, self.snapshot(child))

@@ -47,6 +47,17 @@ class SnapshotRepository:
                      piece_count=len(s['pieces']),name=s['name'],backfilled=False,current=i==len(rows)-1)
                 for i,s in reversed(list(enumerate(rows))) if before_revision is None or i<before_revision][:limit]
 
+    def list_models(self, owner, limit, offset):
+        rows = [dict(model_id=key,revision=len(s)-1,piece_count=len(s[-1]['pieces']),name=s[-1]['name'])
+                for (key,who),s in reversed(list(self.rows.items())) if who==owner]
+        return rows[offset:offset+limit]
+
+    def model_roles(self, owner, model_ids):
+        used = {g.get('source_model_id') for (key,who),s in self.rows.items() if who==owner
+                for g in s[-1].get('submodels',{}).values()}
+        return {key:dict(draft_origin=self.rows[key,owner][-1].get('draft_origin'),mounted_source=key in used)
+                for key in model_ids if (key,owner) in self.rows}
+
     def delete(self, model_id, owner, revision):
         del self.rows[model_id,owner]
 
