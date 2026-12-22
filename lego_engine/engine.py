@@ -361,10 +361,14 @@ class Engine:
         filtered_by = Counter()
         budget_reached = proposal_budget_reached = False
         proposals_seen = checked = 0
+        reverse_poses = set()
 
         def eligible():
             nonlocal proposals_seen, proposal_budget_reached
-            proposals = self.mechanics.proposals(self._inventory_rules.geometry_id(model, part_id), anchors, side_studs_only=side_studs_only)
+            proposals = self.mechanics.proposals(
+                self._inventory_rules.geometry_id(model, part_id), anchors,
+                side_studs_only=side_studs_only, include_reverse=filters.top_anchor is None,
+                reverse_poses=reverse_poses)
             if _proposal_budget is not None:
                 # No uncounted look-ahead in a shared multi-part budget.
                 proposals = islice(proposals, proposal_budget)
@@ -396,7 +400,8 @@ class Engine:
         options = eligible()
         if ranked_search:
             options = nsmallest(pose_budget + 1, options,
-                                key=lambda entry: (target_rank(entry[0]), entry[3], entry[0].translation, entry[0].rotation))
+                                key=lambda entry: (target_rank(entry[0]), entry[3], entry[0] in reverse_poses,
+                                                   entry[0].translation, entry[0].rotation))
         for pose, relative, constraint_result, preference_rank in options:
             if checked == pose_budget:
                 budget_reached = True
@@ -416,7 +421,7 @@ class Engine:
 
         def rank(result):
             pose, contacts, _, _, relative, _, preference_rank = result
-            return (target_rank(pose), preference_rank, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
+            return (target_rank(pose), preference_rank, pose in reverse_poses, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
                     sum(v*v for v in pose.translation), pose.translation, pose.rotation)
 
         found.sort(key=rank)

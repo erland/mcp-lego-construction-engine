@@ -1,6 +1,6 @@
 mode: CHANGE
 next:
-  recommended: DEV-080
+  recommended: DEV-081
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1243,7 +1243,7 @@ steps:
 
   DEV-079:
     title: Centrerad rigid delmodellskorrigering
-    status: in_progress
+    status: completed
     verification:
       focused_regression_47: passed
       nested_180_center_and_relative_poses: passed
@@ -1255,7 +1255,7 @@ steps:
       workflow_run: 50903699909
       merged_commit: f1dd07b080d82fa9bbb7ad03dfacc07be1d603f5
       main_workflow_run: 50905037313
-      main_workflow_status: in_progress
+      main_workflow_status: passed
     limitations:
       bounds_in_first_member_frame: true
       group_snap_connector_proposal_budget: 4096
@@ -1265,7 +1265,7 @@ steps:
 
   DEV-080:
     title: Upphöjda undersidesfästen på konsoler
-    status: in_progress
+    status: completed
     verification:
       focused_regression_37: passed
       catalog_brackets_checked: 45
@@ -1274,10 +1274,43 @@ steps:
       real_73562_preview_search_and_commit_0_180: passed
       simultaneous_lower_and_upper_18671_5712: passed
       wrong_height_and_bottom_holder_collision_rejected: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b3501040ca7d76878d23f4c33e66941e7df86780
+      workflow_run: 50906222028
+      merged_commit: f0c2eead763b1d06e09ad8bb213d040d389a4363
+      main_workflow_run: 50963398688
+      main_workflow_status: passed
     limitations:
       bracket_category_standard_plate_height_only: true
       native_connectors_retained: true
+      physical_build_not_verified: true
+      live_builder_acceptance: pending
+
+  DEV-081:
+    title: Undersidesfästen på rundade plates, tiles, bricks samt omvänd studmontering
+    status: in_progress
+    verification:
+      local_regression_273_total_15_skipped: passed
+      local_renderer_preflight_25_mpd: passed
+      original_plate_tile_regression_49: passed
+      original_plate_tile_pr_ci: passed
+      original_pr_commit: 4c0b170ff0aa9eaa503e649864b25dfc1eb4943b
+      original_pr_workflow_run: 50967971724
+      individual_new_sockets: 30
+      verified_part_types: 8
+      exact_18980_three_layer_stack_and_ten_contacts_per_joint: passed
+      mcp_preview_diagnose_search_commit: passed
+      ten_standard_brick_types_both_build_orders: passed
+      five_offset_tube_sockets_and_half_stud_placement: passed
+      passive_tangencies_not_fake_contacts: passed
+      reverse_mcp_and_top_side_constraints: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      plate_standard_bottom_height_and_top_studs: true
+      tile_round_family_and_nominal_grid: true
+      brick_standard_height_and_known_top_studs: true
+      native_connectors_retained_except_brick_grid_roundoff: true
+      assembly_path_not_verified: true
       physical_build_not_verified: true
       live_builder_acceptance: pending
 

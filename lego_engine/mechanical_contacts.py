@@ -5,7 +5,7 @@ from app.connect import SnapSettings
 from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
-from . import bar_sockets, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
+from . import bar_sockets, brick_sockets, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
 from .connector_profiles import top_stud, underside_stud_socket, side_stud_pair, linear_connection
 
 SNAP = SnapSettings(reach=0.1, ground=False)
@@ -24,14 +24,14 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             if block.side == 'placed':
                 stud = piece.model_connectors[block.index]
                 other, other_pose = info, pose
-                if curved_sockets.clears_lower_stud(info, pose, stud):
-                    return True
             else:
                 stud = info.connectors[block.index].placed(pose)
                 other, other_pose = piece.info, piece.pose
-            return stud_clearance.clears_footprint(
+            return (curved_sockets.clears_lower_stud(other, other_pose, stud)
+                or stud_clearance.clears_footprint(
                 stud, other, other_pose, mechanics.solids.get(other.name),
                 mechanics.service.registry, SNAP.mate_distance)
+                or brick_sockets.clears_passive(mechanics, other, other_pose, stud, SNAP.mate_distance))
 
         options = [replace(option, rejected=False, blocked=())
                    if option.rejected and option.blocked
@@ -70,6 +70,9 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             kinds.add('stud')
             pair_kind = 'stud'
             touches_top_anchor |= pair.key == top_anchor
+        elif top_stud(moving) and underside_stud_socket(anchor):
+            kinds.add('stud')
+            pair_kind = 'stud'
         elif side_stud_pair(moving, anchor):
             mate = mechanics.service.registry.mate(moving, anchor)
             if mate is None or mate.residual >= 1e-6:
