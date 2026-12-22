@@ -512,7 +512,11 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         contact with it. Filter the new part origin by raw LDraw position_ldu (tolerance per axis) or inclusive bounds_ldu
         [min_xyz, max_xyz]. Limit orientation by quarter_turns about Y (0–3)
         or the nine rotation_ldraw values returned for a placement. All filters
-        combine. side_studs_only requires a horizontal stud contact.
+        combine. Upright stud contacts work in both build orders: a moving underside
+        can meet an existing top stud, or a moving top stud can meet an existing
+        underside. Ordinary proposals rank before underside insertion when otherwise
+        unconstrained; use position or preferred position to target a lower part.
+        side_studs_only requires a horizontal stud contact.
         With anchor_id, anchor_top_region selects a flush edge, corner, or
         center in the upright anchor's local X/Z frame. Edge results prefer
         centered alignment along the edge. anchor_quarter_turns limits the

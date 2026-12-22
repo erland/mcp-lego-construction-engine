@@ -6,7 +6,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (bar_sockets, city_wheels, claw_clips, click_hinges, curved_sockets,
+from . import (bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, curved_sockets,
                headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -112,6 +112,8 @@ def augment_info(mechanics, part_id, part, info):
         extra = curved_sockets.recessed_plate_sockets(mechanics.service, info)
         if extra:
             info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
+    if part is not None and info.found and part.category.casefold() == 'brick':
+        info = brick_sockets.augment(mechanics.service, info)
     if part is not None and info.found and part.category.casefold() == 'plate':
         # Complete partial native profiles at the standard bottom plane.
         extra = curved_sockets.plate_sockets(mechanics.service, info)

@@ -314,7 +314,7 @@ class Mechanics:
                         if dot(apply(rotation, moving.axis), fixed.axis) <= -1 + 1e-8:
                             yield Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
 
-    def proposals(self, part_id, anchors, *, side_studs_only=False):
+    def proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, reverse_poses=None):
         connectors = self.info(part_id).connectors
         seen = set()
         if not side_studs_only:
@@ -382,3 +382,19 @@ class Mechanics:
                                 seen.add(pose)
                                 yield pose
 
+        # Preserve the existing top-down proposal order, then allow an
+        # upright moving stud to meet an existing downward socket.
+        if include_reverse:
+            tops = [c for c in connectors if top_stud(c)]
+            for anchor in anchors:
+                for socket in anchor.model_connectors:
+                    if not underside_stud_socket(socket):
+                        continue
+                    for rotation in ROTATIONS:
+                        for connector in tops:
+                            pose = Pose(rotation, sub(socket.position, apply(rotation, connector.position)))
+                            if pose not in seen:
+                                seen.add(pose)
+                                if reverse_poses is not None:
+                                    reverse_poses.add(pose)
+                                yield pose

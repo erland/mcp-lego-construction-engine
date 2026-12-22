@@ -363,7 +363,7 @@ optimering; praktisk nyttokontroll hör till D.
   Ingen ändring av solidkollisionsregler; 73562:s nederdel kan fortsatt
   avvisas vid andra stödgeometrier.
 
-### DEV-081 – Undersidesfästen på rundade plates och tiles
+### DEV-081 – Undersidesfästen på rundade plates, tiles och bricks samt omvänd studmontering
 
 - **Mål:** möjliggör stapling av 18980 och komplettera ofullständiga
   undersidesprofiler generellt, utan delnummerregler.
@@ -371,14 +371,26 @@ optimering; praktisk nyttokontroll hör till D.
   standardplatthöjd på lägsta monteringsplanet. Runda/rundade/kurvade
   Tile får saknade rutnätspositioner prövade även vid native-fästen.
   Återanvänd samma geometriprov och behåll native- och tubfästen.
+  Brick med standardhöjd använder tre djupsnitt, omslutande grepp,
+  anläggningsyta och fri insticksvolym; native-grid med små numeriska
+  avvikelser korrigeras till verifierat toppstudsrutnät. Passiv
+  tangentkontakt utan grepp får endast förfina footprint-blockering
+  efter godkänd solidkontroll och räknas inte som fäste.
+  Sökning och exakt studvalidering stöder båda byggordningarna; vanliga
+  förslag rankas först om inte positionspreferenser anger annat.
+  Befintliga toppregions- och sidokrav gäller fortsatt.
 - **Verifiering:** 30 kompletterade säten individuellt monterade på
   åtta LDraw-deltyper; tre staplade 18980 med tio kontakter i varje
   skarv; MCP-preview, exakt diagnos, sökning och commit. Negativa
   hörn-, hål- och höjdprov samt oförändrade native-profiler.
-- **Avgränsning:** standardplatthöjd och känd toppstudsgeometri
+  Tio brick-typer staplas i båda riktningarna, passiva öppningar får
+  inga falska kontakter, 18980:s fem rörfästen provas med 1×3, 1×4,
+  och 1×5 i båda byggordningarna. MCP-test verifierar omvänd montering,
+  top-region/side-only-grindar, upptagna fästen och standardrangordning.
+- **Avgränsning:** standardplatthöjd och standardklosshöjd och känd toppstudsgeometri
   respektive helt nominellt rutnät för tiles, inte godtyckliga höjder,
   offsetpositioner eller fysisk passformsprovning. Ingen förändring
-  av mekanisk kollisionsvalidering eller MCP-kontrakt.
+  av solidkollisionsvalidering eller MCP-verktygens parametrar.
 
 ## Avgränsning och arbetsform
 

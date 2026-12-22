@@ -1287,19 +1287,30 @@ steps:
       live_builder_acceptance: pending
 
   DEV-081:
-    title: Undersidesfästen på rundade plates och tiles
+    title: Undersidesfästen på rundade plates, tiles, bricks samt omvänd studmontering
     status: in_progress
     verification:
-      focused_regression_49: passed
+      local_regression_273_total_15_skipped: passed
+      local_renderer_preflight_25_mpd: passed
+      original_plate_tile_regression_49: passed
+      original_plate_tile_pr_ci: passed
+      original_pr_commit: 4c0b170ff0aa9eaa503e649864b25dfc1eb4943b
+      original_pr_workflow_run: 50967971724
       individual_new_sockets: 30
       verified_part_types: 8
       exact_18980_three_layer_stack_and_ten_contacts_per_joint: passed
       mcp_preview_diagnose_search_commit: passed
+      ten_standard_brick_types_both_build_orders: passed
+      five_offset_tube_sockets_and_half_stud_placement: passed
+      passive_tangencies_not_fake_contacts: passed
+      reverse_mcp_and_top_side_constraints: passed
       full_mcp_postgres_container_ci: pending
     limitations:
       plate_standard_bottom_height_and_top_studs: true
       tile_round_family_and_nominal_grid: true
-      native_connectors_retained: true
+      brick_standard_height_and_known_top_studs: true
+      native_connectors_retained_except_brick_grid_roundoff: true
+      assembly_path_not_verified: true
       physical_build_not_verified: true
       live_builder_acceptance: pending
 
