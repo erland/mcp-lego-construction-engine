@@ -507,7 +507,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                         preferred_position_ldu: SearchPositionLDU | None = None,
                         preferred_position_frame_ldu: SearchPositionLDU | None = None,
                         suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
-                        connector_requirements: ConnectorRequirements | None = None) -> dict[str, object]:
+                        connector_requirements: ConnectorRequirements | None = None,
+                        diagnostic_limit: Annotated[int, Field(strict=True, ge=0, le=6)] = 0) -> dict[str, object]:
         """Find checked placements; prefer model-frame coordinates after set_model_frame.
 
         anchor_id must be a mounted instance_id (not a catalog part_id) and requires
@@ -558,6 +559,9 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         within suggestion_radius_ldu (default 24, 0 disables). Only the origin
         filter is relaxed; all other hard constraints remain. Suggestions lack
         placement IDs; search the suggested exact pose again before mounting.
+        diagnostic_limit (0–6, default 0) adds bounded rejected-pose examples,
+        filter deviations, profile status and next actions, without changing
+        candidates, counters or normal search budgets. Examples have no placement ID.
         Search reports checked, filtered_by and truncation_reasons. complete=false
         means a budget or result limit was reached; zero results in an incomplete
         search do not prove that no valid pose exists. Narrow the region or anchor.
@@ -581,7 +585,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
                                       preferences=preferences, construction_region=construction_region, owner=owner(),
                                       position_preference=target, suggestion_radius_ldu=suggestion_radius_ldu,
-                                      connector_requirements=connector_requirements)
+                                      connector_requirements=connector_requirements, diagnostic_limit=diagnostic_limit)
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -626,7 +630,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                            constraints: RelativeConstraints | None = None,
                            suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 0,
                            construction_region: VolumeName | None = None,
-                           connector_requirements: ConnectorRequirements | None = None
+                           connector_requirements: ConnectorRequirements | None = None,
+                           diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] = 0
                            ) -> dict[str, object]:
         """Explain a specific pose using the same validator as placement/commit.
 
@@ -636,7 +641,10 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         anchor intent, constraints and connector_requirements are hard conditions (as in find_placements).
         Checks report matched instance/connector pairs, raw collision evidence
         and any accepted refinement, unknown geometry or no free contact.
-        Collision scanning stops at the first blocker; evidence lists are capped.
+        Collision scanning stops at the first blocker by default. Set
+        diagnostic_blocker_budget (0–32) to inspect that many additional nearby
+        instances after the first blocker, and include filter deviations and
+        exact correction vectors. Evidence lists remain capped.
         An optional radius (0–80 LDU) searches nearby verified poses under
         the same hard filters and bounded search budget; at most 3 suggestions,
         no placement IDs. Search the suggested pose again before mounting.
@@ -653,7 +661,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                    anchor_id=anchor_id,side_studs_only=side_studs_only,placement_filter=raw_filter,
                    frame_filter=frame_filter,anchor_intent=anchor_intent,constraints=constraints,
                    suggestion_radius_ldu=suggestion_radius_ldu,construction_region=construction_region,owner=owner(),
-                   connector_requirements=connector_requirements)
+                   connector_requirements=connector_requirements, diagnostic_blocker_budget=diagnostic_blocker_budget)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,

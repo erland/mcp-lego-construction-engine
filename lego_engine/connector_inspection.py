@@ -38,7 +38,7 @@ def profile_identity(mechanics, info):
     return valid, version, status
 
 
-def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None, approximate=False):
+def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None, approximate=False, connector_indices=None, mate_budget=MAX_MATE_CHECKS):
     # IDs refer to the ordered effective profile including derived connectors.
     registry = mechanics.service.registry
     valid, version, status = profile_identity(mechanics, info)
@@ -53,8 +53,9 @@ def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None
             near = None
 
     rows = []
-    remaining = MAX_MATE_CHECKS
-    for i, c in valid[:MAX_CONNECTORS]:
+    remaining = mate_budget
+    selected = valid if connector_indices is None else [(i,c) for i,c in valid if i in connector_indices]
+    for i, c in selected[:MAX_CONNECTORS]:
         partners = sorted(registry.partners(c.kind))
         row = {'connector_id': f'c{i+1}', 'profile_version': version,
                'kind': c.kind, 'position_local_ldu': c.position, 'axis_local_ldu': c.axis,

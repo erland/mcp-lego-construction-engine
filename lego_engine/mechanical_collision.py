@@ -79,14 +79,24 @@ def seated_stud_overlap(mechanics, a, a_pose, b, b_pose):
     return solid.meet(a_clear,a_pose,b_clear,b_pose).depth > OVERLAP.tolerance
 
 
-def scan_collisions(mechanics, info, pose, near, evidence, record):
+def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_checks=0):
     """Return verified, unknown or rejected; restore the shared solid store."""
     with _SOLID_LOCK:
         previous = solid.current()
         solid.use(mechanics.solids)
         try:
             collision = 'verified'
+            first_blocker = False
+            remaining = extra_checks
+            if extra_checks and evidence is not None:
+                evidence.update(collision_blockers=[], extra_collision_checks=0,
+                                extra_collision_check_budget=extra_checks)
             for piece in near:
+                if first_blocker:
+                    if not remaining:
+                        return 'rejected'
+                    remaining -= 1
+                    evidence['extra_collision_checks'] += 1
                 overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
                 if overlap is not None and overlap.kind == 'overlap':
                     # Preserve the exact existing refinement order and short-circuit.
@@ -102,9 +112,15 @@ def scan_collisions(mechanics, info, pose, near, evidence, record):
                                 'refinement':reason}
                         record('collision_pairs', pair)
                         if reason is None:
-                            evidence['blocking_collision'] = pair
+                            if not first_blocker:
+                                evidence['blocking_collision'] = pair
+                            if extra_checks:
+                                record('collision_blockers', pair)
                     if reason is None:
-                        return 'rejected'
+                        if not extra_checks or evidence is None:
+                            return 'rejected'
+                        first_blocker = True
+                        continue
                 if mechanics.solids.get(info.name) is None or mechanics.solids.get(piece.info.name) is None:
                     collision = 'unknown'
                     if evidence is not None:
@@ -115,4 +131,4 @@ def scan_collisions(mechanics, info, pose, near, evidence, record):
                 evidence['collision_scan_complete'] = True
         finally:
             solid.use(previous)
-    return collision
+    return 'rejected' if first_blocker else collision
