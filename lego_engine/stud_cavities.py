@@ -8,7 +8,7 @@ from app.connect import Pose
 from app.connect.connector import make
 from app.connect.geometry import Footprint
 from app.connect.kinds.stud import DATA, grid_cells
-from .curved_sockets import STUD_RADIUS
+from .stud_geometry import STUD_RADIUS, cardinal_probes, vertical_clear
 from app.ldraw import Bfc, SubfileRef, parse_text
 from app.library.names import normalise_reference
 
@@ -71,9 +71,9 @@ def underside_sockets(path, service, info, *, primitives=('box5.dat',)):
                 continue
             cell = Footprint(x - half_pitch, x + half_pitch, z - half_pitch, z + half_pitch, y)
             # Check the entry from below as well as the cavity in the full mesh.
-            probes = ((x, z), (x + radius, z), (x - radius, z), (x, z + radius), (x, z - radius))
-            if y + GRID['probe_start'] < bottom and any(
-                mesh.crosses_vertical(px, pz, y + GRID['probe_start'], bottom) for px, pz in probes
+            probes = cardinal_probes(x, z, radius)
+            if y + GRID['probe_start'] < bottom and not vertical_clear(
+                mesh, probes, y + GRID['probe_start'], bottom
             ):
                 continue
             sockets.update(grid_cells(mesh, cell, GRID))

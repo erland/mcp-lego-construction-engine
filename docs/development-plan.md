@@ -415,7 +415,7 @@ optimering; praktisk nyttokontroll hör till D.
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-082 efter DEV-081; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: REF-008 efter DEV-082, därefter REF-009; sedan utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 
@@ -576,6 +576,23 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
   bedömningar från rapport- och webbformulärslogik.
 - **REF-007 – Webbansvar:** separera presentation, transport och
   verksamhetslogik där nyttan är tydlig.
+
+- **REF-008 – Gemensamma geometriprover för studfästen:** flytta
+  geometriska observationer till `stud_geometry.py`: nominella mått,
+  provpunkter, öppning, instick, takdjup, lager-/anliggningsytor, radiella
+  kontakter samt omslutande och motstående grepp. Brick, curved, headwear
+  och stud_cavities väljer fortsatt sina egna kandidater, djup, provpunkter
+  och policyer. Stud_clearance importerar det gemensamma radievärdet;
+  voxel- och facetterad meshvalidering förblir separata. Inga ändrade
+  toleranser, profiler, passivklassificeringar, sökregler eller MCP-kontrakt.
+  Verifiera exakt före/efter för profiler, ordnade förslag, och slutposeevidens
+  samt geometriska gränsvärden och familjernas skilda greppkrav.
+- **REF-009 – Typade placeringsförslag och rangordningspolicy:** bär
+  monteringsförslagets typ med posen och samla befintliga rangordningsnycklar.
+  Behåll deduplicering, förslagsordning, budget, filter, kandidat-ID:n,
+  diagnos och MCP-kontrakt.
+- **REF-010 – Återstående placeringssökningsansvar:** utvärderas efter
+  REF-009; genomförs endast vid kvarstående tydlig underhållsnytta.
 
 REF-001–004 prioriterades före nästa större funktionella utökning. Efter godkänd REF-004 prioriteras DEV-059A–D före REF-005–007 enligt beslut 2026-12-20.
 Praktisk acceptans av delmodellsinstruktioner är fortfarande separat.

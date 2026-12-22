@@ -3,7 +3,7 @@ import numpy as np
 
 from app.connect.kinds.stud import DATA
 
-from .curved_sockets import STUD_RADIUS
+from .stud_geometry import STUD_RADIUS
 from .faceted_stud_clearance import clears_faceted_stud
 
 

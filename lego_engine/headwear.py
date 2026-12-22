@@ -1,9 +1,8 @@
 """Recover recessed minifigure headwear sockets from LDraw tube primitives."""
-from app.connect.kinds.stud import DATA
-from .curved_sockets import radial_contacts, surrounds, STUD_RADIUS, CONTACT_TOLERANCE
-from math import cos, sin, tau
-
-GRID = DATA['grid']
+from .stud_geometry import (
+    GRID, STUD_RADIUS, CONTACT_TOLERANCE, radial_contacts, surrounds,
+    bearing_contacts, ring_probes, entry_clear,
+)
 
 
 def sockets(service, info):
@@ -30,16 +29,13 @@ def sockets(service, info):
             continue
         # The tube opening must be inside an actual annular bearing surface.
         # Split tubes have opposed bearing faces rather than a full ring.
-        bearing = [mesh.covered(x+dx,z+dz,y,GRID['plane_tolerance'])
-                   for dx,dz in ((7,0),(-7,0),(0,7),(0,-7))]
+        bearing = list(bearing_contacts(mesh, x, y, z, radius=7))
         if not (all(bearing[:2]) or all(bearing[2:])):
             continue
         radius = STUD_RADIUS-CONTACT_TOLERANCE
         probes = [(x,z)]
-        probes.extend((x+r*cos(i*tau/16),z+r*sin(i*tau/16))
-                      for r in (3,radius) for i in range(16))
-        if any(mesh.crosses_vertical(px,pz,y-GRID['probe_depth'],bottom+GRID['probe_start'])
-               for px,pz in probes):
+        probes.extend(point for r in (3, radius) for point in ring_probes(x, z, r))
+        if not entry_clear(mesh, probes, y, bottom):
             continue
         contacts = [radial_contacts(mesh,x,y-depth,z) for depth in (1,3)]
         if not all(r is not None and surrounds(r) and len(r)>=10 for r in contacts):

@@ -6,12 +6,14 @@ without independently securing a connection.
 """
 from dataclasses import replace
 from functools import lru_cache
-from math import cos, sin, tau
 
 from app.connect.connector import make
 
-from .curved_sockets import (BRICK_HEIGHT, CONTACT_TOLERANCE, GRID, RAY_COUNT,
-                             STUD_RADIUS, radial_contacts, surrounds)
+from .stud_geometry import (
+    BRICK_HEIGHT, CONTACT_TOLERANCE, GRID, STUD_RADIUS,
+    radial_contacts, surrounds, opposed_contacts, ring_probes,
+    mounting_open, entry_clear, has_roof, bearing_contacts,
+)
 
 SOURCE = 'cavity:brick_grid'
 GRID_ROUNDOFF = .002
@@ -32,29 +34,26 @@ def classify(mesh, x, y, z):
     bottom = mesh.bottom()
     if bottom is None or abs(y-bottom) > PLANE_ROUNDOFF:
         return None
-    if mesh.covered(x,z,y,GRID['plane_tolerance']):
+    if not mounting_open(mesh, x, y, z):
         return None
     # Probe the entire entry depth at the centre, inner disk and rim.
     probes = [(x,z)] + [
-        (x+r*cos(i*tau/RAY_COUNT),z+r*sin(i*tau/RAY_COUNT))
-        for r in (GRID['probe_radius'],STUD_RADIUS-CONTACT_TOLERANCE)
-        for i in range(RAY_COUNT)]
-    if any(mesh.crosses_vertical(px,pz,y-GRID['probe_depth'],bottom+GRID['probe_start'])
-           for px,pz in probes):
+        point for radius in (GRID['probe_radius'], STUD_RADIUS-CONTACT_TOLERANCE)
+        for point in ring_probes(x, z, radius)]
+    if not entry_clear(mesh, probes, y, bottom):
         return None
-    if not mesh.crosses_vertical(x,z,y-GRID['probe_depth'],y-BRICK_HEIGHT):
+    if not has_roof(mesh, x, y, z, BRICK_HEIGHT):
         return None
     slices = [radial_contacts(mesh,x,y-offset,z)
               for offset in (.5,GRID['ray_height'],3.5)]
     if any(c is None for c in slices):
         return None
-    bearing = any(mesh.covered(x+dx,z+dz,y,GRID['plane_tolerance'])
-                  for dx,dz in ((8,0),(-8,0),(0,8),(0,-8)))
+    bearing = any(bearing_contacts(mesh, x, y, z))
     if bearing and all(surrounds(c) for c in slices):
         return 'grip'
     # Opposed tangent contacts, without full surrounding grip, can
     # accommodate an unmatched stud. Never count them as a connection.
-    if all(any((i+RAY_COUNT//2)%RAY_COUNT in c for i in c) for c in slices):
+    if all(opposed_contacts(c) for c in slices):
         return 'passive'
     return None
 
