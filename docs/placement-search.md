@@ -12,6 +12,9 @@ meshprov som för konsoler kräver fri insticksvolym, tak, anläggningsyta
 och tillräckligt omslutande väggkontakt. Native-fästen och befintliga
 rör-/hjulkopplingar bevaras. En fästkandidat måste fortfarande passera
 ordinarie mekanisk validering vid sökning och montering.
+Motorns modeller har ingen virtuell basplatta: lediga undersidesfästen
+vid Y=0 får användas på samma sätt som på andra höjder. Verkliga
+upptagna fästen och kollisioner avvisas fortfarande.
 
 Exempel: 4488 har i lokala LDraw-koordinater två ursprungliga säten på
 Y=16 vid X=10 och Z=±10, samt två kompletterade högre säten på Y=8
