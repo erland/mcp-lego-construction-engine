@@ -1,0 +1,43 @@
+# AGENTS.md
+
+## Working agreement
+- Implement the requested change end to end, one coherent step per PR. Do not expand scope into unrelated refactoring, coverage work or dependency upgrades.
+- For "next step", read only `next` and the relevant step in `.system-builder/work-status.yaml`, then the matching section in `docs/development-plan.md`. Check actual code/PR/CI evidence before marking completion. Do not replay completed work.
+- Start with a file listing and targeted symbol search (e.g. `rg -n`); read relevant functions, callers and tests, not entire large files or the full README/status history. Reuse retrieved context. Expand only when evidence requires it.
+- Use current source and tests as the implementation contract; consult the relevant README section or topic-specific doc for intended behavior. Resolve contradictions explicitly.
+- Prefer small patches, existing helpers and clear responsibility boundaries. Avoid new frameworks, speculative abstractions and unrelated formatting.
+- Keep responses short: outcome, verification, limitations, PR link and next step if relevant. Ask only for decisions that materially block progress.
+
+## Repository map
+Python 3.12 MCP construction service using pinned FormBlocks and LDraw; PostgreSQL persistence, Google OAuth, web portal and MPD export. Paths below are relative to the repository root; module names refer to `lego_engine/`.
+
+| Task | Start here | Related tests in `tests/` |
+| --- | --- | --- |
+| MCP tool schema, response, orchestration | `mcp_server.py`, then called engine method | `test_mcp_placement.py`, `test_mcp_catalog.py`, `test_mcp_connections.py` |
+| Placement search, ranking, diagnostics | `engine.py` (find_placements, _find_placements, diagnose_placement), `placement_validation.py`, `placement_intent.py`, `relative_constraints.py`, `model_frame.py` | `test_placement_diagnostics.py`, `test_placement_filter_contract.py`, `test_placement_preferences.py` |
+| Unknown part / multi-part step search | `construction_options.py`, `construction_space.py`, `step_search.py`, `build_steps.py` | `test_construction_options.py`, `test_construction_space.py`, `test_step_search.py`, `test_build_steps.py` |
+| Connectors, geometry, collision | `mechanics.py`, `connector_profiles.py`, `mechanical_contacts.py`, `mechanical_collision.py`; then family module (e.g. `stud_geometry.py`, `stud_clearance.py`, `curved_sockets.py`, `city_wheels.py`) | `test_mechanical_validation_contract.py`, relevant family tests |
+| Part identity, inventory, set coverage | `part_identity.py`, `element_catalog.py`, `inventory.py`, `model_inventory.py`, `set_inventory.py`, `rebrickable_catalog.py`, `coverage*.py` | `test_part_identity.py`, `test_color_inventory.py`, `test_set_resolution.py`, `test_coverage*.py` |
+| Edits, symmetry, submodels | `engine.py`, `part_transform.py`, `symmetry.py`, `submodels.py`, `submodel_transform.py`, `model_state.py` | `test_part_replacement.py`, `test_rotation_pivots.py`, `test_submodel*.py` |
+| Preview / visual feedback | `preview.py`, `visual_feedback.py`, `part_preview.py`, `thumbnail.py`, MCP response | `test_preview_response.py`, `test_visual_feedback.py`, `test_thumbnail.py` |
+| Persistence, auth, portal | `postgres.py`, `migrate.py`, `oauth_store.py`, `auth.py`, `web.py`, `static/viewer.js` | `test_postgres.py`, `test_auth.py`, `test_coverage_portal.py` |
+| CI, deployment, release | `.github/workflows/ci.yml`, `release-image.yml` in same directory, `Dockerfile`, `compose.yaml`, `scripts/` | CI and container smoke test |
+
+## Construction invariants
+- The client expresses intent; the engine owns deterministic geometry, contact, collision, inventory and mutation validation. A mechanically valid pose is not necessarily the intended pose or physically assemblable.
+- Keep LDraw coordinates (20 LDU per stud, 8 per plate, 24 per brick, Y down) distinct from semantic model-frame coordinates. Check instance anchor, orientation, revision and hard filters before changing geometry code.
+- Distinguish missing identity/profile, exhausted inventory, invalid filters, bounded search, occupied contact, collision and wrong intent. A truncated search is not proof of impossibility. Reproduce the exact pose/constraints with diagnostics before modifying mechanics.
+- Prefer geometry- or connector-family rules grounded in pinned source data, not part-number exceptions. Preserve negative collision/contact tests; never loosen validation just to make a reference set pass.
+- Preserve exact inventory identity and color, owner isolation, revision checks, atomic edits/undo and snapshot compatibility. Do not silently substitute variants or bypass validation. Keep hard requirements separate from ranking preferences.
+- Keep MCP contracts compatible where possible; update tool descriptions, relevant README sections and contract tests when behavior changes. Do not duplicate validation in the portal or MCP layer.
+- Keep search, ranking, validation and state mutation separate; avoid growing central methods with unrelated policy.
+
+## Verification without wasted work
+- Use `.github/workflows/ci.yml` as the authoritative setup and full verification recipe. Install `requirements.txt`; reuse pinned FormBlocks backend and LDraw inputs (`PYTHONPATH`, `LDRAW_ROOT`); use `scripts/fetch-test-ldraw.sh` as CI does. Do not download the catalog repeatedly or dump large meshes, CSVs or logs into context.
+- Start with the smallest relevant regression: `python -m unittest discover -s tests -p 'test_placement_diagnostics.py' -v` (replace filename as appropriate; use the required environment). Add positive and negative cases for changed mechanical behavior, and MCP-level coverage for changed public contracts.
+- For JavaScript changes: `node --check lego_engine/static/viewer.js`. For persistence/auth changes, use the PostgreSQL setup in CI. For export/deployment changes, use the relevant renderer/container checks.
+- Full suite: `python -m unittest discover -s tests -v` with CI environment. Prefer one full CI run on the PR over repeated local full runs. Documentation-only changes need path/content review, not a local geometry or container build.
+- If CI fails, inspect the failing step and relevant error first; do not fetch all logs or rerun unchanged failures blindly. Report tests not run, blocked or skipped separately from passes. Never claim CI success without checking the actual head commit.
+- Use a branch and PR; do not merge, release, deploy or mutate live models unless requested. Keep status updates scoped to the current planned step; do not invent a DEV/REF step for an ad hoc change.
+
+Keep this file compact. Put detailed design, coverage evidence and historical notes in existing docs; update this map when responsibilities move.
