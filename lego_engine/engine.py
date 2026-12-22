@@ -128,9 +128,13 @@ class Engine:
     def _usage(self, model, pieces):
         return self._inventory_rules.usage(model, pieces)
 
-    def model_details(self, model_id, *, owner=None):
+    def list_model_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
+        return self._registry.list_revisions(model_id, owner=owner, limit=limit, before_revision=before_revision)
+
+    def model_details(self, model_id, *, owner=None, historical_revision=None):
         with self.lock:
-            model = self._registry.get(model_id, owner=owner)
+            model = (self._registry.get(model_id, owner=owner) if historical_revision is None else
+                     self._registry.get_revision(model_id, historical_revision, owner=owner))
             return {'model_id': model_id, 'name': model.name, 'revision': model.revision,
                     'piece_count': len(model.pieces), 'bom': self._inventory_rules.bom(model),
                     'inventory': self._inventory_rules.inventory(model), 'inventory_mode': self._inventory_rules.inventory_mode(model),
@@ -1273,9 +1277,13 @@ class Engine:
             return base, results
 
     def inspect_model(self, model_id, *, include_geometry=False, owner=None, expected_revision=None,
-                      instance_ids=None, bounds_ldu=None, limit=None, offset=0, include_connectors=False):
+                      instance_ids=None, bounds_ldu=None, limit=None, offset=0, include_connectors=False,
+                      historical_revision=None):
         with self.lock:
-            model = self._registry.get(model_id, expected_revision, owner=owner)
+            if historical_revision is not None and expected_revision is not None:
+                raise ValueError('Specify either expected or historical revision')
+            model = (self._registry.get(model_id, expected_revision, owner=owner) if historical_revision is None else
+                     self._registry.get_revision(model_id, historical_revision, owner=owner))
             filtered = include_connectors or instance_ids is not None or bounds_ldu is not None or limit is not None or offset != 0
             pieces = model.pieces
             unknown_bounds = 0
@@ -1344,9 +1352,10 @@ class Engine:
                 result['name'] = model.name
             return result
 
-    def export_model(self, model_id, expected_revision, *, owner=None):
+    def export_model(self, model_id, expected_revision, *, owner=None, historical=False):
         with self.lock:
-            model = self._registry.get(model_id, expected_revision, owner=owner)
+            model = (self._registry.get_revision(model_id, expected_revision, owner=owner) if historical else
+                     self._registry.get(model_id, expected_revision, owner=owner))
             if not model.pieces:
                 raise ValueError('Model is empty')
             lines = submodels.export_lines(self, model)

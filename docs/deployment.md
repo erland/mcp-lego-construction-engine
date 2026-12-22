@@ -44,6 +44,23 @@ Coolify kräver `PGHOST`, `PGUSER`, `PGPASSWORD` och `PGDATABASE`. En separat en
 
 Varje godkänd revision sparar hela modellens aktuella tillstånd (del-ID, instanser, färger, poser, kopplingar, ordning, inventory och delurval). Ändringar använder en atomär revisionskontroll i databasen. `list_models` visar egna modell-ID:n, revisioner och delantal med paginering. Motorn återställer sitt rumsindex från den sparade modellen vid behov; temporära placeringsförslag sparas inte och måste sökas om efter omstart. Inga gamla modeller i processminnet migreras automatiskt.
 
+**Versionshistorik (schema 4):** migreringen skapar
+`lego_model_revisions` med en fullständig snapshot per modell och
+revision, inklusive nuvarande revision för befintliga modeller.
+En databastrigger sparar varje ny revision atomärt med den aktuella
+modellen och dess revisionskontroll. Även en redan startad äldre worker
+som skriver efter migreringen omfattas. Misslyckade eller återkallade
+transaktioner lämnar ingen historikrad. Historiken ägarfiltreras via
+modelltabellen och raderas med modellen (foreign key, ON DELETE CASCADE).
+Inga tidigare överskrivna revisioner återskapas.
+
+Säkerhetskopiera före migreringen. Fulla snapshots kan växa kvadratiskt
+med antalet steg i en växande modell; ingen automatisk gallring ingår.
+Följ databasstorlek, backupstorlek och lagringskapacitet. En äldre image
+som inte känner till schema 4 avvisar schemat vid start; planera
+eventuell återgång med kompatibel version eller verifierad backup.
+
+
 ## Driftsätt en release i Coolify
 
 Publicera en GitHub Release med exempelvis taggen `v0.1.0`. GitHub Actions bygger och testar Linux-imagen för amd64 och publicerar den som `ghcr.io/erland/mcp-lego-construction-engine:v0.1.0`. En förhandsrelease som `v0.1.0-rc.1` får sin egen tagg.

@@ -17,7 +17,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from .auth import CALLBACK, GOOGLE_AUTHORIZE, LOGIN_SECONDS, NO_CACHE, SESSION_SECONDS
 from .oauth_store import token_hash
-from .preview import PreviewUnavailable, preview
+from .preview import PreviewUnavailable, preview, preview_snapshot
 from .thumbnail import ThumbnailCache
 from .rebrickable_catalog import CatalogError, CatalogRefresh, snapshot_metadata
 from .coverage_portal import CoverageJobs, MAX_FORM_BYTES, parse_job, filter_parts, csv_export, STATUS_LABELS
@@ -437,6 +437,43 @@ class Portal:
         body = ''.join('<tr>' + ''.join(f'<td>{escape(str(row[key]))}</td>' for key in keys) + '</tr>' for row in rows)
         return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
+    async def history(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            cursor = request.query_params.get('before')
+            before = self.revision(cursor) if cursor is not None else None
+            rows = await to_thread.run_sync(lambda: self.engine.list_model_revisions(
+                model_id, owner=identity[0], limit=21, before_revision=before))
+        except ValueError as error:
+            return self.model_error(error)
+        base = '/models/' + escape(model_id, quote=True)
+        items = []
+        for row in rows[:20]:
+            revision = row['revision']
+            name = escape(row['name'] or 'Namnlös modell')
+            status = ('Aktuell revision' if row['current'] else 'Tidigare revision')
+            if row['backfilled']:
+                status += ' · sparad vid migrering'
+            items.append(f'<tr><td><a href="{base}/revisions/{revision}">Revision {revision}</a>'
+                         f'<br>{name}</td><td>{escape(row["saved_at"])}</td>'
+                         f'<td>{row["piece_count"]}</td><td>{status}</td></tr>')
+        content = (f'<p><a href="{base}">← Aktuell modell</a></p>'
+                   '<p>Tidigare revisioner är skrivskyddade. Historik från före migreringen kan saknas.</p>')
+        if items:
+            content += ('<div class="table-wrap"><table><thead><tr><th>Revision</th><th>Sparad tid</th>'
+                        '<th>Delar</th><th>Status</th></tr></thead><tbody>'
+                        + ''.join(items) + '</tbody></table></div>')
+        else:
+            content += '<p>Inga fler sparade revisioner.</p>'
+        if before is not None:
+            content += f'<p><a href="{base}/history">Senaste revisionerna</a></p>'
+        if len(rows) > 20:
+            content += f'<p><a href="{base}/history?before={rows[19]["revision"]}">Äldre revisioner</a></p>'
+        return page('Versionshistorik', content, self.account(request, identity[1]))
+
     async def detail(self, request: Request):
         identity = await self.identity(request)
         if identity is None:
@@ -444,16 +481,31 @@ class Portal:
         subject, email = identity
         model_id = request.path_params['model_id']
         try:
-            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=subject))
+            revision_arg = request.path_params.get('revision')
+            historical = revision_arg is not None
+            revision = self.revision(revision_arg) if historical else None
+            model = await to_thread.run_sync(lambda: self.engine.model_details(
+                model_id, owner=subject, historical_revision=revision))
         except ValueError as error:
             return self.model_error(error)
         base = '/models/' + escape(model_id)
-        fields = self.fields(request, model['revision'])
-        name = escape(model['name'] or '', quote=True)
-        actions = (f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
-                   f'<a class="danger-link" href="{base}/delete">Radera modell</a>')
+        revision_base = f'{base}/revisions/{revision}' if historical else base
+        query = '' if historical else f'?revision={model["revision"]}'
+        history = (f'<a class="button" href="{base}/history">Versionshistorik</a>'
+                   if self.engine.storage is not None else '')
+        if historical:
+            actions = f'<a class="button" href="{base}">Visa aktuell modell</a>' + history
+            edit = '<p>Historisk revision – skrivskyddad.</p>'
+        else:
+            fields = self.fields(request, model['revision'])
+            name = escape(model['name'] or '', quote=True)
+            actions = (f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
+                       f'<a class="danger-link" href="{base}/delete">Radera modell</a>' + history)
+            edit = (f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
+                    f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
+                    '<button type="submit">Spara namn</button></div></form></section>')
         if model['piece_count']:
-            actions = f'<a class="button" href="{base}/download?revision={model["revision"]}">Ladda ned MPD</a>' + actions
+            actions = f'<a class="button" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
         bom = (self.table(('Delnummer', 'LDraw-färgkod', 'Antal'), model['bom'],
                           ('part_id', 'color', 'quantity')) if model['bom'] else '<p>Inga monterade delar.</p>')
         stock = model['inventory']
@@ -485,7 +537,7 @@ class Portal:
         if model['piece_count']:
             viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
                       f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
-                      f'data-mesh="{base}/preview?revision={model["revision"]}"></canvas>'
+                      f'data-mesh="{revision_base}/preview{query}"></canvas>'
                       '<div class="viewer-bar"><p id="viewer-status" role="status">Laddar 3D-förhandsvisning…</p>'
                       '<div id="viewer-controls" class="viewer-controls" hidden>'
                       '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'
@@ -495,10 +547,7 @@ class Portal:
         content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>'
                    f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
                    f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
-                   f'{viewer}<div class="actions">{actions}</div>'
-                   f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
-                   f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
-                   '<button type="submit">Spara namn</button></div></form></section>'
+                   f'{viewer}<div class="actions">{actions}</div>{edit}'
                    f'{groups}<section class="panel"><h2>Dellista</h2>{bom}</section>'
                    f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer))
@@ -532,9 +581,17 @@ class Portal:
         if identity is None:
             return PlainTextResponse('Authentication required', status_code=401, headers=HEADERS)
         try:
-            revision = self.revision(request.query_params.get('revision', ''))
-            data = await to_thread.run_sync(lambda: preview(
-                self.engine, request.path_params['model_id'], revision, identity[0]))
+            model_id = request.path_params['model_id']
+            revision_arg = request.path_params.get('revision')
+            if revision_arg is not None:
+                revision = self.revision(revision_arg)
+                def historical_preview():
+                    snapshot = self.engine.inspect_model(model_id, owner=identity[0], historical_revision=revision)
+                    return preview_snapshot(self.engine, snapshot)
+                data = await to_thread.run_sync(historical_preview)
+            else:
+                revision = self.revision(request.query_params.get('revision', ''))
+                data = await to_thread.run_sync(lambda: preview(self.engine, model_id, revision, identity[0]))
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
@@ -547,13 +604,18 @@ class Portal:
             return RedirectResponse('/', status_code=303, headers=HEADERS)
         model_id = request.path_params['model_id']
         try:
-            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
+            revision_arg = request.path_params.get('revision')
+            historical = revision_arg is not None
+            historical_revision = self.revision(revision_arg) if historical else None
+            model = await to_thread.run_sync(lambda: self.engine.model_details(
+                model_id, owner=identity[0], historical_revision=historical_revision))
             value = request.query_params.get('revision')
-            revision = self.revision(value) if value is not None else model['revision']
-            result = await to_thread.run_sync(lambda: self.engine.export_model(model_id, revision, owner=identity[0]))
+            revision = model['revision'] if historical or value is None else self.revision(value)
+            result = await to_thread.run_sync(lambda: self.engine.export_model(
+                model_id, revision, owner=identity[0], historical=historical))
         except ValueError as error:
             return self.model_error(error)
-        filename = self.title(model).replace('/', '_').replace(chr(92), '_') + '.mpd'
+        filename = self.title(model).replace('/', '_').replace(chr(92), '_') + (f'-rev-{revision}' if historical else '') + '.mpd'
         disposition = f"attachment; filename=\"{model_id}.mpd\"; filename*=UTF-8''{quote(filename, safe='')}"
         return Response(result['mpd'], media_type='application/octet-stream',
                         headers={**HEADERS, 'Content-Disposition': disposition})

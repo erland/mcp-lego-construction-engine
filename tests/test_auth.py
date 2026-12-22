@@ -495,6 +495,27 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertEqual(http.get(path + '/download?revision=2').status_code, 409)
                 self.assertEqual(http.get(path + '/preview?revision=2').status_code, 409)
                 self.assertEqual(http.get(path + '/thumbnail?revision=2').status_code, 409)
+                if persistent:
+                    history = http.get(path + '/history')
+                    self.assertEqual(history.status_code,200)
+                    for revision in range(4):
+                        self.assertIn(f'{path}/revisions/{revision}',history.text)
+                    old = http.get(path + '/revisions/2')
+                    self.assertEqual(old.status_code,200)
+                    self.assertIn('Historisk revision',old.text)
+                    self.assertNotIn('Spara namn',old.text)
+                    self.assertNotIn('Radera modell',old.text)
+                    self.assertIn(f'data-mesh="{path}/revisions/2/preview"',old.text)
+                    self.assertEqual(http.get(path + '/revisions/2/preview').content,mesh.content)
+                    self.assertEqual(http.get(path + '/revisions/2/download').text,original['mpd'])
+                    self.assertIn('Bil-rev-2.mpd',http.get(path + '/revisions/2/download').headers['content-disposition'])
+                    self.assertEqual(http.get(path + '/revisions/0/preview').status_code,422)
+                    self.assertEqual(http.get(path + '/revisions/99').status_code,404)
+                    for suffix in ('/history','/revisions/0','/revisions/0/preview','/revisions/0/download'):
+                        self.assertEqual(http.get(f'/models/{other}'+suffix).status_code,404)
+                    self.assertEqual(engine.inspect_model(mine,owner=owner)['revision'],3)
+                else:
+                    self.assertNotIn('Versionshistorik',http.get(path).text)
                 self.assertEqual(http.get(path + '/thumbnail?revision=3').content, thumbnail.content)
                 self.assertEqual(http.post(path + '/delete', data=form).status_code, 409)
                 response = http.post(path + '/duplicate', data={**form, 'revision': '3'})
