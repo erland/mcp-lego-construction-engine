@@ -4,9 +4,14 @@
 - Implement the requested change end to end, one coherent step per PR. Do not expand scope into unrelated refactoring, coverage work or dependency upgrades.
 - For "next step", read only `next` and the relevant step in `.system-builder/work-status.yaml`, then the matching section in `docs/development-plan.md`. Check actual code/PR/CI evidence before marking completion. Do not replay completed work.
 - Start with a file listing and targeted symbol search (e.g. `rg -n`); read relevant functions, callers and tests, not entire large files or the full README/status history. Reuse retrieved context. Expand only when evidence requires it.
-- Use current source and tests as the implementation contract; consult the relevant README section or topic-specific doc for intended behavior. Resolve contradictions explicitly.
+- Use current source and tests as the implementation contract; consult the relevant topic-specific doc via `docs/README.md` for intended behavior. Resolve contradictions explicitly.
 - Prefer small patches, existing helpers and clear responsibility boundaries. Avoid new frameworks, speculative abstractions and unrelated formatting.
 - Keep responses short: outcome, verification, limitations, PR link and next step if relevant. Ask only for decisions that materially block progress.
+
+## Documentation
+- Root README is an introduction and quickstart; use `docs/README.md` to select only the relevant reference document. Do not load all docs by default.
+- Update the existing topic document before creating another. Keep one primary description of each contract; link instead of duplicating. Tool schemas and contract tests govern exact parameters and behavior.
+- Historical change and verification notes describe their original baseline, not current support or CI status. Keep change-by-change detail out of README.
 
 ## Repository map
 Python 3.12 MCP construction service using pinned FormBlocks and LDraw; PostgreSQL persistence, Google OAuth, web portal and MPD export. Paths below are relative to the repository root; module names refer to `lego_engine/`.
@@ -29,7 +34,7 @@ Python 3.12 MCP construction service using pinned FormBlocks and LDraw; PostgreS
 - Distinguish missing identity/profile, exhausted inventory, invalid filters, bounded search, occupied contact, collision and wrong intent. A truncated search is not proof of impossibility. Reproduce the exact pose/constraints with diagnostics before modifying mechanics.
 - Prefer geometry- or connector-family rules grounded in pinned source data, not part-number exceptions. Preserve negative collision/contact tests; never loosen validation just to make a reference set pass.
 - Preserve exact inventory identity and color, owner isolation, revision checks, atomic edits/undo and snapshot compatibility. Do not silently substitute variants or bypass validation. Keep hard requirements separate from ranking preferences.
-- Keep MCP contracts compatible where possible; update tool descriptions, relevant README sections and contract tests when behavior changes. Do not duplicate validation in the portal or MCP layer.
+- Keep MCP contracts compatible where possible; update tool descriptions, relevant topic-specific docs and contract tests when behavior changes. Do not duplicate validation in the portal or MCP layer.
 - Keep search, ranking, validation and state mutation separate; avoid growing central methods with unrelated policy.
 
 ## Verification without wasted work

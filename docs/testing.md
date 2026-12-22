@@ -1,0 +1,21 @@
+# Testning och exempelmodeller
+
+## Verifiera exempelmodellerna
+
+```bash
+WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd HATCH_MPD=hatch.mpd BODYWORK_MPD=bodywork.mpd .venv/bin/python -m unittest discover -s tests -v
+```
+
+Murscenariot bygger med verkliga delar över MCP, kontrollerar delurval och kollision, ångrar en placering och exporterar modellen igen. Separata scenarier bygger bland annat en bil med två axlar och fyra hjul och visar att ett upptaget hjulläge avvisas. Balkramen provas med två balklängder och båda typerna av pinnar. Testet avvisar ett upptaget läge och pinnar i kryssaxelhål. Clipstestet placerar tre olika clips på samma stång, avvisar redan upptagna lägen och provar att placera en annan stång i ett befintligt clip. Lucktestet kontrollerar två kombinationer av gångjärnshalvor och exporterar en lucka i 135° öppningsvinkel. Karossprovet bygger vindruta, panel och formad kil på chassit från LEGO 60312. CI läser exempelmodellernas MPD-filer med LEGO Renderers förkontroll. Själva renderingstjänsten är separat.
+
+MCP-integrationsscenarierna är uppdelade efter modellbygge, katalog/lager,
+placering/redigering, kopplingar, kaross och hjul. Varje scenario startar
+en egen MCP-server med isolerat modelltillstånd; endast geometrins
+diskcache återanvänds inom testklassen. De befintliga MPD-utdatafilerna
+produceras i samma scenarier som tidigare. Kör en specifik
+regressionskontroll (med samma `PYTHONPATH` och `LDRAW_ROOT` som för hela
+testsviten):
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_mcp_placement.py' -k placement_diagnostics -v
+```
