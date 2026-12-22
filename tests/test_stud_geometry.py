@@ -1,5 +1,6 @@
 """Shared geometric observations and independent family-specific policies."""
-from math import hypot
+from math import cos, hypot, radians, sin
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -66,7 +67,27 @@ class StudGeometryTest(unittest.TestCase):
         self.assertFalse(geometry.opposed_contacts([0,4]))
         self.assertFalse(geometry.surrounds([0,1,8]))
 
-    def test_family_policies_remain_distinct(self):
+    def test_exact_wall_contacts_find_edges_between_rays(self):
+        def mesh(*points):
+            # A vertical wall triangle cut at y=2 touches near each point.
+            return SimpleNamespace(triangles=[
+                (x-.01, 0, z, x+.01, 0, z, x, 4, z) for x, z in points])
+
+        def around(radius, *degrees):
+            return [(radius*cos(radians(d)), radius*sin(radians(d))) for d in degrees]
+
+        angles = geometry.wall_contacts(mesh(*around(6, 113, 225, 337)), 0, 2, 0)
+        self.assertEqual(len(angles), 3)
+        self.assertTrue(geometry.encircles(angles))
+        for open_side in ((113, 225), (100, 180, 260), (0, 90, 180)):
+            with self.subTest(open_side=open_side):
+                contacts = geometry.wall_contacts(mesh(*around(6, *open_side)), 0, 2, 0)
+                self.assertFalse(geometry.encircles(contacts))
+        self.assertEqual(geometry.wall_contacts(mesh(*around(7, 0, 120, 240)), 0, 2, 0), [])
+        self.assertIsNone(geometry.wall_contacts(mesh(*around(5, 0)), 0, 2, 0))
+
+    @patch.object(brick_sockets, 'wall_contacts', return_value=[])
+    def test_family_policies_remain_distinct(self, _):
         mesh = MeshProbe(roof=0)
         with patch.object(curved_sockets, 'radial_contacts', return_value=[0,4,8,12]):
             self.assertFalse(curved_sockets.supported_socket(mesh,0,24,0,24,partial=True))

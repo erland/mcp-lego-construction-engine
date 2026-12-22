@@ -23,7 +23,7 @@ class RoundedBrickSockets(unittest.TestCase):
     def test_round_bricks_stack_either_way(self):
         for part,count in [('3063a',2),('3063b',2),('2577',9),('48092',3),
                            ('5152',2),('47974',18),('3941',4),('6143',4),
-                           ('6222',12),('18897',12)]:
+                           ('6222',12),('18897',12),('92947',4)]:
             for height in (-24,24):
                 with self.subTest(part=part,height=height):
                     e = Engine(self.mechanics)
@@ -39,6 +39,11 @@ class RoundedBrickSockets(unittest.TestCase):
                     self.assertEqual(found['candidates'][0]['checks']['formblocks_overlap'],'verified')
                     e.add_part(model,1,found['candidates'][0]['placement_id'])
                     self.assertEqual(e.inspect_model(model)['pieces'][-1]['contacts'],(anchor,))
+
+    def test_notched_skirt_grips_on_edges_and_centre_tube(self):
+        sockets={c.position for c in self.mechanics.info('92947').connectors
+                 if underside_stud_socket(c)}
+        self.assertEqual(sockets,{(0,24,0),*((x,24,z) for x in (-10,10) for z in (-10,10))})
 
     def test_native_roundoff_and_recovered_connections(self):
         m=self.mechanics

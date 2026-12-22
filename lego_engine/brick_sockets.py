@@ -13,6 +13,7 @@ from .stud_geometry import (
     BRICK_HEIGHT, CONTACT_TOLERANCE, GRID, STUD_RADIUS,
     radial_contacts, surrounds, opposed_contacts, ring_probes,
     mounting_open, entry_clear, has_roof, bearing_contacts,
+    wall_contacts, encircles,
 )
 
 SOURCE = 'cavity:brick_grid'
@@ -50,6 +51,12 @@ def classify(mesh, x, y, z):
         return None
     bearing = any(bearing_contacts(mesh, x, y, z))
     if bearing and all(surrounds(c) for c in slices):
+        return 'grip'
+    # A skirt notched at the diagonals has no wall on the cardinal axes:
+    # the notch edges and the centre tube hold the stud instead. Require
+    # those exact contacts to encircle it at every depth.
+    if all((c := wall_contacts(mesh,x,y-offset,z)) is not None and encircles(c)
+           for offset in (.5,GRID['ray_height'],3.5)):
         return 'grip'
     # Opposed tangent contacts, without full surrounding grip, can
     # accommodate an unmatched stud. Never count them as a connection.
