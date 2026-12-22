@@ -144,3 +144,44 @@ i modellens beläggningsobservationer; fokus/hide påverkar inte modellen.
 En placeringskandidats tillfälliga kopplingsmarkörer har okänd beläggning.
 Adresser kan anges som hårda krav för enskild placering; se
 [krav på specifika kopplingar](placement-search.md#kräv-specifika-kopplingar-mcp-01b).
+
+### Visuell feldiagnostik av exakt placering (MCP-02)
+
+Använd `preview_placement_diagnosis` när en exakt delpose ser fel ut eller
+avvisas. Den accepterar samma pose, ankare och hårda filter (inklusive
+kopplingskrav och byggregion) som `diagnose_placement`. Exempel:
+
+```json
+{"model_id":"...","expected_revision":12,"part_id":"3024",
+ "position_ldu":[-10,-8,-10],"views":["isometric","top"],
+ "diagnostic_blocker_budget":8,"suggestion_radius_ldu":24,"max_alternatives":2}
+```
+
+JSON-metadata innehåller hela `diagnosis` från den vanliga validatorn.
+Första numrerade bildrutan visar den begärda posen, även vid avslag;
+följande rutor visar upp till tre verifierade närliggande förslag (standard
+två). Rutorna delar kameravinkel, skala och utsnitt. Befintliga delar är
+grå, begärd pose blå och halvtransparent (röntgenöverlägg även när den
+skyms), verifierade förslag gröna. Överlappande färger blandas; använd
+numrerade etiketter för att identifiera varje del. Röda delar är blockerare enligt motorns
+solid-overlap-evidens; bärnstensfärgade delar motsvarar approximativt
+geometriunderlag (inklusive slab fallback och formreferenser) eller
+okänd geometri, inte bevisad solidkollision. Bilden visar delarnas
+visningsmesh, inte uppmätta kollisionsvolymer.
+
+Numrerade röntgenetiketter pekar på kända blockerare och på observerade
+matchade/efterfrågade/blockerade kopplingscentrum. `tiles[].labels`
+mappar etiketten till LDraw-position och ev. instans-ID och exakt
+evidens. Kopplingsobservationer inklusive upptagen-status är observationer
+av registrerade par, inte en separat placeringsvalidering. Begränsningar
+i kollisionsskanning och observationer framgår av `diagnosis`;
+etiketter begränsas till 16 blockerare och 12 kopplingsmarkörer per ruta.
+
+Högst två vyer. Standardradius 24 LDU, budget åtta extra blockerarkontroller;
+ange radius 0 eller max_alternatives 0 för att undvika sökning respektive
+jämförelsebilder. Saknad visningsgeometri eller överskriden renderingsbudget
+ger `preview_available=false`, `preview_error` och `image_count=0`;
+diagnostiken finns kvar. Vid ogiltig begäran (t.ex. fel revision) gäller
+ordinarie verktygsfel. Inga delar, lager, revisioner eller kandidat-ID:n
+ändras. Sök alltid om ett förslag innan montering. Befintlig textdiagnostik
+och transformationernas validerade förhandsvisningar är oförändrade.

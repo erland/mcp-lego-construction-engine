@@ -683,6 +683,17 @@ class Engine:
                 }
             return result
 
+    def placement_diagnosis_snapshot(self, model_id, expected_revision, part_id, color=16, *,
+                                     owner=None, **options):
+        """Keep diagnosis, part identity and detached base on one authorized revision."""
+        with self.lock:
+            diagnosis = self.diagnose_placement(model_id, expected_revision, part_id, color,
+                                                owner=owner, **options)
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            part = self._inventory_rules.catalog_part(model, part_id)
+            base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+            return diagnosis, base, part.ldraw_id if part is not None else None
+
     def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,
                                   mirror_axis=None, anchor_end=None, negative_quarter_turns=None,
                                   color=16, limit=8, positive_anchor_id=None, mirror_plane_frame=None, negative_constraints=None, owner=None):

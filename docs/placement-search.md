@@ -279,3 +279,7 @@ markerade ursprungspositionen kan lättas i en söksuggestion;
 `requires_explicit_filter_change` anger vilket krav klienten måste
 ändra innan ny sökning. Alla andra krav behålls. Förslagen och
 diagnostikexemplen saknar monterings-ID och ändrar inte modellen.
+
+För faktisk bild av en exakt begärd pose, även vid avslag, använd
+[`preview_placement_diagnosis`](visual-inspection.md#visuell-feldiagnostik-av-exakt-placering-mcp-02).
+Den återanvänder samma diagnostik och hårda filter utan att ändra kandidaten.

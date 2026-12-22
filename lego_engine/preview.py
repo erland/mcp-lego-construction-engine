@@ -22,7 +22,7 @@ def preview(engine, model_id, revision, owner):
     return preview_snapshot(engine, model)
 
 
-def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=()):
+def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=(), instance_rgba=None):
     if not model['pieces']:
         raise PreviewUnavailable('Modellen har inga delar ännu.')
 
@@ -60,7 +60,9 @@ def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=()):
         target = vertices[offset:offset + n]
         target['position'] = mesh.positions @ transform[:3, :3].T + transform[:3, 3]
         target['normal'] = mesh.normals @ transform[:3, :3].T
-        if piece.get('instance_id') in highlight_ids:
+        if instance_rgba is not None and piece.get('instance_id') in instance_rgba:
+            target['color'] = instance_rgba[piece['instance_id']]
+        elif piece.get('instance_id') in highlight_ids:
             target['color'] = (255, 80, 175, 255)
         elif solid_rgb is not None and not piece.get('_keep_color',False):
             target['color'] = (*solid_rgb, 255)
