@@ -16,7 +16,7 @@ from . import submodels, submodel_transform, build_steps, construction_options, 
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .placement_ranking import EligiblePlacement, PlacementRanking
-from . import connector_requirements as connector_rules
+from . import connector_requirements as connector_rules, search_diagnostics
 # Keep the existing public imports from engine stable.
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw,
                                    PreparedPlacementFilters, mechanical_rejection, PositionPreference)
@@ -266,18 +266,21 @@ class Engine:
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
                         diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
                         position_preference=None, suggestion_radius_ldu=24,
-                        _proposal_budget=None, _candidate_sink=None, connector_requirements=None):
+                        _proposal_budget=None, _candidate_sink=None, connector_requirements=None, diagnostic_limit=0):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             if not isfinite(suggestion_radius_ldu) or not 0 <= suggestion_radius_ldu <= 80:
                 raise ValueError('Suggestion radius must be between 0 and 80 LDU')
+            search_diagnostics.validate_budget(diagnostic_limit, search_diagnostics.MAX_EXAMPLES, 'diagnostic_limit')
+            samples = search_diagnostics.RejectionSamples(diagnostic_limit) if diagnostic_limit else None
             options = dict(side_studs_only=side_studs_only, placement_filter=placement_filter,
                 frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints,
                 preferences=preferences, position_preference=position_preference,
                 construction_region=construction_region, connector_requirements=connector_requirements)
             result = self._find_placements(model_id, model, part_id, color, anchor_id, limit,
                 **options, diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
-                _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink)
+                _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink,
+                _rejection_samples=samples)
             # Only a completed failed exact-origin search gets a separate, bounded
             # advisory retry. Never relax other hard requirements or cache these poses.
             if (suggestion_radius_ldu and diagnostic_target is None and _pose_budget is None
@@ -285,6 +288,26 @@ class Engine:
                     and not result['candidates'] and 'search' in result):
                 self._suggest_nearby_origin(model_id, model, part_id, color, anchor_id,
                                             options, suggestion_radius_ldu, result)
+            if samples is not None:
+                def diagnose(pose):
+                    return self.diagnose_placement(model_id, expected_revision, part_id, color,
+                        position_ldu=pose.translation, rotation_ldraw=pose.rotation, anchor_id=anchor_id,
+                        side_studs_only=side_studs_only, placement_filter=placement_filter, frame_filter=frame_filter,
+                        constraints=constraints, anchor_intent=anchor_intent, construction_region=construction_region,
+                        connector_requirements=connector_requirements, owner=owner,
+                        diagnostic_blocker_budget=search_diagnostics.SAMPLE_EXTRA_COLLISION_CHECKS)
+                origin = None
+                if result.get('relaxed_filter') == 'position_ldu':
+                    origin = placement_filter.position_ldu
+                elif result.get('relaxed_filter') == 'position_frame_ldu':
+                    origin = tuple(model.reference_frame.origin_ldu[i] + sum(v*axis[i] for v,axis in
+                        zip(frame_filter.position, model.reference_frame.vectors)) for i in range(3))
+                info = self.mechanics.info(self._geometry_id(model,part_id))
+                profile = search_diagnostics.profile_summary(self.mechanics, info, part_id in model.mold_references)
+                result['explanation'] = search_diagnostics.explain_search(
+                    result, samples, diagnose, profile, model.reference_frame, origin)
+                result['explanation']['anchor_profiles'] = search_diagnostics.anchor_profiles(
+                    self.mechanics, model, profile, anchor_id, connector_requirements)
             return result
 
     def _suggest_nearby_origin(self, model_id, model, part_id, color, anchor_id, options, radius, result):
@@ -314,7 +337,7 @@ class Engine:
     def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
                          side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
                          constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40, construction_region=None,
-                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None, connector_requirements=None):
+                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None, connector_requirements=None, _rejection_samples=None):
         """Search an authorized current or isolated trial model; caller holds lock."""
         self._inventory_rules.part(model, part_id, color)
         if frame_filter is not None and model.reference_frame is None:
@@ -385,16 +408,24 @@ class Engine:
                     proposal_budget_reached = True
                 if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
                     filtered_by['diagnostic_radius'] += 1
+                    if _rejection_samples is not None:
+                        _rejection_samples.observe('filter','diagnostic_radius',pose)
                     continue
                 matched = filters.evaluate(pose)
                 if matched.failed:
                     filtered_by[matched.failed[0]] += 1
+                    if _rejection_samples is not None:
+                        _rejection_samples.observe('filter',matched.failed[0],pose)
                     continue
                 if space_active and (failure := construction_space.violation(space,model.reference_frame,pose,space_bounds,region)):
                     filtered_by[failure['reason']] += 1
+                    if _rejection_samples is not None:
+                        _rejection_samples.observe('filter',failure['reason'],pose)
                     continue
                 if required is not None and not required.may_match(pose):
                     filtered_by['required_connectors'] += 1
+                    if _rejection_samples is not None:
+                        _rejection_samples.observe('filter','required_connectors',pose)
                     continue
                 preference_rank = () if preferences is None else preferences.rank(
                     model.reference_frame, pose, moving_bounds)
@@ -419,8 +450,12 @@ class Engine:
                                           side_studs_only, evidence=trace)
             if reason:
                 rejected[reason] += 1
+                if _rejection_samples is not None:
+                    _rejection_samples.observe('mechanical',reason,pose)
             elif connector_report is not None and not connector_report['satisfied']:
                 rejected['required_connector_missing'] += 1
+                if _rejection_samples is not None:
+                    _rejection_samples.observe('mechanical','required_connector_missing',pose)
             else:
                 found.append((option, contacts, connection_types, hinge_angles, connector_report))
 
@@ -509,10 +544,12 @@ class Engine:
                            position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],
                            anchor_id=None, side_studs_only=False, placement_filter=None,
                            frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, construction_region=None, owner=None,
-                           connector_requirements=None):
+                           connector_requirements=None, diagnostic_blocker_budget=0):
         """Read-only exact pose check, optionally followed by bounded nearby search."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
+            search_diagnostics.validate_budget(diagnostic_blocker_budget, search_diagnostics.MAX_EXTRA_COLLISION_CHECKS,
+                                               'diagnostic_blocker_budget')
             if not model.pieces:
                 raise ValueError('Seed the model before diagnosing a placement')
             if (position_ldu is None) == (position_frame_ldu is None):
@@ -578,7 +615,8 @@ class Engine:
             evidence = {}
             (contacts, collision, kinds, hinges), connector_report = connector_rules.verify(
                 self.mechanics, self._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
-                side_anchor=anchor_id if side_studs_only else None, top_anchor=filters.top_anchor, evidence=evidence)
+                side_anchor=anchor_id if side_studs_only else None, top_anchor=filters.top_anchor, evidence=evidence,
+                **({'extra_collision_checks':diagnostic_blocker_budget} if diagnostic_blocker_budget else {}))
             reason = mechanical_rejection(contacts, collision, kinds, anchor_id, side_studs_only,
                                           evidence=evidence, detailed=True)
             if reason:
@@ -599,6 +637,17 @@ class Engine:
                              connector_requirements=connector_requirements)
                 result['suggestions'] = search.pop('candidates')
                 result['suggestion_search'] = search
+            if diagnostic_blocker_budget:
+                info = self.mechanics.info(self._geometry_id(model,part_id))
+                result['explanation'] = {
+                    'source_profile':search_diagnostics.profile_summary(self.mechanics, info, part_id in model.mold_references),
+                    'filter_details':search_diagnostics.filter_details(filters,pose),
+                    'connector_observations':search_diagnostics.connector_observations(
+                        self.mechanics,model,result,info,pose,required.guard.requirements if required else None,
+                        part_id in model.mold_references),
+                    'corrections':[search_diagnostics.correction(s,pose.translation,model.reference_frame)
+                                   for s in result['suggestions']],
+                }
             return result
 
     def find_symmetric_placements(self, model_id, expected_revision, part_id, anchor_id, *,

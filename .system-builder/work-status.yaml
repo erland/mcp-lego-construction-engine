@@ -1,6 +1,6 @@
 mode: IMPROVE
 next:
-  recommended: MCP-01B
+  recommended: MCP-03
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1504,7 +1504,7 @@ steps:
       connector_search_and_commit_constraints: not_implemented_in_this_step
   MCP-01B:
     title: Kopplingsstyrd enskild placering
-    status: in_progress
+    status: completed
     verification:
       baseline_ref009_pr_and_main_ci: passed
       baseline_commit: 6a9ce402ba4cb033c77485ab8ebc7df73ca659f0
@@ -1512,8 +1512,28 @@ steps:
       baseline_source_134_runtime_and_test_files: passed
       local_focused_and_related_51_tests: passed
       exact_pre_post_42_unconstrained_responses: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 7441c8ef92b32e4212f7477f6a182870ee60bf07
+      workflow_run: 51026433625
+      merged_commit: 846f20971a71611c4db65a26e54b8db042997ad4
+      main_workflow_run: 51030094717
+      main_workflow_status: passed
     limitations:
       single_part_placement_only: true
       requires_identified_versioned_profiles: true
       bounded_search_and_final_pose_only: true
+  MCP-03:
+    title: Förklarande sökdiagnostik
+    status: in_progress
+    verification:
+      baseline_mcp01b_pr_and_main_ci: passed
+      baseline_commit: 846f20971a71611c4db65a26e54b8db042997ad4
+      baseline_workflow_run: 51030094717
+      baseline_source_137_relevant_files: passed
+      local_focused_and_related_55_tests: passed
+      exact_pre_post_48_default_responses: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      opt_in_single_part_search_and_exact_pose: true
+      representative_samples_and_bounded_extra_blockers: true
+      registry_occupancy_is_observational: true

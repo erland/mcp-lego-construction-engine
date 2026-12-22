@@ -218,7 +218,7 @@ kopplingsindex, kopplingstyper och positioner, eventuella blockerande kopplingar
 rått överlappsdjup/-volym och accepterade geometriska förfiningar. Rå överlappning
 är inte alltid en slutlig kollision; konservativ slab-fallback eller saknade solider
 redovisas som okänd verifierbarhet, inte verifierad fysisk kollision.
-Kollisionskontrollen avslutas vid första blockerande paret och evidenslistorna
+Kollisionskontrollen avslutas normalt vid första blockerande paret och evidenslistorna
 begränsas till 32 rader vardera. Kontrollen bevisar inte fysisk monteringsväg.
 
 Vid ogiltig pose kan `suggestion_radius_ldu` (0–80) ge upp till tre verifierade
@@ -226,3 +226,56 @@ alternativ, rangordnade på avstånd och därefter orientering inom befintliga s
 `suggestion_search` anger filtrering, budget och eventuell avbruten sökning.
 Alternativen har inga placerings-ID:n; sök vald pose på nytt innan montering.
 Diagnostiken ändrar inte delar, revision, inventarium eller registrerade kandidater.
+
+
+### Fördjupad, valbar sökdiagnostik (MCP-03)
+
+Ange `diagnostic_limit` (0–6, standard 0) i `find_placements` för
+`explanation`. Ordinarie kandidater, placerings-ID:n, rangordning,
+avslagsräknare och sökbudgetar ändras inte. Samma sökförslag observeras
+och högst ett exempel per avslagstyp och steg (filter/mekanik) sparas;
+upp till sex exempel fördjupas med den befintliga exakta slutposekontrollen.
+Ett representativt exempel är inte nödvändigtvis närmast den avsedda
+positionen eller en uttömmande lista. Varje exempel har ursprungligt
+`search_reason`, `stage` och en skrivskyddad `diagnosis` med pose,
+orsaker, filter, kontakt- och kollisionsbevis. Avslagsräknarna behåller
+sina ursprungliga grova kategorier; en detaljerad diagnos kan skilja
+konservativ kollision från verifierad solidöverlappning.
+
+`outcome` skiljer bland annat `no_proposals`, `all_proposals_filtered`,
+`no_verified_placement`, `insufficient_inventory` och `search_incomplete`.
+`work_budget_exhausted` skiljer pose-/förslagsbudget från att endast
+resultatgränsen nåddes. `source_profile` och upp till åtta
+`anchor_profiles` anger identifierad/partiell/saknad/approximativ profil
+och registrerade kompatibla kopplingstyper (inte ett placeringsgodkännande).
+`next_actions` ger maskinläsbara råd. Ogiltiga anropsparametrar och delar
+som motorn inte stöder ger fortfarande fel som tidigare.
+
+I `diagnose_placement` kan `diagnostic_blocker_budget` (0–32, standard
+0) ange antalet **ytterligare närliggande instanser** som får
+kollisionskontrolleras efter första blockeraren. Sökexempel använder
+åtta extra kontroller vardera. Den första blockeraren och
+giltighetsbeslutet bevaras; `evidence.collision_blockers` innehåller
+observerade blockerare (max 32), `extra_collision_checks` anger
+förbrukningen och `collision_scan_complete` anger om samtliga relevanta
+grannar kontrollerades. Kontaktkontrollen körs fortfarande inte på en
+kollisionsavvisad pose. `geometry_basis` skiljer solidöverlappning
+från slab-fallback även för ytterligare blockerare.
+
+Fördjupad exakt diagnos innehåller numeriska `filter_details`: faktiska
+positioner, avvikelser, toleranser, rotationsvillkor, ankare och relativa
+relationer. `connector_observations` återanvänder versionsbundna
+inspektionsadresser för upp till fyra begärda eller blockerade kopplingar,
+med högst 256 mating-jämförelser per observation. Observerad beläggning
+är inte bevis för exakt mekanisk blockering; blockerade kopplingar
+redovisas även i den befintliga evidensen. Inkompatibla registrerade
+typer är inte samma sak som ockuperade kontakter.
+
+När befintlig rådgivande sökning ger förslag visas exakta
+`delta_ldu` och, om modellramen finns, `delta_frame_ldu` samt
+målrotationen i `corrections` (exakt diagnos) eller
+`advisory_corrections` (sökning). Endast den tidigare uttryckligen
+markerade ursprungspositionen kan lättas i en söksuggestion;
+`requires_explicit_filter_change` anger vilket krav klienten måste
+ändra innan ny sökning. Alla andra krav behålls. Förslagen och
+diagnostikexemplen saknar monterings-ID och ändrar inte modellen.

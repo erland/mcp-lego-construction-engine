@@ -292,7 +292,7 @@ class Mechanics:
     def seated_stud_overlap(self, a, a_pose, b, b_pose):
         return mechanical_collision.seated_stud_overlap(self, a, a_pose, b, b_pose)
 
-    def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None, evidence=None, matched_pairs=None):
+    def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None, evidence=None, matched_pairs=None, extra_collision_checks=0):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
         near = neighbours(index, info, pose, reach=SNAP.reach)
@@ -311,7 +311,8 @@ class Mechanics:
                 else:
                     evidence['evidence_truncated'] = True
 
-        collision = mechanical_collision.scan_collisions(self, info, pose, near, evidence, record)
+        collision = mechanical_collision.scan_collisions(self, info, pose, near, evidence, record,
+            **({'extra_checks':extra_collision_checks} if extra_collision_checks else {}))
         if collision == 'rejected':
             return (), 'rejected', (), ()
         return mechanical_contacts.verify_contacts(
