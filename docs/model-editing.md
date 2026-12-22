@@ -1,0 +1,141 @@
+# Modellredigering
+
+### Korrigera monterade delar utan att bygga om modellen
+
+Använd `transform_parts(model_id, expected_revision, changes, dry_run=false)`.
+Definiera först modellens referensram. Välj explicit upp till 16 distinkta
+instans-ID:n från `inspect_model`. Varje del behåller ID, LDraw-del-ID, färg,
+lagerantal och stegordning. Exempel på två individuella korrigeringar i ett anrop:
+
+```json
+{"changes":[
+  {"instance_id":"steering_wheel","rotate_y_deg":180,"snap":{"axes":["right","up","forward"]}},
+  {"instance_id":"seat","translate_studs":{"backward":1}}
+],"dry_run":true}
+```
+
+Ange en signerad kvartsvridning (−270 till +270 grader) runt en av de
+ramrelativa LDraw-axlarna: `rotate_x_deg` (**höger**), `rotate_y_deg`
+(**nedåt**, oförändrad konvention) eller `rotate_z_deg` (**bakåt**).
+Högst en axel får ha en vinkel skild från noll per ändring.
+Standard för en enskild del är mitten av dess lokala geometriska
+begränsningsbox (bounds från den faktiska referensgeometrin). Det undviker
+att exempelvis en rundad 2×3-bit med origo en halv stud från mitten förskjuts
+en hel stud vid 180° rotation. LDraw-origots koordinater kan ändras även
+när bitens geometriska centrum är oförändrat. De returnerade ändringarna
+redovisar `pivot_local_ldu`, `previous_pivot_position_ldu` och
+`pivot_position_ldu` så klienten kan skilja dessa åt.
+Med `pivot_local_ldu: [x,y,z]` kan du välja ett annat centrum i delens
+**ursprungliga lokala LDraw-koordinater** (`[0,0,0]` för tidigare origo-beteende),
+till exempel ett anti-stud-centrum från `preview_part(show_connectors=true)`.
+Axeln är fortfarande ramrelativ, inte delrelativ. Välj den ramaxel som ligger
+längs kopplingsaxeln när du vill vrida runt en befintlig stud. Positiv vinkel
+följer högerhandsregeln runt den angivna axeln. Pivoten står still i modellen
+under rotationen, vilket kan flytta delens origo. Den är en geometrisk punkt,
+inte en ny kontakt eller ett undantag från mekanisk validering.
+
+```json
+{"changes":[{"instance_id":"side_light","rotate_z_deg":90,
+             "pivot_local_ldu":[-10,8,0]}],"dry_run":true}
+```
+
+Delen roteras först och förskjuts sedan. `translate_studs` anger icke-negativa
+horisontella avstånd i `right`, `left`, `forward`, `backward` (20 LDU per stud).
+Använd alternativt `translate_frame_ldu: [right, up, forward]` för signerade
+LDU-avstånd, inklusive höjd (8 LDU per platthöjd). Blanda inte de två
+förskjutningsalternativen i samma ändring. Gräns per axel är 20 000 LDU.
+Modellens referensram och dess origo flyttas inte.
+
+Motorn bygger ett separat rumsindex för slutläget i ursprunglig byggordning.
+Från den tidigaste korrigerade delen kontrolleras även alla efterföljande delar
+med befintlig mekanisk validator, inklusive kontakterna till tidigare delar och
+kollisioner. Det innebär att en geometriskt sammanhängande modell som kräver
+ändrad byggordning kan avvisas; motorn intygar inte en fysisk monteringsväg.
+Ingen olistad del flyttas. Ingående korrigeringar beräknas från originalposen,
+inte från mellanlägen. Om någon del inte kan valideras blir `valid: false`,
+`applied: false` och `diagnostic` anger instans-ID, om den är vald och orsaken
+(`collision`, `collision_unknown` eller `no_free_contact`). Modellen är oförändrad.
+
+`dry_run: true` kontrollerar utan att ändra modellen eller kandidaterna. Om
+resultatet är giltigt kan samma begäran skickas med `dry_run: false` vid samma
+revision. En lyckad ändring ger `valid: true`, `applied: true`, en ny revision
+och nya poser samt verifierade kontakter för de flyttade delarna. Oförändrade
+poser ger ingen ny revision. Äldre kandidater blir ogiltiga efter tillämpning.
+Kontrollera sedan resultatet med `preview_model`.
+
+`undo` återställer hela den senaste tillämpade korrigeringen i en ny revision,
+inklusive de tidigare kontakterna, förutsatt att ingen annan modellmutation skett
+sedan dess. En återställningspunkt lagras i befintlig JSONB-snapshot och följer
+inte med vid modellkopiering. Efter återställning eller annan mutation fungerar
+`undo` som tidigare (tar bort den senast monterade delen). Ingen fullständig
+ändringshistorik eller gemensam rotationspunkt för en delgrupp införs här.
+
+#### Byt bit eller färg utan demontering
+
+Använd `replace_parts(model_id, expected_revision, changes, dry_run=false)`.
+Välj upp till 16 distinkta instans-ID:n. Ange `part_id`, `color` eller båda;
+utelämnade värden behålls. Ingen referensram krävs.
+
+```json
+{"changes":[
+  {"instance_id":"middle_plate","part_id":"3710"},
+  {"instance_id":"top_plate","color":4}
+],"dry_run":true}
+```
+
+Hela bytet är atomärt. Instans-ID, exakt LDraw-pose och byggordning bevaras;
+motorn flyttar inte andra delar. Färgbyte påverkar inte geometrin. Vid byte
+av deltyp återanvänds transformationsvalidatorn, som även kontrollerar
+alla efterföljande delar. Motorn kontrollerar tillåtna delar, färger och
+slutligt lagersaldo; två delar kan byta typ även om det inte finns extra
+exemplar i lager. `insufficient_inventory` anger erforderligt och tillgängligt
+totalantal. En ogiltig begäran lämnar revision och kandidater orörda.
+Giltig tillämpning skapar en revision, rensar gamla kandidater och kan
+återställas med `undo` (`undone: "replacement"`). Ett oförändrat byte skapar
+ingen revision. Kontrollera med `dry_run` och `preview_model`.
+Byte till en del med annan monteringspose behöver en separat åtgärd;
+verktyget söker inte en ny position och intygar inte fysisk demonteringsväg.
+
+#### Kopplingsmedveten korrigering (snap)
+
+Exakta korrigeringar är oförändrade som standard. Vid rotation av en redan
+monterad del rekommenderas `snap` för automatisk anpassning till kopplingshöjden:
+
+```json
+{"changes":[{"instance_id":"slope","rotate_y_deg":180,
+             "snap":{"axes":["up"],"max_distance_ldu":20}}],"dry_run":true}
+```
+
+Motorn behåller begärd orientering och utgår från den exakt begärda posen
+(inklusive eventuell pivot och explicit förskjutning). Snap kan förskjuta
+pivoten men ändrar aldrig orienteringen. Enbart angivna ramaxlar får
+justeras: `up` är standard, `right` och `forward` måste tillåtas uttryckligen.
+Maximalt euklidiskt korrigeringsavstånd är normalt 20 LDU, högst 80 LDU.
+Befintlig kopplingsbaserad placeringsgenerering används i byggordning; redan
+monterade delar förbrukar inget lager och deras tidigare poser blockerar inte
+sökningen. Alla slutposer kontrolleras med samma validator, även olistade delar.
+Ingen olistad del följer med automatiskt. Ingen delkategori eller visst antal
+använda undersidesfästen krävs utöver befintliga mekaniska regler.
+
+Minsta sammanlagda kvadrerade korrigeringsavstånd prioriteras, därefter flest
+bibehållna kontaktinstanser och flest verifierade kontaktinstanser. Vid exakt
+giltig pose behövs ingen sökning. `snap.adjustments` redovisar korrigering
+relativt begärd pose; `resolved_changes` är ett direkt återanvändbart exakt
+anrop vid samma revision, med samma rotationsaxel och pivot samt
+förskjutning från det roterade läget (tom lista betyder ingen mutation). En misslyckad
+strikt rotation utan explicit förskjutning söker även horisontellt, på alla
+tre ramaxlar inom 20 LDU från den begärda posen. `suggestion_search`
+redovisar om sökningen slutfördes. `suggested_transform` innehåller
+verifierade exakta ändringar inklusive använd pivot, men tillämpas aldrig
+automatiskt. Jämför `suggested_alternatives` med `preview_transforms`.
+Vill du tillåta automatisk justering, ange
+`snap: {"axes":["right","up","forward"]}`. Delar med asymmetriska utskott
+kan behöva en sådan korrigering eller en explicit kopplingsbaserad pivot.
+Delmodeller använder motsvarande centrum och snap för hela gruppen; se [delmodeller](submodels.md).
+Likvärdiga alternativ ger `ambiguous_snap` vid explicit snap och högst fyra
+verifierade alternativ med `resolved_changes`. Vid strikt rotation behålls
+ursprunglig diagnostik och motsvarande förslag ges i `suggested_alternatives`. Välj en uttryckligen, eller precisera avsikten. Sökningen är begränsad
+till 256 kandidatgrenar; vid `snap_search_limit` är `snap.complete=false`
+och ingen ändring tillämpas. Sökningen är avgränsad till motorns stödda
+kopplingsfamiljer och ursprunglig byggordning; den bevisar ingen fysisk
+monteringsväg.
