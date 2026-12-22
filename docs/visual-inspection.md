@@ -142,4 +142,5 @@ fortsätter de efter instansetiketterna); metadata mappar dem till samma
 profilversion och kopplings-ID som inspektionen. Dolda delar ingår fortfarande
 i modellens beläggningsobservationer; fokus/hide påverkar inte modellen.
 En placeringskandidats tillfälliga kopplingsmarkörer har okänd beläggning.
-Adresser kan ännu inte anges som hårda krav i placeringssökningen.
+Adresser kan anges som hårda krav för enskild placering; se
+[krav på specifika kopplingar](placement-search.md#kräv-specifika-kopplingar-mcp-01b).

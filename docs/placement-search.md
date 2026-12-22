@@ -168,6 +168,42 @@ ett hårt ramintervall och försök igen. `all_proposals_filtered` avser
 hårda filter, `no_verified_placement` avser en avslutad sökning utan
 verifierad placering. Sökningen ändrar inte monterade delar eller revision.
 
+### Kräv specifika kopplingar (MCP-01B)
+
+För en enskild del accepterar `find_placements` och `diagnose_placement`
+`connector_requirements`, en lista med 1–16 hårda krav. Hämta monterade delars
+kopplingsadresser med `inspect_model(include_connectors=true)` och den nya
+delens lokala adresser med `preview_part(show_connectors=true)`.
+Varje krav anger `target_instance_id`, `target_connector_id` och
+`target_profile_version`. Ange även `source_connector_id` och
+`source_profile_version` tillsammans om en specifik koppling på den nya
+delen ska användas; annars får valfri verifierad koppling på den delen matcha.
+Använd de exakta ID:n och profilversionerna från inspektionen.
+
+Alla krav måste uppfyllas vid **samma slutpose**, utöver inventarium,
+kollision, övriga filter och eventuell kontakt med uttryckligt ankare.
+Om ankare utelämnas genereras förslag från de angivna målinstanserna;
+precis position och monteringshöjd behöver inte anges. Krav på punktstuds
+kan filtreras före mekaniska kontroller; andra kopplingsfamiljer verifieras
+i slutposekontrollen. Sökningen är fortfarande budgetbegränsad och inte
+uttömmande över alla tänkbara poser. Okänd, partiell, approximativ eller
+inaktuell profil och okänd eller inkompatibel explicit adress avvisas.
+
+Varje kandidat och exakt diagnos redovisar `connector_requirements` med
+`satisfied`, observerad `source_profile_version` samt respektive krav med
+`status` (matched, missing eller not_verified) och `matched_source_connector_ids`.
+En mekaniskt verifierad pose som missar ett krav är ogiltig och diagnosen
+anger `required_connector_missing`. Råa matchningsobservationer är inte
+tillräckliga; beviset kommer från den gemensamma slutposevalidatorn,
+oberoende av den vanliga evidenslistans begränsning till 32 rader.
+Rådgivande alternativ behåller också kraven.
+
+Kandidat-ID:t binds till kraven och profilversionen. `add_part`
+kontrollerar dem igen före montering och återger verifieringen i svaret;
+ingen extra parameter behövs vid commit. Kandidater utan krav och
+tidigare anrop fungerar som förut. Funktionen gäller enskild placering,
+inte par, byggsteg, delval eller delmodeller. Den bevisar inte fysisk monteringsväg.
+
 ### Förklara en exakt placering utan att montera
 
 `diagnose_placement` använder samma mekaniska validator som placeringssökning och montering.

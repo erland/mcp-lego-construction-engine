@@ -10,6 +10,7 @@ from app.connect import Pose, SpatialHash
 from . import submodels
 from .model_frame import ModelFrame
 from .construction_space import ConstructionSpace
+from .connector_requirements import ConnectorGuard
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Piece:
     hinge_angles: tuple[float, ...] = ()
     submodel_id: str | None = None
     build_step_id: str | None = None
+    connector_guard: ConnectorGuard | None = None
 
 
 @dataclass

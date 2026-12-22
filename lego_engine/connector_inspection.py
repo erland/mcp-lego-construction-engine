@@ -24,8 +24,8 @@ def valid_connector(c):
             and (c.ref is None or (len(c.ref) == 3 and all(isfinite(v) for v in c.ref))))
 
 
-def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None, approximate=False):
-    """IDs refer to the ordered *effective* profile including derived connectors."""
+def profile_identity(mechanics, info):
+    """Shared address namespace for inspection and hard placement requirements."""
     registry = mechanics.service.registry
     valid = [(i, c) for i, c in enumerate(info.connectors) if valid_connector(c)] if info.found else []
     version = sha256(json.dumps({
@@ -35,7 +35,13 @@ def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None
     }, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest() if valid else None
     status = ('unavailable' if not info.found else 'not_identified' if not valid
               else 'partial' if info.missing or len(valid) != len(info.connectors) else 'identified')
+    return valid, version, status
 
+
+def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None, approximate=False):
+    # IDs refer to the ordered effective profile including derived connectors.
+    registry = mechanics.service.registry
+    valid, version, status = profile_identity(mechanics, info)
     near = None
     if index is not None and pose is not None and status == 'identified' and not approximate and info.shape.bounds is not None:
         near = neighbours(index, info, pose, reach=SNAP.reach, exclude=[instance_id])

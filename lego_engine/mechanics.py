@@ -292,7 +292,7 @@ class Mechanics:
     def seated_stud_overlap(self, a, a_pose, b, b_pose):
         return mechanical_collision.seated_stud_overlap(self, a, a_pose, b, b_pose)
 
-    def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None, evidence=None):
+    def check(self, part_id, pose, index, *, side_anchor=None, top_anchor=None, evidence=None, matched_pairs=None):
         """Check the final pose against all relevant neighbours."""
         info = self.info(part_id)
         near = neighbours(index, info, pose, reach=SNAP.reach)
@@ -315,7 +315,7 @@ class Mechanics:
         if collision == 'rejected':
             return (), 'rejected', (), ()
         return mechanical_contacts.verify_contacts(
-            self, info, pose, near, collision, side_anchor, top_anchor, evidence, record)
+            self, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs)
 
     def side_stud_proposals(self, connectors, anchors):
         studs = [c for c in connectors if c.kind in STUD_MATES]

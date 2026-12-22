@@ -1,6 +1,6 @@
 mode: IMPROVE
 next:
-  recommended: REF-009
+  recommended: MCP-01B
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1464,7 +1464,7 @@ steps:
       no_new_part_support_or_physical_verification: true
   REF-009:
     title: Typade placeringsförslag och rangordningspolicy
-    status: in_progress
+    status: completed
     verification:
       baseline_mcp01a_pr_ci: passed
       baseline_commit: c03d52a2fcfe5ce7115f70bcd5461266ace3a998
@@ -1472,7 +1472,12 @@ steps:
       exact_pre_post_24_ordered_proposal_sequences_1202_poses: passed
       exact_pre_post_85_search_responses_3_expected_errors_8_snapshots: passed
       local_focused_and_related_64_tests: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 69c4f898f5a5fdf5a1149681847d43ad5015f1a3
+      workflow_run: 51022535603
+      merged_commit: 6a9ce402ba4cb033c77485ab8ebc7df73ca659f0
+      main_workflow_run: 51024573143
+      main_workflow_status: passed
     limitations:
       pose_only_facade_preserved: true
       no_new_placement_constraints: true
@@ -1497,3 +1502,18 @@ steps:
     limitations:
       mating_observation_not_placement_validation: true
       connector_search_and_commit_constraints: not_implemented_in_this_step
+  MCP-01B:
+    title: Kopplingsstyrd enskild placering
+    status: in_progress
+    verification:
+      baseline_ref009_pr_and_main_ci: passed
+      baseline_commit: 6a9ce402ba4cb033c77485ab8ebc7df73ca659f0
+      baseline_workflow_run: 51024573143
+      baseline_source_134_runtime_and_test_files: passed
+      local_focused_and_related_51_tests: passed
+      exact_pre_post_42_unconstrained_responses: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      single_part_placement_only: true
+      requires_identified_versioned_profiles: true
+      bounded_search_and_final_pose_only: true
