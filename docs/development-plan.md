@@ -596,3 +596,42 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
 
 REF-001–004 prioriterades före nästa större funktionella utökning. Efter godkänd REF-004 prioriteras DEV-059A–D före REF-005–007 enligt beslut 2026-12-20.
 Praktisk acceptans av delmodellsinstruktioner är fortfarande separat.
+
+## MCP: kopplingsstyrd byggavsikt (beslut 2026-12-22)
+
+Målet är att minska felmonteringar och felsökningsanrop utan att överlåta
+tolkningen av bygginstruktionen till motorn. Varje steg är en separat
+verifierbar leverans/PR; praktiska referensfall testas mellan etapperna.
+Kopplingskrav ska aldrig kringgå den gemensamma mekaniska validatorn.
+
+1. **MCP-01A – Gemensamma kopplingsidentiteter:** källgrundade versionsbundna
+   adresser i del- och modellpreview samt valbar avgränsad inspektion;
+   observerad mating, okänd status och numrerade markörer. Verifiera stabil
+   identitet över vyer och revisioner, studs/pinnar/axlar/clips, oförändrad
+   modell och äldre anrop. Ingen ändring av sökning eller commit.
+2. **MCP-01B – Kopplingsstyrd enskild placering:** efter REF-009, krav på
+   uttryckliga mål-/källkopplingar med verifiering av samtliga begärda
+   kontakter genom sökning, diagnostik och commit, inklusive negativa testfall.
+3. **MCP-03 – Förklarande sökdiagnostik:** budgeterad fördjupning av
+   filteravslag, blockerare och förslag utan att ändra normala sökresultat.
+4. **MCP-02 – Visuell feldiagnostik:** återanvänd strukturerad evidens för
+   att visa avvisad pose och blockerare utan mutation. Verifiera faktisk PNG.
+5. **MCP-04 – Modellram:** enhetliga koordinatkonverteringar, units för studs
+   och plates och semantiska rotationer; testa likvärdighet med råa poser.
+6. **MCP-01C – Delmodeller/flerdelssökning:** samma hårda kopplingskrav i
+   delmodell- och byggstegsflöden, igen verifierade vid atomär commit.
+7. **MCP-06A – Visuell orientering:** förbättra relevanta vyer, axlar och
+   rotationsjämförelser; återanvänd befintligt preview-kontrakt.
+8. **MCP-05 – Framförhållning:** begränsad framtida kontroll på privat
+   sökgren, utan att förbruka framtida delars lager i den sparade modellen.
+9. **MCP-08 – Byggstegsspårbarhet:** valbar extern referens, bevarad genom
+   snapshot, mutation och export.
+10. **MCP-07A – Konsekvensanalys:** identifiera berörda instanser och
+    kontaktvägar utan automatisk demontering.
+11. **MCP-07B – Kombinerad korrigering:** endast om befintliga atomära
+    verktyg inte räcker; explicit urval och rollback vid fel.
+12. **MCP-06B – Formanalys:** avgränsad experimentell utvärdering; inför
+    endast generella, verifierbara egenskaper med tydligt evidensstöd.
+
+Modellbyggarens avsiktsstyrning och visuella jämförelser uppdateras
+successivt i dess eget repository när nya motorfunktioner blir tillgängliga.

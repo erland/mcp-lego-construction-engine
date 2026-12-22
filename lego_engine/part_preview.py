@@ -11,7 +11,8 @@ from .preview import preview_snapshot, mesh_bounds, PreviewUnavailable
 from .thumbnail import (COMPARISON_WIDTH, COMPARISON_HEIGHT, camera_axes,
                         thumbnail_pixels, comparison_sheet, axis_panel, PANEL_WIDTH)
 
-MAX_CONNECTORS = 128
+from .connector_inspection import describe_profile, MAX_NUMBERED_CONNECTORS
+
 
 def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False, rotations=None):
     if rotations is None:
@@ -39,20 +40,23 @@ def part_comparison(engine, part_id, color, turns, views, *, show_connectors=Fal
     if color == 24 or (color != 16 and mechanics.library.colours().get(color) is None):
         raise ValueError('Unknown or invalid LDraw part color')
     info = mechanics.info(part_id)
-    known = list(info.connectors) if info.found else []
-    # Invalid or absent source metadata is never replaced with guessed points.
-    valid = [c for c in known if all(isfinite(x) for x in (*c.position, *c.axis))]
-    connectors = valid[:MAX_CONNECTORS] if show_connectors else []
+    profile = describe_profile(mechanics, info)
+    connectors = profile.pop('connectors')
+    if not show_connectors:
+        connectors = []
+    for i, row in enumerate(connectors):
+        row.update(position_ldu=row['position_local_ldu'], axis=row['axis_local_ldu'],
+                   marker_number=i+1 if i < MAX_NUMBERED_CONNECTORS else None)
     metadata = {'part_id': part_id, 'ldraw_id': part.ldraw_id,
                 'description': part.description, 'category': part.category, 'color': color,
                 'placement_supported': bool(mechanics.capabilities(part_id)),
-                'connector_metadata': 'unavailable' if not info.found else 'identified' if valid else 'not_identified',
-                'connector_count': len(valid), 'connector_markers_shown': len(connectors),
-                'connector_markers_truncated': show_connectors and len(valid) > len(connectors),
-                'connectors_local_ldu': [{'kind':c.kind, 'position_ldu':c.position, 'axis':c.axis,
-                                         'length_ldu':c.length} for c in connectors],
+                **(profile if show_connectors else {k: profile[k] for k in ('connector_metadata','connector_count')}),
+                'connector_markers_shown': len(connectors),
+                'connector_markers_truncated': show_connectors and profile['connector_count'] > len(connectors),
+                'connector_labels_truncated': len(connectors) > MAX_NUMBERED_CONNECTORS,
+                'connectors_local_ldu': connectors,
                 'axis_legend': {'+X':'red', '+Y':'green', '+Z':'blue'},
-                'marker_legend': 'cyan x-ray connector centres, including occluded connectors',
+                'marker_legend': 'Numbered cyan x-ray connector centres, including occluded connectors',
                 'visual_preview_only': True}
     meshes = [preview_snapshot(engine, {'pieces':[{'ldraw_id':part.ldraw_id, 'color':color,
                 'position_ldu':(0,0,0), 'rotation_ldraw':matrix}]}) for matrix in matrices]
@@ -68,9 +72,10 @@ def part_comparison(engine, part_id, color, turns, views, *, show_connectors=Fal
         tiles = []
         for matrix, mesh in zip(matrices, meshes):
             pose = Pose.from_ldraw((0,0,0), matrix)
-            markers = [TO_SCENE @ np.array(pose.point(c.position)) for c in connectors]
+            markers = [TO_SCENE @ np.array(pose.point(c['position_local_ldu'])) for c in connectors]
             pixels = thumbnail_pixels(mesh, view, COMPARISON_WIDTH-PANEL_WIDTH, COMPARISON_HEIGHT,
-                                       frame_bounds=frame, markers_scene=markers)
+                                       frame_bounds=frame, markers_scene=markers,
+                                       numbered_scene=[m.tolist() for m in markers[:MAX_NUMBERED_CONNECTORS]])
             tiles.append(np.concatenate([pixels, axis_panel(view, matrix)], axis=1))
         images[view] = comparison_sheet(tiles, labels=labels)
     return metadata, images

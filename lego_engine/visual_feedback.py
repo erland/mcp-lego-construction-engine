@@ -4,10 +4,11 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 import numpy as np
 from app.connect import Pose
-from app.connect.spatial import placed_box
+from app.connect.spatial import placed_box, SpatialHash
 from app.mesh.scene import TO_SCENE
 
 from .model_frame import ModelFrame
+from .connector_inspection import describe_profile, MAX_NUMBERED_CONNECTORS
 from .preview import preview_snapshot, PreviewUnavailable
 from .thumbnail import (model_pixels, png, COMPARISON_WIDTH, COMPARISON_HEIGHT,
                         DETAIL_WIDTH, DETAIL_HEIGHT, WIDTH, HEIGHT)
@@ -110,18 +111,24 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         targets = [selected[i] for i in highlight_ids]+additions
         if not targets:
             raise ValueError('Select highlighted instances to show known connectors')
+        index = SpatialHash()
+        for order, p in enumerate(original):
+            pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
+            index.put(engine.mechanics.placed(p['instance_id'], order, p['ldraw_id'], pose))
+        approximate = any(p.get('geometry_approximate') for p in original)
         for p in targets:
-            info=engine.mechanics.info(p.get('ldraw_id', p['part_id']))
-            pose=Pose.from_ldraw(p['position_ldu'],p['rotation_ldraw'])
-            if not info.found or not info.connectors:
+            info = engine.mechanics.info(p['ldraw_id'])
+            pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
+            mounted = p['instance_id'] in known
+            profile = describe_profile(engine.mechanics, info, pose=pose, instance_id=p['instance_id'],
+                                       index=index if mounted else None, approximate=approximate)
+            if profile['connector_metadata'] != 'identified':
                 unknown_connectors.append(p['instance_id'])
-            for c in info.connectors if info.found else ():
-                if not all(map(isfinite,(*c.position,*c.axis))):
-                    continue
-                total+=1
-                if len(connectors)<MAX_CONNECTOR_MARKERS:
-                    connectors.append({'instance_id':p['instance_id'],'kind':c.kind,
-                                       'position_ldu':pose.point(c.position),'axis_ldu':pose.direction(c.axis)})
+            total += profile['connector_count']
+            for row in profile['connectors']:
+                if len(connectors) < MAX_CONNECTOR_MARKERS:
+                    row['marker_number'] = len(numbered)+len(connectors)+1 if len(connectors) < MAX_NUMBERED_CONNECTORS else None
+                    connectors.append(row)
     mesh = preview_snapshot(engine,{'pieces':visible},solid_rgb=(173,180,185) if dim else None,
                             highlight_ids=highlight_ids+[p['instance_id'] for p in additions if p.get('_highlight',True)])
     meta = {'labels':labels,'hidden_instance_ids':hide_ids,'focus_bounds_ldu':bounds,
@@ -130,9 +137,10 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
             'candidate_markers':[{'instance_id':p['instance_id'],'candidate_piece_number':i+1,
                                   'part_id':p['part_id']} for i,p in enumerate(additions)],'connector_markers':connectors,
             'connector_markers_truncated':total>len(connectors),'unknown_connector_instances':unknown_connectors,
-            'marker_legend':'Numbered x-ray instance labels; cyan x-ray connector centres, not depth-tested.'}
+            'connector_labels_truncated':len(connectors)>MAX_NUMBERED_CONNECTORS,
+            'marker_legend':'Numbered x-ray instance and cyan connector-centre labels, not depth-tested.'}
     markers = [(TO_SCENE @ np.array(c['position_ldu'])).tolist() for c in connectors]
-    return mesh,meta,markers,numbered
+    return mesh,meta,markers,numbered+markers[:MAX_NUMBERED_CONNECTORS]
 
 
 def render_scene(scene, views, reference, *, shared=None, comparison=False):
