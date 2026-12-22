@@ -11,7 +11,7 @@ from .connector_profiles import top_stud, underside_stud_socket, side_stud_pair,
 SNAP = SnapSettings(reach=0.1, ground=False)
 
 
-def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anchor, evidence, record):
+def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs=None):
     """Verify occupancy and supported contacts at the actual pose, not a snap suggestion."""
     # Test the actual pose, before the editor snap rounds translations for display.
     options = candidates(info, pose, near, registry=mechanics.service.registry, settings=SNAP)
@@ -108,6 +108,8 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
         else:
             continue
         contacts.add(pair.key)
+        if matched_pairs is not None:
+            matched_pairs.add((pair.key, pair.index, pair.held))
         if evidence is not None:
             record('matched_connections', {'instance_id':pair.key, 'kind':pair_kind,
                    'moving_connector_index':pair.held, 'existing_connector_index':pair.index,

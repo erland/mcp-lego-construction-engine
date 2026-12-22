@@ -18,6 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .auth import CALLBACK, SCOPE, START, Config, GoogleOAuth, OAuthRequestPolicy
 from .engine import Engine, PlacementFilter, PositionLDU, RotationLDraw
 from .placement_validation import SearchPositionLDU, PositionPreference
+from .connector_requirements import ConnectorRequirements
 from .ldraw_install import install
 from .mechanics import Mechanics
 from .inventory import ColorInventoryEntry
@@ -505,7 +506,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                         construction_region: VolumeName | None = None,
                         preferred_position_ldu: SearchPositionLDU | None = None,
                         preferred_position_frame_ldu: SearchPositionLDU | None = None,
-                        suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24) -> dict[str, object]:
+                        suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
+                        connector_requirements: ConnectorRequirements | None = None) -> dict[str, object]:
         """Find checked placements; prefer model-frame coordinates after set_model_frame.
 
         anchor_id must be a mounted instance_id (not a catalog part_id) and requires
@@ -517,6 +519,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         underside. Ordinary proposals rank before underside insertion when otherwise
         unconstrained; use position or preferred position to target a lower part.
         side_studs_only requires a horizontal stud contact.
+        connector_requirements: 1–16 explicitly versioned mounted target connectors,
+        optionally each paired with an explicitly versioned source connector. ALL
+        must be verified by the final-pose validator, not merely geometrically near.
+        Read addresses via inspect_model(include_connectors=true) and preview_part(show_connectors=true).
+        Without anchor_id, proposals are generated at the required target instances.
+        The returned placement_id binds the requirements; add_part rechecks them.
         With anchor_id, anchor_top_region selects a flush edge, corner, or
         center in the upright anchor's local X/Z frame. Edge results prefer
         centered alignment along the edge. anchor_quarter_turns limits the
@@ -572,7 +580,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
                                       preferences=preferences, construction_region=construction_region, owner=owner(),
-                                      position_preference=target, suggestion_radius_ldu=suggestion_radius_ldu)
+                                      position_preference=target, suggestion_radius_ldu=suggestion_radius_ldu,
+                                      connector_requirements=connector_requirements)
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
@@ -616,14 +625,15 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                            anchor_quarter_turns: list[int] | None = None,
                            constraints: RelativeConstraints | None = None,
                            suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 0,
-                           construction_region: VolumeName | None = None
+                           construction_region: VolumeName | None = None,
+                           connector_requirements: ConnectorRequirements | None = None
                            ) -> dict[str, object]:
         """Explain a specific pose using the same validator as placement/commit.
 
         Provide exactly one raw LDraw position [x,y,z] or model-frame position
         [right,up,forward]. rotation_ldraw is an explicit proper rigid matrix
         in LDraw coordinates, not relative to the frame. Optional bounds, turns,
-        anchor intent and constraints are hard filters (as in find_placements).
+        anchor intent, constraints and connector_requirements are hard conditions (as in find_placements).
         Checks report matched instance/connector pairs, raw collision evidence
         and any accepted refinement, unknown geometry or no free contact.
         Collision scanning stops at the first blocker; evidence lists are capped.
@@ -642,7 +652,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                    position_ldu=position_ldu,position_frame_ldu=position_frame_ldu,rotation_ldraw=rotation_ldraw,
                    anchor_id=anchor_id,side_studs_only=side_studs_only,placement_filter=raw_filter,
                    frame_filter=frame_filter,anchor_intent=anchor_intent,constraints=constraints,
-                   suggestion_radius_ldu=suggestion_radius_ldu,construction_region=construction_region,owner=owner())
+                   suggestion_radius_ldu=suggestion_radius_ldu,construction_region=construction_region,owner=owner(),
+                   connector_requirements=connector_requirements)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_symmetric_placements(model_id: str, expected_revision: int, part_id: str, anchor_id: str,
@@ -681,7 +692,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_part(model_id: str, expected_revision: int, placement_id: str, include_change_summary: bool = False) -> dict[str, object]:
-        """Apply one of the returned placement IDs at the expected revision; include_change_summary returns actual IDs, poses and contacts."""
+        """Apply one returned placement ID at the expected revision, rechecking bound connector requirements. include_change_summary returns actual IDs, poses and contacts."""
         return engine.add_part(model_id, expected_revision, placement_id, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)

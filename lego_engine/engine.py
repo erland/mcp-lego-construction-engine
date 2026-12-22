@@ -16,6 +16,7 @@ from . import submodels, submodel_transform, build_steps, construction_options, 
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .placement_ranking import EligiblePlacement, PlacementRanking
+from . import connector_requirements as connector_rules
 # Keep the existing public imports from engine stable.
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw,
                                    PreparedPlacementFilters, mechanical_rejection, PositionPreference)
@@ -265,7 +266,7 @@ class Engine:
                         side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
                         diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
                         position_preference=None, suggestion_radius_ldu=24,
-                        _proposal_budget=None, _candidate_sink=None):
+                        _proposal_budget=None, _candidate_sink=None, connector_requirements=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             if not isfinite(suggestion_radius_ldu) or not 0 <= suggestion_radius_ldu <= 80:
@@ -273,7 +274,7 @@ class Engine:
             options = dict(side_studs_only=side_studs_only, placement_filter=placement_filter,
                 frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints,
                 preferences=preferences, position_preference=position_preference,
-                construction_region=construction_region)
+                construction_region=construction_region, connector_requirements=connector_requirements)
             result = self._find_placements(model_id, model, part_id, color, anchor_id, limit,
                 **options, diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
                 _pose_budget=_pose_budget, _proposal_budget=_proposal_budget, _candidate_sink=_candidate_sink)
@@ -313,7 +314,7 @@ class Engine:
     def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
                          side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
                          constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40, construction_region=None,
-                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None):
+                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None, connector_requirements=None):
         """Search an authorized current or isolated trial model; caller holds lock."""
         self._inventory_rules.part(model, part_id, color)
         if frame_filter is not None and model.reference_frame is None:
@@ -334,6 +335,12 @@ class Engine:
             lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
             side_studs_only=side_studs_only, placement_filter=placement_filter,
             frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
+        required = connector_rules.prepare(self.mechanics, model, self._inventory_rules, part_id,
+                    connector_requirements, anchor_id=anchor_id, side_studs_only=side_studs_only,
+                    top_anchor=filters.top_anchor)
+        if required is not None and anchor_id is None:
+            target_ids = {row.target_instance_id for row in required.guard.requirements}
+            anchors = [a for a in anchors if a.key in target_ids]
         region = construction_space.prepare(model,construction_region)
         space = model.construction_space
         space_active = space is not None and (space.envelope is not None or space.reserved or region is not None)
@@ -347,7 +354,7 @@ class Engine:
             position_preference.validate_frame(model.reference_frame)
         ranked_search = preferences is not None or diagnostic_target is not None or position_preference is not None
         pose_budget = MAX_POSES if _pose_budget is None else _pose_budget
-        proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active else None
+        proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active or required is not None else None
         if _proposal_budget is not None:
             proposal_budget = _proposal_budget
         ranking = PlacementRanking(model.reference_frame, position_preference, diagnostic_target)
@@ -386,6 +393,9 @@ class Engine:
                 if space_active and (failure := construction_space.violation(space,model.reference_frame,pose,space_bounds,region)):
                     filtered_by[failure['reason']] += 1
                     continue
+                if required is not None and not required.may_match(pose):
+                    filtered_by['required_connectors'] += 1
+                    continue
                 preference_rank = () if preferences is None else preferences.rank(
                     model.reference_frame, pose, moving_bounds)
                 yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
@@ -402,25 +412,30 @@ class Engine:
                 break
             checked += 1
             trace = {} if diagnostic_target is not None else None
-            contacts, collision, connection_types, hinge_angles = self.mechanics.check(
-                self._inventory_rules.geometry_id(model, part_id), pose, model.index, side_anchor=anchor_id if side_studs_only else None,
-                top_anchor=filters.top_anchor, evidence=trace)
+            (contacts, collision, connection_types, hinge_angles), connector_report = connector_rules.verify(
+                self.mechanics, self._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
+                side_anchor=anchor_id if side_studs_only else None, top_anchor=filters.top_anchor, evidence=trace)
             reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
                                           side_studs_only, evidence=trace)
             if reason:
                 rejected[reason] += 1
+            elif connector_report is not None and not connector_report['satisfied']:
+                rejected['required_connector_missing'] += 1
             else:
-                found.append((option, contacts, connection_types, hinge_angles))
+                found.append((option, contacts, connection_types, hinge_angles, connector_report))
 
         found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
         candidates = []
-        for option, contacts, connection_types, hinge_angles in found[:limit]:
+        for option, contacts, connection_types, hinge_angles, connector_report in found[:limit]:
             pose = option.proposal.pose
-            key = repr((model_id, model.revision, part_id, color, pose)).encode()
+            guard = required.guard if required is not None else None
+            identity = (model_id, model.revision, part_id, color, pose)
+            key = repr(identity if guard is None else (*identity, guard)).encode()
             candidate_id = sha256(key).hexdigest()
             if diagnostic_target is None:
                 sink = model.candidates if _candidate_sink is None else _candidate_sink
-                sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
+                sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles,
+                                           connector_guard=guard)
             candidates.append({
                 **({'placement_id': candidate_id} if diagnostic_target is None else
                    {'distance_ldu': ranking.target_key(pose)[0]}), 'position_ldu': pose.translation,
@@ -428,6 +443,8 @@ class Engine:
                 'contacts': contacts, 'checks': self._checks(connection_types),
                 'hinge_angles_deg': hinge_angles,
             })
+            if connector_report is not None:
+                candidates[-1]['connector_requirements'] = connector_report
             if option.anchor_alignment is not None:
                 candidates[-1]['anchor_alignment'] = option.anchor_alignment
             if option.constraints is not None:
@@ -491,7 +508,8 @@ class Engine:
     def diagnose_placement(self, model_id, expected_revision, part_id, color=16, *,
                            position_ldu=None, position_frame_ldu=None, rotation_ldraw=ROTATIONS[0],
                            anchor_id=None, side_studs_only=False, placement_filter=None,
-                           frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, construction_region=None, owner=None):
+                           frame_filter=None, constraints=None, anchor_intent=None, suggestion_radius_ldu=0, construction_region=None, owner=None,
+                           connector_requirements=None):
         """Read-only exact pose check, optionally followed by bounded nearby search."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
@@ -542,6 +560,9 @@ class Engine:
                 lambda: self.mechanics.info(self._inventory_rules.geometry_id(model, part_id)), anchor_id,
                 side_studs_only=side_studs_only, placement_filter=placement_filter,
                 frame_filter=frame_filter, anchor_intent=anchor_intent, constraints=constraints)
+            required = connector_rules.prepare(self.mechanics, model, self._inventory_rules, part_id,
+                        connector_requirements, anchor_id=anchor_id, side_studs_only=side_studs_only,
+                        top_anchor=filters.top_anchor)
             matched = filters.evaluate(pose, collect_all=True)
             if matched.anchor_alignment is not None:
                 result['anchor_alignment'] = matched.anchor_alignment
@@ -555,13 +576,17 @@ class Engine:
                 result['reasons'].append(failure['reason'])
                 result['construction_space_violation'] = failure
             evidence = {}
-            contacts, collision, kinds, hinges = self.mechanics.check(
-                self._inventory_rules.geometry_id(model, part_id),pose,model.index,side_anchor=anchor_id if side_studs_only else None,
-                top_anchor=filters.top_anchor,evidence=evidence)
+            (contacts, collision, kinds, hinges), connector_report = connector_rules.verify(
+                self.mechanics, self._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
+                side_anchor=anchor_id if side_studs_only else None, top_anchor=filters.top_anchor, evidence=evidence)
             reason = mechanical_rejection(contacts, collision, kinds, anchor_id, side_studs_only,
                                           evidence=evidence, detailed=True)
             if reason:
                 result['reasons'].append(reason)
+            if connector_report is not None:
+                result['connector_requirements'] = connector_report
+                if reason is None and not connector_report['satisfied']:
+                    result['reasons'].append('required_connector_missing')
             result.update({'valid':not result['reasons'], 'mechanical_status':reason or 'verified',
                            'collision_check':collision, 'contacts':contacts,
                            'checks':{**self._checks(kinds), 'formblocks_overlap':collision},
@@ -570,7 +595,8 @@ class Engine:
                 search = self.find_placements(model_id,expected_revision,part_id,color,anchor_id,
                              MAX_DIAGNOSTIC_SUGGESTIONS,side_studs_only=side_studs_only,
                              placement_filter=placement_filter,frame_filter=frame_filter,constraints=constraints,
-                             anchor_intent=anchor_intent,owner=owner,diagnostic_target=pose,diagnostic_radius=suggestion_radius_ldu,construction_region=construction_region)
+                             anchor_intent=anchor_intent,owner=owner,diagnostic_target=pose,diagnostic_radius=suggestion_radius_ldu,construction_region=construction_region,
+                             connector_requirements=connector_requirements)
                 result['suggestions'] = search.pop('candidates')
                 result['suggestion_search'] = search
             return result
@@ -761,10 +787,30 @@ class Engine:
                 raise ValueError('Unknown placement at this revision')
             self._inventory_rules.part(model, candidate.part_id, candidate.color)
             self._inventory_rules.require_inventory(model, candidate.part_id, candidate.color, 1)
-            contacts, collision, connection_types, hinge_angles = self.mechanics.check(self._inventory_rules.geometry_id(model, candidate.part_id), candidate.pose, model.index)
-            if not contacts or collision != 'verified':
-                raise ValueError('Placement no longer passes the supported checks')
-            return self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts, connection_types, hinge_angles, include_change_summary=include_change_summary)
+            guard = candidate.connector_guard
+            if guard is None:
+                contacts, collision, connection_types, hinge_angles = self.mechanics.check(
+                    self._inventory_rules.geometry_id(model, candidate.part_id), candidate.pose, model.index)
+                if not contacts or collision != 'verified':
+                    raise ValueError('Placement no longer passes the supported checks')
+                report = None
+            else:
+                required = connector_rules.prepare(self.mechanics, model, self._inventory_rules, candidate.part_id,
+                    guard.requirements, anchor_id=guard.anchor_id, side_studs_only=guard.side_studs_only,
+                    top_anchor=guard.top_anchor, expected_source_version=guard.source_profile_version)
+                (contacts, collision, connection_types, hinge_angles), report = connector_rules.verify(
+                    self.mechanics, self._inventory_rules.geometry_id(model, candidate.part_id), candidate.pose,
+                    model.index, required, side_anchor=guard.anchor_id if guard.side_studs_only else None,
+                    top_anchor=guard.top_anchor)
+                if mechanical_rejection(contacts, collision, connection_types, guard.anchor_id, guard.side_studs_only):
+                    raise ValueError('Placement no longer passes the supported checks')
+                if not report['satisfied']:
+                    raise ValueError('Placement no longer satisfies required connectors')
+            result = self._append(model_id, model, candidate.part_id, candidate.color, candidate.pose, contacts,
+                                  connection_types, hinge_angles, include_change_summary=include_change_summary)
+            if report is not None:
+                result['connector_requirements'] = report
+            return result
 
     def transform_parts(self, model_id, expected_revision, changes, *, dry_run=False, owner=None):
         """Validate requested final poses in a private index before a single revision commit."""
