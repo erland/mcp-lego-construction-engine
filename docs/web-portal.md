@@ -51,3 +51,36 @@ arkiverar inte äldre katalogfiler.
 Modellens historik är ägarisolerad och raderas tillsammans med modellen.
 Paginering visar högst 20 revisioner åt gången. Processlokala modeller
 utan PostgreSQL har ingen permanent versionshistorik.
+
+
+## Monterade delmodeller och källutkast
+
+En delmodell som monteras med `add_submodel` blir en självständig,
+validerad kopia i huvudmodellen. Delar och nästlade grupper får egna
+instans-ID:n. Källmodellen är ett fristående original; ändringar i
+den monterade kopian (t.ex. färg- eller delbyte) uppdaterar inte källan,
+och ändringar i källan sprids inte till andra huvudmodeller.
+
+Öppna **Monterade delmodeller** på en huvudmodell eller en sparad
+revision och klicka på gruppens namn. Sidan visar en separat 3D-vy
+med endast gruppens faktiska delar inklusive undergrupper, en
+dellista och länkar till nästlade grupper. Visningen hämtas från
+huvudmodellens aktuella eller historiska revision, aldrig från
+källmodellen. Källans ID och revision vid montering visas som
+proveniens, inte som en aktuell revisionsangivelse för gruppen.
+Sidan fungerar även om originalet har raderats. Monterade grupper
+har inte egna revisionsserier; deras ändringar hör till huvudmodellens
+versionshistorik.
+
+I **Mina modeller** märks nya modeller skapade via `create_submodel`
+som **Delmodellutkast**. Ursprunglig huvudmodell och revision lagras
+som proveniens i snapshoten, utan ny databasmigration. En separat
+modell som refereras som källa av någon nuvarande monterad grupp
+märks **Källmodell till monterad delmodell**, även om den saknar
+utkastsproveniens (inklusive äldre modeller). En modell kan ha båda
+rollerna. Ingen modell döljs eller flyttas automatiskt; äldre
+aldrig monterade utkast kan inte identifieras säkert. En kopierad
+modell är en fristående modell och ärver inte utkastets ursprungliga
+föräldrareferens. Befintliga monterade grupper behåller sina
+källreferenser. Märkningen baseras bara på ägarens aktuella modeller,
+inte historiska referenser, och ändrar inte MCP:s modellista.

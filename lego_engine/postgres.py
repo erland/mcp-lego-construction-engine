@@ -185,6 +185,24 @@ class PostgresModels:
             if result.rowcount != 1:
                 raise ValueError('Stale revision: model changed; inspect it again')
 
+    def model_roles(self, owner, model_ids):
+        """Portal-only provenance hints; current owner rows, no historical inference."""
+        with self.connect() as db:
+            rows = db.execute("""
+                WITH sources AS (
+                    SELECT DISTINCT g.value->>'source_model_id' AS source_id
+                    FROM lego_models m
+                    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(m.snapshot->'submodels') = 'object'
+                        THEN m.snapshot->'submodels' ELSE '{}'::jsonb END) g
+                    WHERE m.owner IS NOT DISTINCT FROM %s
+                        AND g.value->>'source_model_id' = ANY(%s)
+                )
+                SELECT m.model_id, m.snapshot->'draft_origin', s.source_id IS NOT NULL
+                FROM lego_models m LEFT JOIN sources s ON s.source_id=m.model_id
+                WHERE m.owner IS NOT DISTINCT FROM %s AND m.model_id = ANY(%s)
+            """, (owner,model_ids,owner,model_ids)).fetchall()
+        return {key: {'draft_origin':origin,'mounted_source':used} for key,origin,used in rows}
+
     def list_models(self, owner, limit, offset):
         with self.connect() as db:
             rows = db.execute("""

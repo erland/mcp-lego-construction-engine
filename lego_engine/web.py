@@ -57,6 +57,7 @@ header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .card{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;min-width:0}
 .thumbnail{display:block;width:100%;aspect-ratio:8/5;object-fit:contain;background:#e8f0f3;border-radius:8px;margin-bottom:12px;color:#51616d;font-size:.88rem;text-align:center}
 .thumbnail-empty{display:grid;place-items:center}
+.model-role{font-size:.85rem;color:#51616d;margin:0 0 8px}
 .card-link{display:block;color:inherit;text-decoration:none}.card-link:hover h2{text-decoration:underline}
 .panel{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:20px;margin:16px 0}
 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
@@ -228,7 +229,7 @@ class Portal:
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) < 1:
             return page('Ogiltig sida', '<p><a href="/">Till modellöversikten</a></p>', status=400)
         number = int(raw)
-        rows = await to_thread.run_sync(lambda: self.engine.list_models(PAGE_SIZE + 1, (number - 1) * PAGE_SIZE,
+        rows = await to_thread.run_sync(lambda: self.engine.list_portal_models(PAGE_SIZE + 1, (number - 1) * PAGE_SIZE,
                                                                         owner=subject))
         cards = []
         for row in rows[:PAGE_SIZE]:
@@ -237,7 +238,13 @@ class Portal:
             thumb = (f'<img class="thumbnail" loading="lazy" decoding="async" width="320" height="200" '
                      f'src="/models/{model_id}/thumbnail?revision={row["revision"]}" alt="Förhandsvisning av {name}">'
                      if row['piece_count'] else '<div class="thumbnail thumbnail-empty">Tom modell</div>')
-            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2><code>{model_id}</code>'
+            roles = []
+            if row.get('draft_origin'):
+                roles.append('Delmodellutkast')
+            if row.get('mounted_source'):
+                roles.append('Källmodell till monterad delmodell')
+            role_text = f'<p class="model-role">{escape(" · ".join(roles))}</p>' if roles else ''
+            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2>{role_text}<code>{model_id}</code>'
                          f'<dl><div><dt>Delar</dt><dd>{row["piece_count"]}</dd></div>'
                          f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
@@ -425,7 +432,7 @@ class Portal:
     @staticmethod
     def model_error(error):
         text = str(error)
-        if 'Unknown model' in text:
+        if 'Unknown model' in text or 'Unknown mounted submodel' in text:
             return page('Modellen finns inte', '<p><a href="/">Mina modeller</a></p>', status=404)
         if 'Stale revision' in text:
             return page('Modellen har ändrats', '<p>Ladda om modellen innan du försöker igen. <a href="/">Mina modeller</a></p>', status=409)
@@ -528,32 +535,112 @@ class Portal:
             inventory += ('<p>Approximativ gjutformsgeometri. Fysisk passform är inte verifierad. '
                           'MPD använder referensgeometrin, dellistan behåller original-ID.</p>'
                           + self.table(('Originaldel', 'LDraw-referens'), rows, ('part_id','ldraw_id')))
-        groups = ''
-        if model.get('submodels'):
-            names = {row['submodel_id']: row['name'] for row in model['submodels']}
-            rows = [{**row, 'parent_name': names.get(row.get('parent_submodel_id'), 'Huvudmodell')}
-                    for row in model['submodels']]
-            groups = ('<section class="panel"><h2>Monterade delmodeller</h2>'
-                      + self.table(('Namn','Ingår i','Delar inkl. undergrupper','Revision av källa'),rows,
-                                   ('name','parent_name','piece_count','source_revision')) + '</section>')
-        viewer = ''
-        if model['piece_count']:
-            viewer = (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
-                      f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
-                      f'data-mesh="{revision_base}/preview{query}"></canvas>'
-                      '<div class="viewer-bar"><p id="viewer-status" role="status">Laddar 3D-förhandsvisning…</p>'
-                      '<div id="viewer-controls" class="viewer-controls" hidden>'
-                      '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'
-                      '<button type="button" id="viewer-in" aria-label="Zooma in">+</button>'
-                      '<button type="button" id="viewer-reset">Återställ vy</button></div></div>'
-                      '<noscript><p>Aktivera JavaScript för att se 3D-modellen.</p></noscript></section>')
-        content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>'
+        groups = self.mounted_groups(model.get('submodels',[]),revision_base,query)
+        viewer = self.model_viewer(f'{revision_base}/preview{query}') if model['piece_count'] else ''
+        draft = ''
+        if model.get('draft_origin'):
+            draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
+                     'Monterade kopior visas i respektive huvudmodell och ändras oberoende av utkastet.</p>')
+        content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>{draft}'
                    f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
                    f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
                    f'{viewer}<div class="actions">{actions}</div>{edit}'
                    f'{groups}<section class="panel"><h2>Dellista</h2>{bom}</section>'
                    f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer))
+
+    @staticmethod
+    def model_viewer(mesh_url):
+        return (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
+                      f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
+                      f'data-mesh="{escape(mesh_url,quote=True)}"></canvas>'
+                      '<div class="viewer-bar"><p id="viewer-status" role="status">Laddar 3D-förhandsvisning…</p>'
+                      '<div id="viewer-controls" class="viewer-controls" hidden>'
+                      '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'
+                      '<button type="button" id="viewer-in" aria-label="Zooma in">+</button>'
+                      '<button type="button" id="viewer-reset">Återställ vy</button></div></div>'
+                      '<noscript><p>Aktivera JavaScript för att se 3D-modellen.</p></noscript></section>')
+
+    @staticmethod
+    def mounted_groups(rows, base, query, enclosing=None):
+        if not rows:
+            return ''
+        names = {row['submodel_id']:row['name'] for row in rows}
+        if enclosing:
+            names[enclosing['submodel_id']] = enclosing['name']
+        items = []
+        for row in rows:
+            url = f'{base}/submodels/{escape(row["submodel_id"],quote=True)}{query}'
+            parent = names.get(row.get('parent_submodel_id'),'Huvudmodell')
+            items.append(f'<tr><td><a href="{url}">{escape(row["name"])}</a></td>'
+                         f'<td>{escape(parent)}</td><td>{row["piece_count"]}</td>'
+                         f'<td>{row["source_revision"]}</td></tr>')
+        return ('<section class="panel"><h2>Monterade delmodeller</h2>'
+                '<p>Öppna den monterade delmodellen för att se delarna i denna modellrevision, '
+                'inte det fristående källutkastet.</p>'
+                '<div class="table-wrap"><table><thead><tr><th>Namn</th><th>Ingår i</th>'
+                '<th>Delar inkl. undergrupper</th><th>Källrevision vid montering</th>'
+                '</tr></thead><tbody>'+''.join(items)+'</tbody></table></div></section>')
+
+    def group_address(self, request):
+        model_id = request.path_params['model_id']
+        group_id = request.path_params['group_id']
+        historical_arg = request.path_params.get('revision')
+        historical = historical_arg is not None
+        revision = self.revision(historical_arg if historical else request.query_params.get('revision',''))
+        return model_id,group_id,revision,historical
+
+    async def mounted_group(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        try:
+            model_id,group_id,revision,historical = self.group_address(request)
+            view = await to_thread.run_sync(lambda: self.engine.mounted_submodel_view(
+                model_id,group_id,owner=identity[0],
+                historical_revision=revision if historical else None,
+                expected_revision=None if historical else revision))
+        except ValueError as error:
+            return self.model_error(error)
+        base = f'/models/{escape(model_id,quote=True)}'
+        if historical:
+            base += f'/revisions/{revision}'
+        query = '' if historical else f'?revision={revision}'
+        group = view['group']
+        group_base = f'{base}/submodels/{escape(group_id,quote=True)}'
+        parent = view['parent_group']
+        parent_link = (f'<p><a href="{base}/submodels/{escape(parent["submodel_id"],quote=True)}{query}">'
+                       f'← {escape(parent["name"])}</a></p>' if parent else '')
+        source = escape(group['source_model_id'])
+        description = (f'<p>Monterad delmodell i revision {revision} av huvudmodellen. '
+                       'Visningen visar hur delen faktiskt sitter i modellen, inklusive senare ändringar.</p>'
+                       f'<p>Källmodell vid montering: <code>{source}</code>, revision {group["source_revision"]}. '
+                       'Källmodellen är ett separat original och ändras inte automatiskt.</p>')
+        viewer = self.model_viewer(f'{group_base}/preview{query}') if view['pieces'] else ''
+        bom = self.table(('Delnummer','LDraw-färgkod','Antal'),view['bom'],('part_id','color','quantity'))
+        content = (f'<p><a href="{base}">← Huvudmodell</a></p>'
+                   f'{parent_link}{description}<dl><div><dt>Delar</dt><dd>{len(view["pieces"])}</dd></div></dl>'
+                   f'{viewer}{self.mounted_groups(view["submodels"],base,query,group)}'
+                   f'<section class="panel"><h2>Dellista för delmodellen</h2>{bom}</section>')
+        return page(group['name'],content,self.account(request,identity[1]),viewer=bool(viewer))
+
+    async def mounted_group_preview(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required',status_code=401,headers=HEADERS)
+        try:
+            model_id,group_id,revision,historical = self.group_address(request)
+            def render():
+                view = self.engine.mounted_submodel_view(model_id,group_id,owner=identity[0],
+                    historical_revision=revision if historical else None,
+                    expected_revision=None if historical else revision)
+                return preview_snapshot(self.engine,view)
+            data = await to_thread.run_sync(render)
+        except PreviewUnavailable as error:
+            return PlainTextResponse(str(error),status_code=422,headers=HEADERS)
+        except ValueError as error:
+            return self.model_error(error)
+        return Response(data,media_type='application/octet-stream',headers=HEADERS)
 
     @staticmethod
     def revision(value):

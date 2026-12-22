@@ -137,6 +137,28 @@ class Engine:
     def list_model_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
         return self._registry.list_revisions(model_id, owner=owner, limit=limit, before_revision=before_revision)
 
+    def list_portal_models(self, limit=32, offset=0, *, owner=None):
+        return self._registry.list_portal_models(limit, offset, owner=owner)
+
+    def mounted_submodel_view(self, model_id, group_id, *, owner=None, expected_revision=None,
+                              historical_revision=None):
+        """Read the actual mounted group from one authorized parent snapshot."""
+        snapshot = self.inspect_model(model_id,owner=owner,expected_revision=expected_revision,
+                                      historical_revision=historical_revision)
+        groups = {g['submodel_id']:g for g in snapshot.get('submodels',[])}
+        selected = groups.get(group_id)
+        if selected is None:
+            raise ValueError('Unknown mounted submodel')
+        ids = set(selected['instance_ids'])
+        pieces = [p for p in snapshot['pieces'] if p['instance_id'] in ids]
+        descendants = submodels.subtree(groups,group_id) - {group_id}
+        counts = Counter((p['part_id'],p['color']) for p in pieces)
+        return {'model_id':model_id,'model_name':snapshot.get('name'),'revision':snapshot['revision'],
+                'group':selected,'parent_group':groups.get(selected.get('parent_submodel_id')),
+                'submodels':[g for key,g in groups.items() if key in descendants],
+                'pieces':pieces,'bom':[{'part_id':part,'color':color,'quantity':count}
+                                       for (part,color),count in sorted(counts.items())]}
+
     def model_details(self, model_id, *, owner=None, historical_revision=None):
         with self.lock:
             model = (self._registry.get(model_id, owner=owner) if historical_revision is None else
@@ -145,6 +167,7 @@ class Engine:
                     'piece_count': len(model.pieces), 'bom': self._inventory_rules.bom(model),
                     'inventory': self._inventory_rules.inventory(model), 'inventory_mode': self._inventory_rules.inventory_mode(model),
                     **({'mold_references': model.mold_references} if model.mold_references else {}),
+                    **({'draft_origin':model.draft_origin} if model.draft_origin is not None else {}),
                     **({'submodels': self._submodel_rows(model)} if model.submodels else {}),
                     **({'construction_space':model.construction_space.model_dump(mode='json')} if model.construction_space is not None else {}),
                     'allowed_parts': None if model.allowed is None else sorted(model.allowed)}
