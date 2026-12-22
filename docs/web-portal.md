@@ -83,4 +83,46 @@ aldrig monterade utkast kan inte identifieras säkert. En kopierad
 modell är en fristående modell och ärver inte utkastets ursprungliga
 föräldrareferens. Befintliga monterade grupper behåller sina
 källreferenser. Märkningen baseras bara på ägarens aktuella modeller,
-inte historiska referenser, och ändrar inte MCP:s modellista.
+inte historiska referenser. MCP:s modellista får samma metadata när
+`include_roles=true` anges; standardlistan är oförändrad.
+
+
+## Modellhistorik och monterade delmodeller via MCP
+
+MCP återanvänder portalens ägarisolerade snapshots och revisionskontroll.
+De viktigaste funktionerna för en modellbyggare är:
+
+| Verktyg | Användning |
+| --- | --- |
+| `list_model_revisions(model_id, limit=20, before_revision=null)` | Lista sparade revisioner från nyast till äldst, inklusive aktuell revision, namn, sparad tid och delantal. Använd sista revisionsnumret som nästa sidas exklusiva cursor. |
+| `inspect_model(model_id, historical_revision=12)` | Läs den sparade modellen, även med befintliga instans-/områdesfilter och kopplingsinspektion. |
+| `preview_model(model_id, historical_revision=12)` | PNG av en äldre revision med vanliga vyer och visuell selektion. |
+| `export_model(model_id, historical_revision=12)` | MPD, BOM och hash från historiskt tillstånd, med revisionsnummer i filnamnet. |
+| `copy_model_revision(model_id, source_revision=12)` | Skapa en oberoende modell på revision 0; originalet ändras inte. |
+| `restore_model_revision(model_id, expected_revision=19, source_revision=12)` | Ersätt aktuellt tillstånd med revision 12 som ny revision 20. Revision 19 sparas fortfarande. |
+| `list_models(include_roles=true)` | Visa dessutom `draft_origin` och `mounted_source`, även när rollen saknas (null/false). |
+| `inspect_mounted_submodel(model_id, expected_revision=19, submodel_id=...)` | Läs faktiska delar, instans-ID:n, BOM, föräldragrupp, undergrupper och källproveniens i huvudmodellens revision. Stödjer även `historical_revision`. |
+| `preview_model(model_id, expected_revision=19, submodel_id=...)` | Visa endast den monterade gruppen inklusive undergrupper i huvudmodellens koordinatsystem. Samma urval/vyer fungerar historiskt. |
+
+Ange inte både `expected_revision` och `historical_revision`. Historiska
+svar märks med `historical_revision`. Vanliga anrop fortsätter att avvisa
+felaktiga aktuella revisioner; inspektion utan revision läser som tidigare
+aktuell modell. Historikfunktionerna kräver PostgreSQL. Ingen ny katalog
+arkiveras. Vid återställning kontrolleras aktuell revision atomärt,
+hela tidigare tillståndet återanvänds och temporära kandidater/undo
+rensas. MCP markerar återställning som en destruktiv ändring även om
+historiken finns kvar; kopiering är ett säkrare alternativ för att prova
+en annan byggväg. Återställ aldrig automatiskt en modell på grund av en
+enskild avvisad placering.
+
+En monterad delmodell är **inte** ett separat muterbart modell-ID.
+Ändra dess faktiska delar med huvudmodellens ID, aktuella revision och
+instans-ID:n från inspektionen. Använd `transform_submodel` för gruppen som
+helhet. Gruppvyn återger även historiska grupper vars källutkast har
+raderats; vid kopplingsmarkeringar används hela huvudmodellens
+kopplingsindex, även när övriga delar inte syns i bilden.
+Äldre revisioner kan inte redigeras direkt.
+
+Modellnamnbyte, vanlig duplicering och permanent radering förblir
+portalåtgärder. Ingen automatisk synkronisering av monterade grupper
+med sina källutkast införs.

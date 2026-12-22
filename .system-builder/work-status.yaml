@@ -1,6 +1,6 @@
 mode: IMPROVE
 next:
-  recommended: MCP-02
+  recommended: MCP-04
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1544,12 +1544,17 @@ steps:
       registry_occupancy_is_observational: true
   MCP-02:
     title: Visuell feldiagnostik av exakt delplacering
-    status: in_progress
+    status: completed
     verification:
       baseline_commit: 67cd516bb369f9a81a141e40a1b936d4eb0da659
       baseline_pr_117_ci: passed
       local_focused_and_related_24_tests: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: 328070e38fa4b05647c4e899f155cab6d177a65a
+      workflow_run: 51048377904
+      merged_commit: 151413e065e2be30213e23db877a816cb2247560
+      main_workflow_run: 51049667867
+      main_workflow_status: passed
     limitations:
       exact_single_part_pose_only: true
       visual_part_mesh_not_collision_volume: true

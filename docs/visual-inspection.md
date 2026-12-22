@@ -34,6 +34,11 @@ bild, prova en enskild vy och rapportera kvarstående visuell kontroll
 om klienten fortfarande inte visar bildinnehåll. Tom katalog eller
 ogiltiga transformationsalternativ kan legitimt ge count 0.
 
+`preview_model` kan även läsa en explicit `historical_revision` i stället för aktuell
+`expected_revision`, och isolera en monterad grupp med `submodel_id`. Se
+[modellhistorik via MCP](web-portal.md#modellhistorik-och-monterade-delmodeller-via-mcp).
+Vid historisk eller gruppvisning anges bildmåtten per vy i `images`.
+
 **Fokuserad inspektion:** ange `views=["top","front"]` (max två) och valfri `selection`:
 ```json
 {"highlight_recent":2,"highlight_instance_ids":[],"hide_instance_ids":[],

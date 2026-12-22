@@ -82,7 +82,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     server = FastMCP('LEGO Construction Engine', instructions=(
         'Build with create_model, list_parts, seed_part, find_placements and add_part. Use find_construction_options when the part is not known; it searches available part/color and checked placement together. Use find_build_steps for up to eight mixed exact and searched parts with earlier anchor_ref, then preview_build_steps and commit the selected exact parts using build_step. Use build_step for up to 16 known exact poses in order, first dry_run=true, then dry_run=false to commit all in one revision. '
         'For a known physical inventory use color_inventory rows with part_id, explicit LDraw color and quantity; list_parts can filter color. For a known set call resolve_inventory(set_number=...). Both approximation and partial inventory are enabled by default. When ready_to_create=true, use the returned color_inventory directly even if complete=false; report omitted_rows and approximate references and continue building with finite stock. Never silently change to unlimited inventory. Set both flags false for strict all-exact resolution. Keep returned rebrickable: IDs for placement and stock; create_model defaults to accepting validated approximations for finite color_inventory. Printed approximations omit the original decoration in preview and export. Use preview_catalog_parts for a numbered visual catalog page. '
-        'Use the most recent revision for every placement, undo, preview and export. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move or rotate a mounted group about its combined geometry centre; on failed pure rotation replay suggested_transform or compare suggested_alternatives via preview_submodel_transform. Explicit snap allows one bounded translation of the entire group, never individual parts. Use detach_submodel to remove a group safely. '
+        'Use the most recent revision for every placement and undo. Use list_model_revisions and explicit historical_revision for read-only inspection, preview and export of saved states; copy_model_revision branches safely and restore_model_revision creates a new revision. list_models(include_roles=true) distinguishes drafts and mounted sources. Use inspect_mounted_submodel and preview_model(submodel_id=...) show the actual mounted group in its parent revision, not the source draft. Create separate drafts with create_submodel, build them with normal part tools, search rigid placements with find_submodel_placements and mount with add_submodel. Use transform_submodel to move or rotate a mounted group about its combined geometry centre; on failed pure rotation replay suggested_transform or compare suggested_alternatives via preview_submodel_transform. Explicit snap allows one bounded translation of the entire group, never individual parts. Use detach_submodel to remove a group safely. '
         'Define semantic directions once with set_model_frame; use set_construction_space for model-wide envelope, reserved volumes, and named construction_region targets.  prefer position_frame_ldu [right, up, forward] and semantic preview views. position_ldu is raw LDraw, not frame coordinates. '
         'Do not guess mounting height from part bounds or studs: use null for uncertain coordinate axes (e.g. position_ldu=[0,null,-80]); use preferred_position_ldu or preferred_position_frame_ldu for estimated coordinates. Both also work in placement for find_construction_options and find_build_steps. If an exact search returns suggestions, retry a suggested pose before mounting. Use preferences for soft orientation/centering/region and constraints only for requirements. If complete=false, narrow the search rather than concluding that no placement exists; anchor_id is a mounted instance_id. '
         'For mirrored parts use find_symmetric_placements and add_placement_pair. Use preview_model(selection=...) for highlighted instances, hidden visual geometry and focus; preview_transforms validates corrections before rendering. Use diagnose_placement to explain an exact pose including rejected positions; nearby suggestions must be searched again before mounting. Use preview_placement_diagnosis for visual evidence of rejected exact poses and nearby verified alternatives. '
@@ -250,9 +250,53 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         return engine.set_construction_space(model_id,expected_revision,space,owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def list_models(limit: int = 32, offset: int = 0) -> list[dict[str, object]]:
-        """List your models, including IDs, names (when set), current revisions and mounted piece counts."""
-        return engine.list_models(limit, offset, owner=owner())
+    def list_models(limit: int = 32, offset: int = 0, include_roles: bool = False) -> list[dict[str, object]]:
+        """List your models, including IDs, names (when set), revision and piece count.
+        Opt in to include_roles for draft_origin (parent model and revision at draft
+        creation) and mounted_source (referenced by any of your current mounted groups).
+        A source is an independent model, not the current contents of a mounted group.
+        """
+        listing = engine.list_portal_models if include_roles else engine.list_models
+        return listing(limit, offset, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def list_model_revisions(model_id: str, limit: Annotated[int, Field(strict=True,ge=1,le=64)] = 20,
+                             before_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
+                             ) -> list[dict[str, object]]:
+        """List saved revisions newest first (PostgreSQL required).
+        Rows include revision, name, piece count, saved_at, current and backfilled.
+        Pass the last returned revision as before_revision for the next page.
+        Older states overwritten before history was enabled are not available.
+        """
+        return engine.list_model_revisions(model_id, limit=limit, before_revision=before_revision, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                             idempotentHint=False, openWorldHint=False))
+    def copy_model_revision(model_id: str, source_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)]
+                            ) -> dict[str, object]:
+        """Create an independent model at revision 0 from a saved revision.
+        All instance/group/build-step IDs are remapped; inventory and poses are copied.
+        The source and its history are unchanged. PostgreSQL required.
+        """
+        return engine.copy_revision(model_id, source_revision, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                             idempotentHint=False, openWorldHint=False))
+    def restore_model_revision(model_id: str, expected_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)],
+                               source_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)]
+                               ) -> dict[str, object]:
+        """Restore an earlier saved state as the next revision of the same model.
+        This replaces the current assembly, name, inventory, frame and constraints;
+        all saved revisions including the replaced revision remain accessible.
+        Preserves restored instance IDs but clears temporary candidates and undo.
+        Not a new mechanical validation. Requires explicit current expected_revision,
+        an earlier source_revision and PostgreSQL. Inspect before restoring.
+        """
+        return engine.restore_revision(model_id, expected_revision, source_revision, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def list_parts(model_id: str, query: str = '', category: str | None = None,
@@ -891,17 +935,51 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                       bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                       limit: Annotated[int,Field(ge=1,le=128)] | None = None,
                       offset: Annotated[int,Field(ge=0)] = 0,
-                      include_connectors: bool = False) -> dict[str, object]:
+                      include_connectors: bool = False,
+                      historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
+                      ) -> dict[str, object]:
         """Inspect assembly/inventory. Optional instance or world bounds filter and bounded pagination.
         Bounds select whole instances intersecting the LDraw region; selection reports match count,
         unknown bounds and whether more rows remain. include_connectors returns versioned
         connector addresses and observed model mating (not placement validation), paginated
         with at most 16 instances per page.
+        historical_revision explicitly reads a saved, read-only snapshot instead of
+        the current model (mutually exclusive with expected_revision).
         Unfiltered legacy response is unchanged.
         """
-        return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
-                                    expected_revision=expected_revision,instance_ids=instance_ids,
-                                    bounds_ldu=bounds_ldu,limit=limit,offset=offset,include_connectors=include_connectors)
+        result = engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
+                                      expected_revision=expected_revision,instance_ids=instance_ids,
+                                      bounds_ldu=bounds_ldu,limit=limit,offset=offset,include_connectors=include_connectors,
+                                      historical_revision=historical_revision)
+        if historical_revision is not None:
+            result['historical_revision'] = historical_revision
+        return result
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def inspect_mounted_submodel(model_id: str, submodel_id: str,
+                                 expected_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
+                                 historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
+                                 ) -> dict[str, object]:
+        """Inspect a mounted group (including nested groups) in its parent model.
+        Returns actual parent instance IDs, world poses, group BOM, nested groups
+        and source provenance. The source draft is independent and may be deleted.
+        Use the parent model ID and current parent revision to edit these pieces.
+        Historical snapshots are read-only; pass exactly one revision parameter.
+        """
+        require_view_revision(expected_revision, historical_revision)
+        result = engine.mounted_submodel_view(model_id, submodel_id, owner=owner(),
+                                              expected_revision=expected_revision,
+                                              historical_revision=historical_revision)
+        if historical_revision is not None:
+            result['historical_revision'] = historical_revision
+        return result
+
+    def require_view_revision(expected_revision, historical_revision):
+        if (expected_revision is None) == (historical_revision is None):
+            raise ValueError('Provide exactly one of expected_revision or historical_revision')
+        return historical_revision if historical_revision is not None else expected_revision
 
     DIRECTION_LEGEND = {'R':'right (red)', 'U':'up (green)', 'F':'forward (blue)'}
 
@@ -915,10 +993,12 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
-    def preview_model(model_id: str, expected_revision: int,
+    def preview_model(model_id: str, expected_revision: int | None = None,
                       view: ModelView = 'isometric',
                       views: Annotated[list[ModelView], Field(min_length=1,max_length=2)] | None = None,
-                      selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
+                      selection: VisualSelection | None = None,
+                      historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
+                      submodel_id: str | None = None) -> list[TextContent | ImageContent]:
         """Return a real PNG image of the specified model revision for visual inspection.
 
         The image is a lightweight preview of actual LDraw geometry, not a physical
@@ -931,25 +1011,37 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         two images. selection can highlight up to 16 selected/recent instances with
         numbered x-ray labels, hide up to 64 instances visually, select whole parts
         intersecting focus_bounds_ldu, and show numbered, versioned connector addresses on highlighted parts.
+        Provide exactly one of expected_revision (current) or historical_revision
+        (saved snapshot). submodel_id isolates a mounted group including nested
+        groups from that parent revision, not the independent source model.
+        Connector observations still use the full parent assembly.
         Response: JSON metadata (image_count) followed by PNG image items.
         Inspect type=image in MCP content or the client's content_items wrapper;
         metadata alone is not visual evidence. A zero count means no image emitted.
         """
+        revision = require_view_revision(expected_revision, historical_revision)
         subject = owner()
-        snapshot = engine.inspect_model(model_id, owner=subject)
-        if snapshot['revision'] != expected_revision:
-            raise ValueError(f'Stale revision: current revision is {snapshot["revision"]}')
+        snapshot = engine.inspect_model(model_id, owner=subject, expected_revision=expected_revision,
+                                        historical_revision=historical_revision)
         frame_data = snapshot.get('reference_frame')
-        if views is not None or selection is not None:
+        scope_ids = None
+        scope_meta = {'historical_revision':historical_revision} if historical_revision is not None else {}
+        if submodel_id is not None:
+            group = next((g for g in snapshot.get('submodels',[]) if g['submodel_id']==submodel_id), None)
+            if group is None:
+                raise ValueError('Unknown mounted submodel')
+            scope_ids = set(group['instance_ids'])
+            scope_meta['mounted_submodel'] = group
+        if views is not None or selection is not None or scope_meta:
             requested = views or [view]
             resolved_views = [resolve_view(v,frame_data) for v in requested]
             if len(set(resolved_views)) != len(resolved_views):
                 raise ValueError('Provide distinct resolved views')
             with thumbnails.lock:
-                scene = select_scene(engine,snapshot,**(selection or VisualSelection()).options())
+                scene = select_scene(engine,snapshot,scope_ids=scope_ids,**(selection or VisualSelection()).options())
                 images = render_scene(scene,resolved_views,frame_data)
-            info = {'model_id':model_id,'revision':expected_revision,'visual_preview_only':True,
-                    'reference_frame':frame_data,**scene[1],
+            info = {'model_id':model_id,'revision':revision,'visual_preview_only':True,
+                    'reference_frame':frame_data,**scene[1],**scope_meta,
                     **({'direction_legend':DIRECTION_LEGEND} if frame_data else {}),
                     'images':[{'view':v,'ldraw_view':r,'image_number':i+1,
                                'width':struct.unpack_from('>I',images[r],16)[0],
@@ -1151,9 +1243,18 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         return preview_response(info, images.values())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def export_model(model_id: str, expected_revision: int) -> dict[str, object]:
-        """Return the MPD contents, build steps, BOM and hash for this revision."""
-        return engine.export_model(model_id, expected_revision, owner=owner())
+    def export_model(model_id: str, expected_revision: int | None = None,
+                     historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
+                     ) -> dict[str, object]:
+        """Return MPD contents, build steps, BOM and hash.
+        Provide exactly one of expected_revision (current) or historical_revision
+        (saved snapshot). Historical export uses the installed LDraw catalog.
+        """
+        revision = require_view_revision(expected_revision, historical_revision)
+        result = engine.export_model(model_id, revision, owner=owner(), historical=historical_revision is not None)
+        if historical_revision is not None:
+            result.update(filename=f'model-rev-{revision}.mpd', historical_revision=revision)
+        return result
 
     return server
 
