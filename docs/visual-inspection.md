@@ -98,3 +98,48 @@ från LDraw behålls. Verktyget läser katalogen utan modell-ID eller inventory 
 Detta visar delens geometri och identifierade gränssnitt, inte om en specifik montering är giltig.
 Alternativt kan `rotations_ldraw` innehålla 1–4 explicita rotationsmatriser (även runt horisontella axlar);
 rutorna numreras då 1–4 i indataordning i stället för quarter_turns.
+
+### Versionsbundna kopplingsadresser
+
+Använd `preview_part(show_connectors=true)` för att identifiera en delprofils
+kopplingar. Använd `inspect_model(include_connectors=true, instance_ids=[...],
+expected_revision=...)` för att identifiera monterade kopplingar i modellen.
+Det senare har paginering med högst 16 instanser per sida (standard 16);
+upp till 128 kopplingar per profil visas, med explicit truncering.
+
+- `connector_id` (t.ex. `c3`) betecknar en koppling i den effektiva,
+  ordnade profilen. `profile_version` är SHA-256 av profilens geometri-ID,
+  registrerade kopplingstypsversioner och källbaserade kopplingsdata (även
+  härledda kopplingar, inklusive lokal axel, referens, längd och ordning).
+  ID:t är stabilt inom samma profil och oberoende av modellpose och färg;
+  kombinera alltid ID:t med versionen. För monterade delar behövs också
+  `instance_id` och aktuell modellrevision. Ett ändrat profilhash innebär
+  att adresser måste läsas om.
+- `position_local_ldu` och `axis_local_ldu` avser delens lokala LDraw-ram.
+  För monterade delar är `position_ldu` och `axis_ldu` transformerade
+  till modellens råa LDraw-ram. `length_ldu` är kopplingens längd.
+  `compatible_kinds` avser FormBlocks-registrets möjliga kopplingstyper,
+  inte garanti för att varje kombination stöds av motorns slutposekontroll.
+- `occupancy` beskriver observerad geometrisk mating enligt samma
+  typregister och tolerans som snap-sökningen. `occupied` innebär en
+  observerad matchning, `occupied_segment` en observerad matchning på
+  en koppling med längdutsträckning (inte bevis på kvarvarande ledigt
+  utrymme). `free` betyder att ingen sådan matchning hittades bland kända
+  närliggande delar inom kontrollbudgeten; det är **inte** ett godkännande
+  av en ny del, som fortfarande kan ha fysisk blockering eller filterfel.
+  `unknown` används för katalogdelar, kandidater, approximativa profiler,
+  otillräckliga källuppgifter och ofullständig kontroll. Okänt behandlas
+  inte som ledigt. Detta är inspektion, inte ny mekanisk validering.
+- `connector_metadata` skiljer identifierad, partiell, saknad
+  (`unavailable`) och ej identifierad (`not_identified`) metadata.
+  `connectors_truncated` signalerar begränsning till 128 rader.
+
+I `preview_part` och `preview_model` med kopplingsmarkörer får de första
+32 kopplingarna en numrerad x-ray-etikett (`marker_number`); efterföljande
+punkter visas fortfarande i cyan utan nummer, vilket redovisas med
+`connector_labels_truncated`. Numren är lokala för bilden (i modellvyn
+fortsätter de efter instansetiketterna); metadata mappar dem till samma
+profilversion och kopplings-ID som inspektionen. Dolda delar ingår fortfarande
+i modellens beläggningsobservationer; fokus/hide påverkar inte modellen.
+En placeringskandidats tillfälliga kopplingsmarkörer har okänd beläggning.
+Adresser kan ännu inte anges som hårda krav i placeringssökningen.

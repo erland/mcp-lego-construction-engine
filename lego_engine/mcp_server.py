@@ -787,14 +787,18 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
                       instance_ids: Annotated[list[str], Field(min_length=1,max_length=64)] | None = None,
                       bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                       limit: Annotated[int,Field(ge=1,le=128)] | None = None,
-                      offset: Annotated[int,Field(ge=0)] = 0) -> dict[str, object]:
+                      offset: Annotated[int,Field(ge=0)] = 0,
+                      include_connectors: bool = False) -> dict[str, object]:
         """Inspect assembly/inventory. Optional instance or world bounds filter and bounded pagination.
         Bounds select whole instances intersecting the LDraw region; selection reports match count,
-        unknown bounds and whether more rows remain. Unfiltered legacy response is unchanged.
+        unknown bounds and whether more rows remain. include_connectors returns versioned
+        connector addresses and observed model mating (not placement validation), paginated
+        with at most 16 instances per page.
+        Unfiltered legacy response is unchanged.
         """
         return engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
                                     expected_revision=expected_revision,instance_ids=instance_ids,
-                                    bounds_ldu=bounds_ldu,limit=limit,offset=offset)
+                                    bounds_ldu=bounds_ldu,limit=limit,offset=offset,include_connectors=include_connectors)
 
     DIRECTION_LEGEND = {'R':'right (red)', 'U':'up (green)', 'F':'forward (blue)'}
 
@@ -823,7 +827,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         mutate the model or use a paid rendering service. Supply views for up to
         two images. selection can highlight up to 16 selected/recent instances with
         numbered x-ray labels, hide up to 64 instances visually, select whole parts
-        intersecting focus_bounds_ldu, and show known connectors on highlighted parts.
+        intersecting focus_bounds_ldu, and show numbered, versioned connector addresses on highlighted parts.
         Response: JSON metadata (image_count) followed by PNG image items.
         Inspect type=image in MCP content or the client's content_items wrapper;
         metadata alone is not visual evidence. A zero count means no image emitted.
@@ -1013,7 +1017,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         actual quarter_turns used by find_placements. Alternatively provide up to four
         rotations_ldraw matrices (numbered 1–4), including horizontal rotations. Each sheet shows one view
         with shared scale, real LDraw colours and a rotated local +X/+Y/+Z triad
-        (red/green/blue). Optional cyan markers show known connector centres as
+        (red/green/blue). Optional numbered cyan markers show known versioned connector addresses as
         an x-ray overlay, not visible-only geometry. No model or inventory needed
         for exact catalog IDs. Supply model_id for a model-scoped approximate
         Rebrickable part; the image and connectors describe its reference.

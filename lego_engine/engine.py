@@ -1189,12 +1189,18 @@ class Engine:
             return base, results
 
     def inspect_model(self, model_id, *, include_geometry=False, owner=None, expected_revision=None,
-                      instance_ids=None, bounds_ldu=None, limit=None, offset=0):
+                      instance_ids=None, bounds_ldu=None, limit=None, offset=0, include_connectors=False):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            filtered = instance_ids is not None or bounds_ldu is not None or limit is not None or offset != 0
+            filtered = include_connectors or instance_ids is not None or bounds_ldu is not None or limit is not None or offset != 0
             pieces = model.pieces
             unknown_bounds = 0
+            if include_connectors:
+                from .connector_inspection import MAX_INSPECT_INSTANCES
+                if limit is None:
+                    limit = MAX_INSPECT_INSTANCES
+                if limit > MAX_INSPECT_INSTANCES:
+                    raise ValueError(f'Connector inspection limit must be at most {MAX_INSPECT_INSTANCES}')
             if filtered:
                 if limit is None:
                     limit = 64
@@ -1230,6 +1236,14 @@ class Engine:
                  **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}
                 for p in pieces
             ]}
+            if include_connectors:
+                from .connector_inspection import describe_profile
+                approximate = any(p.part_id in model.mold_references for p in model.pieces)
+                for piece, row in zip(pieces, result['pieces']):
+                    placed = model.index.get(piece.id)
+                    row.update(describe_profile(self.mechanics, placed.info, pose=piece.pose,
+                               instance_id=piece.id, index=model.index,
+                               approximate=approximate))
             if filtered:
                 result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
                                        'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}

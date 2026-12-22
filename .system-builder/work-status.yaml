@@ -1,6 +1,6 @@
-mode: IMPROVE
+mode: CHANGE
 next:
-  recommended: REF-008
+  recommended: MCP-01A
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1464,3 +1464,17 @@ steps:
   REF-010:
     title: Utvärdera återstående placeringssökningsansvar efter REF-009
     status: planned
+
+  MCP-01A:
+    title: Gemensamma kopplingsidentiteter och inspektion
+    status: in_progress
+    verification:
+      baseline_main_ci: passed
+      baseline_commit: 8741d77f5569341e52744742cf31f3500c537f2c
+      baseline_workflow_run: 51016069887
+      local_focused_and_related_regression_27_tests: passed
+      local_connector_contract_3_tests_after_candidate_check: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      mating_observation_not_placement_validation: true
+      connector_search_and_commit_constraints: not_implemented_in_this_step
