@@ -4,20 +4,16 @@ Use the nominal stud grid and the actual flattened LDraw mesh, including
 mirrored references and patterned subparts. No part-ID profiles.
 """
 from itertools import product
-from math import cos, sin, tau
 
 from app.connect.connector import make
-from app.connect.geometry import _ray_hit
 from app.connect.kinds.stud import DATA
 
-GRID = DATA['grid']
-# Standard stud radius is 6 LDU; allow the small contact tolerances of
-# LDraw's segmented walls (not a general-purpose proximity test).
-STUD_RADIUS = 6.0
-CONTACT_TOLERANCE = 0.5
-RAY_COUNT = 16
-BRICK_HEIGHT = 24.0
-PLATE_HEIGHT = 8.0
+from .stud_geometry import (
+    GRID, STUD_RADIUS, CONTACT_TOLERANCE, BRICK_HEIGHT, PLATE_HEIGHT,
+    radial_contacts, surrounds, cardinal_probes, ring_probes,
+    mounting_open, entry_clear, has_roof, bearing_contacts,
+)
+
 RECESSED_PLATE_SOURCE = 'cavity:recessed_plate_grid'
 FLAT_PLATE_SOURCE = 'cavity:flat_plate_grid'
 
@@ -38,58 +34,29 @@ def grid_centres(low, high):
     return sorted(points)
 
 
-def radial_contacts(mesh, x, y, z):
-    """Sample radial clearance at an actual slice of the mesh."""
-    contacts = []
-    for i in range(RAY_COUNT):
-        a = i * tau / RAY_COUNT
-        direction = (cos(a), 0, sin(a))
-        distance = min((d for tri in mesh.triangles
-                        if (d := _ray_hit(tri, (x, y, z), direction)) is not None),
-                       default=float('inf'))
-        if distance < STUD_RADIUS - CONTACT_TOLERANCE:
-            return None
-        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
-            contacts.append(i)
-    return contacts
-
-
-def surrounds(contacts):
-    return len(contacts) >= 3 and max(
-        b - a for a, b in zip(contacts, contacts[1:] + [contacts[0] + RAY_COUNT])
-    ) < RAY_COUNT / 2
-
-
 def supported_socket(mesh, x, y, z, bottom, *, partial, deep_bottom=False):
-    r = GRID['probe_radius']
-    probes = ((x, z), (x + r, z), (x - r, z), (x, z + r), (x, z - r))
-    if mesh.covered(x, z, y, GRID['plane_tolerance']):
+    probes = cardinal_probes(x, z, GRID['probe_radius'])
+    if not mounting_open(mesh, x, y, z):
         return False
     # A full-height stud must enter from below, and have a roof above.
-    if any(mesh.crosses_vertical(px, pz, y - GRID['probe_depth'],
-                                 bottom + GRID['probe_start'])
-           for px, pz in probes):
+    if not entry_clear(mesh, probes, y, bottom):
         return False
-    shallow_roof = mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - 6)
+    shallow_roof = has_roof(mesh, x, y, z, 6)
     if not shallow_roof:
         # A normal brick-height inverted slope may have a deep open cavity:
         # its mounting walls/ribs grip a stud near the bottom, not its roof.
         # Only the actual bottom plane qualifies, with a roof within one
         # brick height and stricter multi-height radial/entry evidence.
         if (not deep_bottom or abs(y-bottom) > 1e-6
-                or not mesh.crosses_vertical(x, z, y - GRID['probe_depth'], y - BRICK_HEIGHT)):
+                or not has_roof(mesh, x, y, z, BRICK_HEIGHT)):
             return False
         # Probe additional points inside the stud entry disk, including the
         # rim neighbourhood, rather than accepting a blocked cavity.
-        for i in range(RAY_COUNT):
-            a = i * tau / RAY_COUNT
-            if mesh.crosses_vertical(x + (STUD_RADIUS-CONTACT_TOLERANCE)*cos(a),
-                                     z + (STUD_RADIUS-CONTACT_TOLERANCE)*sin(a),
-                                     y-GRID['probe_depth'], bottom+GRID['probe_start']):
-                return False
+        rim = ring_probes(x, z, STUD_RADIUS - CONTACT_TOLERANCE)
+        if not entry_clear(mesh, rim, y, bottom):
+            return False
     # Require a bearing face at the proposed mounting plane.
-    if not any(mesh.covered(x + dx, z + dz, y, GRID['plane_tolerance'])
-               for dx, dz in ((8, 0), (-8, 0), (0, 8), (0, -8))):
+    if not any(bearing_contacts(mesh, x, y, z)):
         return False
     contacts = radial_contacts(mesh, x, y - GRID['ray_height'], z)
     if contacts is None:

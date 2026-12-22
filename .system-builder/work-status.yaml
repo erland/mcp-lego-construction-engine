@@ -1,6 +1,6 @@
-mode: CHANGE
+mode: IMPROVE
 next:
-  recommended: DEV-082
+  recommended: REF-008
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1321,7 +1321,7 @@ steps:
 
   DEV-082:
     title: Exakt frigång för facetterade studs
-    status: in_progress
+    status: completed
     verification:
       baseline_dev081_pr_and_main_ci: passed
       local_focused_22_tests: passed
@@ -1332,7 +1332,12 @@ steps:
       native_stud_and_stud2_with_orientation_guards: passed
       thin_intrusion_offset_occupancy_missing_geometry: passed
       mcp_diagnose_search_commit: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: b5cbbd2a6f602155110a86da4877d4bd0401593d
+      workflow_run: 50978568008
+      merged_commit: 753d82696bbedc2f38a4dadf29aa32d3ee3323de
+      main_workflow_run: 50979912322
+      main_workflow_status: in_progress
     limitations:
       standard_native_stud_and_bottom_plane_only: true
       source_roundoff_ldu: 0.002
@@ -1432,4 +1437,30 @@ steps:
     status: planned
   REF-007:
     title: Webbansvar
+    status: planned
+  REF-008:
+    title: Gemensamma geometriprover för studfästen
+    status: in_progress
+    verification:
+      baseline_dev082_pr_ci: passed
+      baseline_source_exact_nine_files: passed
+      baseline_commit: 753d82696bbedc2f38a4dadf29aa32d3ee3323de
+      local_four_geometry_policy_tests: passed
+      exact_pre_post_78_connector_profiles: passed
+      exact_pre_post_26_ordered_proposal_sequences_2530_poses: passed
+      exact_pre_post_276_final_pose_evidence_responses: passed
+      exact_pre_post_24_complete_engine_search_responses: passed
+      local_regression_281_total_15_skipped: passed
+      local_renderer_preflight_25_mpd: passed
+      mpd_23_byte_identical_2_normalized_submodel_ids: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      family_policies_and_sampling_retained: true
+      faceted_and_voxel_clearance_separate: true
+      no_new_part_support_or_physical_verification: true
+  REF-009:
+    title: Typade placeringsförslag och rangordningspolicy
+    status: planned
+  REF-010:
+    title: Utvärdera återstående placeringssökningsansvar efter REF-009
     status: planned
