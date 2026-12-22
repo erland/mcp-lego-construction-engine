@@ -588,9 +588,14 @@ Varje steg verifieras separat med den befintliga CI-kedjan.
   Verifiera exakt före/efter för profiler, ordnade förslag, och slutposeevidens
   samt geometriska gränsvärden och familjernas skilda greppkrav.
 - **REF-009 – Typade placeringsförslag och rangordningspolicy:** bär
-  monteringsförslagets typ med posen och samla befintliga rangordningsnycklar.
+  monteringsförslagets genereringsväg med posen (`PlacementProposal`),
+  även för omvänd montering, och samla befintliga rangordningsnycklar
+  före respektive efter mekanisk kontroll i `placement_ranking.py`.
+  Den första genereringsvägen vinner vid deduplicering; övriga anrop
+  (symmetri, delmodeller och transformationer) behåller pose-fasaden.
   Behåll deduplicering, förslagsordning, budget, filter, kandidat-ID:n,
-  diagnos och MCP-kontrakt.
+  diagnos och MCP-kontrakt. Verifiera identiska ordnade förslag, kompletta
+  söksvar och rangordningsprioritet i båda faserna.
 - **REF-010 – Återstående placeringssökningsansvar:** utvärderas efter
   REF-009; genomförs endast vid kvarstående tydlig underhållsnytta.
 

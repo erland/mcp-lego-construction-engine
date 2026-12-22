@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from app.connect import Pose
 from lego_engine.engine import Engine, PlacementFilter
-from lego_engine.mechanics import Mechanics, ROTATIONS
+from lego_engine.mechanics import Mechanics, ROTATIONS, PlacementProposal, ProposalKind
 from lego_engine.model_frame import FrameFilter, ModelFrame
 from lego_engine.placement_intent import AnchorIntent
 from lego_engine.relative_constraints import RelativeConstraints
@@ -33,7 +33,8 @@ class PlacementFilterContractTest(unittest.TestCase):
             'reference_id':self.anchor, 'axis':'right', 'offset_ldu':offset}])
 
     def search(self, **filters):
-        with patch.object(self.mechanics, 'proposals', side_effect=lambda *a, **k: iter([self.pose])):
+        with patch.object(self.mechanics, 'typed_proposals', side_effect=lambda *a, **k: iter(
+                [PlacementProposal(self.pose, ProposalKind.TOP_STUD)])):
             return self.engine.find_placements(self.model,2,'3024',anchor_id=self.anchor,**filters)
 
     def diagnose(self, **filters):
@@ -98,7 +99,8 @@ class PlacementFilterContractTest(unittest.TestCase):
         with patch.object(self.mechanics,'check',side_effect=fallback):
             self.assertEqual(self.search()['rejected'],{'collision':1})
             self.assertEqual(self.diagnose()['reasons'],['collision_unknown'])
-            with patch.object(self.mechanics,'proposals',side_effect=lambda *a, **k: iter([self.pose])):
+            with patch.object(self.mechanics,'typed_proposals',side_effect=lambda *a, **k: iter(
+                    [PlacementProposal(self.pose, ProposalKind.TOP_STUD)])):
                 exact = self.diagnose(suggestion_radius_ldu=1)
             self.assertEqual(exact['suggestion_search']['rejected'],{'collision_unknown':1})
         def missing(*args, evidence=None, **kwargs):
