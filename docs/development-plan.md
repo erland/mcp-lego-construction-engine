@@ -392,11 +392,30 @@ optimering; praktisk nyttokontroll hör till D.
   offsetpositioner eller fysisk passformsprovning. Ingen förändring
   av solidkollisionsvalidering eller MCP-verktygens parametrar.
 
+### DEV-082 – Exakt frigång för facetterade studs
+
+- **Mål:** avhjälp falska footprint-blockeringar vid rundade vindrutor
+  som 18973 utan att sänka solidkollisionskraven.
+- **Omfattning:** efter godkänd solidkontroll och avvisat cylinderprov
+  krävs en entydigt identifierad native LDraw-stud med rigid källpose,
+  fullständiga meshar och normal undersidesnivå. Prova receivertrianglar
+  mot den verkliga 16-sidiga öppna studvolymen med 0,002 LDU tolerans
+  för källavrundning; behåll samma socket- och kontaktkrav. Ingen
+  kategorispecifik profil, ny socket eller ändring av MCP-kontraktet.
+- **Verifiering:** 18973 och sex ytterligare vindrutevarianter;
+  sex i båda byggordningarna, sökning, diagnos, commit, ockupation
+  och negativa prov på vriden stud, tunna inträngande väggar,
+  förskjutning och okänd geometri. MCP-regression för 18973 och
+  lokal återgivning av den rapporterade bilens exakta slutpose.
+- **Avgränsning:** standardprimitiver och normalt undersidesplan,
+  inte generell meshkollision eller monteringsväg. 41883:s omvända
+  snappning är en separat lucka. Fysisk passform och liveacceptans återstår.
+
 ## Avgränsning och arbetsform
 
 Ingen ny mekanisk grundmotor, AI-planerare, editor, grafdatabas, obligatorisk katalogtjänst eller modellspecifikt undantag. Vid faktisk mekanisk lucka isoleras en generell positiv/negativ regression först. Håll varje steg en verifierbar leverans. Respektera tidigare pilotgrind DEV-003: publicering och privat MCP-åtkomst är observerade, men eventuell kvarstående manuell Google-inloggning och identifiering av faktiskt pullad image är en separat operativ acceptans, inte ett krav för dokumentationsändringen eller lokal CHANGE-utveckling. Kontrollera dessa före eventuell pilot-slutmarkering.
 
-Aktuell rekommenderad implementation: DEV-081 efter DEV-080; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
+Aktuell rekommenderad implementation: DEV-082 efter DEV-081; därefter utvärdera tryckta/flerfärgade torsoassemblies och separata flexibla delar samt DEV-059D och DEV-061. Starta inte nästa delsteg förrän föregående är verifierat eller uttryckligen avgränsat.
 
 ## Separat förändringsserie – Part Coverage Analysis
 
