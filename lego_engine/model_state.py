@@ -192,29 +192,54 @@ class ModelRegistry:
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
             model = self.get(model_id, expected_revision, owner=owner)
-            snapshot = self.snapshot(model)
-            snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
-            snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
-            snapshot['name'] = ((model.name or f'Modell {model_id[:8]}')[:92] + ' (kopia)')
-            ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
-            groups = {group: uuid4().hex for group in model.submodels}
-            if groups:
-                snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
-            steps = {step: uuid4().hex for step in dict.fromkeys(
-                row['build_step_id'] for row in snapshot['pieces'] if 'build_step_id' in row)}
-            for row in snapshot['pieces']:
-                if 'build_step_id' in row:
-                    row['build_step_id'] = steps[row['build_step_id']]
-                if 'submodel_id' in row:
-                    row['submodel_id'] = groups[row['submodel_id']]
-                row['id'] = ids[row['id']]
-                row['contacts'] = [ids[contact] for contact in row['contacts']]
-            new_id = uuid4().hex
-            copy = self.restore(owner, 0, snapshot)
-            if self.storage is not None:
-                self.storage.create(new_id, owner, snapshot)
-            self.models[new_id] = copy
-            return {'model_id': new_id, 'revision': 0}
+            return self._duplicate_snapshot(model_id, model, owner, ' (kopia)')
+
+    def copy_revision(self, model_id, source_revision, *, owner=None):
+        with self.lock:
+            model = self.get_revision(model_id, source_revision, owner=owner)
+            return self._duplicate_snapshot(model_id, model, owner, f' (kopia rev {source_revision})')
+
+    def _duplicate_snapshot(self, model_id, model, owner, suffix):
+        """Copy an authorized active or detached snapshot under new IDs."""
+        snapshot = self.snapshot(model)
+        snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
+        snapshot['transform_undo'] = None  # edit history belongs to the original instance IDs
+        snapshot['name'] = (model.name or f'Modell {model_id[:8]}')[:100-len(suffix)] + suffix
+        ids = {row['id']: uuid4().hex for row in snapshot['pieces']}
+        groups = {group: uuid4().hex for group in model.submodels}
+        if groups:
+            snapshot['submodels'] = submodels.remap_groups(model.submodels, groups)
+        steps = {step: uuid4().hex for step in dict.fromkeys(
+            row['build_step_id'] for row in snapshot['pieces'] if 'build_step_id' in row)}
+        for row in snapshot['pieces']:
+            if 'build_step_id' in row:
+                row['build_step_id'] = steps[row['build_step_id']]
+            if 'submodel_id' in row:
+                row['submodel_id'] = groups[row['submodel_id']]
+            row['id'] = ids[row['id']]
+            row['contacts'] = [ids[contact] for contact in row['contacts']]
+        new_id = uuid4().hex
+        copy = self.restore(owner, 0, snapshot)
+        if self.storage is not None:
+            self.storage.create(new_id, owner, snapshot)
+        self.models[new_id] = copy
+        return {'model_id': new_id, 'revision': 0}
+
+    def restore_revision(self, model_id, expected_revision, source_revision, *, owner=None):
+        with self.lock:
+            if type(expected_revision) is not int or expected_revision < 0:
+                raise ValueError('Expected revision must be a nonnegative integer')
+            current = self.get(model_id, expected_revision, owner=owner)
+            restored = self.get_revision(model_id, source_revision, owner=owner)
+            if source_revision >= current.revision:
+                raise ValueError('Restore requires an earlier revision')
+            # Commit a detached historical state against the current revision.
+            # changed() clears transient undo/candidates and uses the same durable CAS;
+            # only publish the new cached state after the transaction succeeds.
+            restored.revision = current.revision
+            result = self.changed(model_id, restored)
+            self.models[model_id] = restored
+            return {**result, 'restored_from_revision': source_revision}
 
     def delete_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:

@@ -17,10 +17,28 @@ När PostgreSQL är konfigurerat visas **Versionshistorik** på modellens
 detaljsida. Listan visar sparade revisioner från nyast till äldst,
 modellnamnet vid revisionen, delantal och sparad tid. Klicka på en
 revision för att se dess 3D-modell, dellista och inventory eller ladda ned
-en MPD med revisionsnummer i filnamnet. Äldre revisioner är skrivskyddade;
-de kan inte byta namn, raderas separat, monteras vidare på eller
-återställas i denna första leverans. Befintliga aktuella revisionslänkar
-fortsätter att avvisa inaktuella revisionsnummer.
+en MPD med revisionsnummer i filnamnet. Äldre revisioner är skrivskyddade
+och kan inte ändras eller raderas separat. De kan däremot användas som
+källa för två uttryckliga åtgärder:
+
+- **Skapa kopia från revision:** skapar en ny modell på revision 0 med
+  samma sparade innehåll och ett namn med revisionssuffix. Modell-,
+  delinstans-, monterad delmodell- och byggstegs-ID:n förnyas, inklusive
+  interna kontakthänvisningar. Originalet och dess historik påverkas inte.
+- **Återställ revision:** bekräfta vilken tidigare revision som ska bli
+  aktuell. Motorn sparar det historiska modelltillståndet (inklusive
+  modellnamn, lager, referensram, delmodeller och konstruktionsutrymme)
+  som nästa revision av samma modell. Alla tidigare revisioner, även
+  den som ersätts, finns kvar. Instans-ID:n bevaras i återställd modell.
+  Tillfällig transform-undo och placeringskandidater återanvänds inte.
+  Om aktuell revision ändras mellan bekräftelsen och utförandet avvisas
+  åtgärden; användaren måste granska och bekräfta på nytt.
+
+Båda åtgärderna kräver egen modell, webbautentisering och CSRF-skyddad
+POST. De använder befintlig lagring och revisionskontroll utan ny
+databasmigration. Återställning är återanvändning av tidigare accepterat
+tillstånd – inte ny mekanisk verifiering. Befintliga aktuella
+revisionslänkar fortsätter att avvisa inaktuella revisionsnummer.
 
 Migrering 4 fyller på historiken med den senaste revision som finns
 för varje redan sparad modell och markerar den som införd vid migrering.

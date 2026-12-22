@@ -92,6 +92,41 @@ class PostgresTest(unittest.TestCase):
             with db.connect() as conn:
                 conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
+    def test_restore_and_copy_historical_revision_survive_restart(self):
+        owner = uuid4().hex
+        with TemporaryDirectory() as cache:
+            def restart():
+                return Engine(Mechanics(Path(os.environ['LDRAW_ROOT']),Path(cache)),storage=PostgresModels.from_env())
+            e = restart()
+            mid = e.create_model(inventory={'3020':1,'3024':1},name='Initial',owner=owner)['model_id']
+            e.seed_part(mid,0,'3020',owner=owner)
+            before = e.inspect_model(mid,owner=owner)
+            candidate = e.find_placements(mid,1,'3024',owner=owner)['candidates'][0]
+            e.add_part(mid,1,candidate['placement_id'],owner=owner)
+            e.rename_model(mid,2,'Later',owner=owner)
+            later = e.inspect_model(mid,owner=owner)
+            clone = e.copy_revision(mid,1,owner=owner)['model_id']
+            self.assertEqual(e.inspect_model(mid,owner=owner),later)
+            with self.assertRaisesRegex(ValueError,'Unknown model'):
+                e.copy_revision(mid,1,owner='other')
+            with self.assertRaisesRegex(ValueError,'Stale revision'):
+                e.restore_revision(mid,2,1,owner=owner)
+            self.assertEqual(e.restore_revision(mid,3,1,owner=owner),
+                             {'revision':4,'restored_from_revision':1})
+            e = restart()
+            self.assertEqual(e.inspect_model(mid,owner=owner),{**before,'revision':4})
+            self.assertEqual(e.inspect_model(mid,owner=owner,historical_revision=3),later)
+            self.assertEqual(e.inspect_model(mid,owner=owner,historical_revision=1),before)
+            self.assertEqual([r['revision'] for r in e.list_model_revisions(mid,owner=owner)], [4,3,2,1,0])
+            self.assertEqual([r['revision'] for r in e.list_model_revisions(clone,owner=owner)],[0])
+            copy = e.inspect_model(clone,owner=owner)
+            self.assertEqual(copy['name'],'Initial (kopia rev 1)')
+            self.assertEqual(copy['inventory'],before['inventory'])
+            self.assertNotEqual(copy['pieces'][0]['instance_id'],before['pieces'][0]['instance_id'])
+            e.delete_model(mid,4,owner=owner)
+            self.assertEqual(e.inspect_model(clone,owner=owner),copy)
+            e.delete_model(clone,0,owner=owner)
+
     def test_construction_space_survives_restart(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:
