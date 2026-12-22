@@ -103,7 +103,15 @@ def augment_info(mechanics, part_id, part, info):
             combined = (*info.connectors, *sockets)
             if part.category.casefold() == 'wing':
                 combined = tuple(merge(combined))
-            return replace(info, connectors=combined)
+            info = replace(info, connectors=combined)
+            if part.category.casefold() != 'bracket':
+                return info
+    if part is not None and info.found and part.category.casefold() == 'bracket':
+        # A partial native profile can already have all lowest-plane
+        # sockets but omit the underside of an adjacent raised plate.
+        extra = curved_sockets.recessed_plate_sockets(mechanics.service, info)
+        if extra:
+            info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
     if part is not None and info.found and part.category.casefold() in {'tile', 'slope', 'wedge'}:
         category = part.category.casefold()
         underside = tuple(c for c in info.connectors if underside_stud_socket(c))
