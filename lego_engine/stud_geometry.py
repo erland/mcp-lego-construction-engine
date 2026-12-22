@@ -53,6 +53,16 @@ def bearing_contacts(mesh, x, y, z, radius=8):
         yield mesh.covered(x + dx, z + dz, y, GRID['plane_tolerance'])
 
 
+def tube_bearing(mesh, x, y, z, radius=7):
+    """Bearing on all four diagonals: a cell ringed by underside tube ends.
+
+    Inner cells of a recessed face have no wall on the cardinal axes.
+    """
+    offset = radius * cos(tau / 8)
+    return all(mesh.covered(x + dx, z + dz, y, GRID['plane_tolerance'])
+               for dx in (-offset, offset) for dz in (-offset, offset))
+
+
 def radial_contacts(mesh, x, y, z):
     """Sample radial clearance at an actual slice of the mesh."""
     contacts = []

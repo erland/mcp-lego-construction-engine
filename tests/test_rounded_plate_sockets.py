@@ -15,9 +15,11 @@ from mcp_test_support import MCPScenarioTestCase, mcp_scenario
 PLATES = {
     '18980': {(x,8,-10) for x in (-30,-10,10,30)} | {(-50,8,10),(50,8,10)},
     '30357': {(0,8,40),(20,8,40),(40,8,0),(40,8,20)},
-    '30565': {(-30,8,10),(-10,8,30)},
-    '6003': {(-50,8,-10),(10,8,50)},
-    '22888': {(-30,8,30),(30,8,30)},
+    '30565': {(-30,8,10),(-10,8,30),(-10,8,10)},
+    '6003': {(-50,8,-10),(10,8,50),(-30,8,-10),(-10,8,-10),
+             (10,8,-10),(10,8,10),(10,8,30)},
+    '22888': {(-30,8,30),(30,8,30),(-50,8,10),(-30,8,-10),(-30,8,10),
+              (-10,8,10),(10,8,10),(30,8,-10),(30,8,10),(50,8,10)},
 }
 TILES = {
     '5520': {(-10,8,10),(10,8,10)},
@@ -72,6 +74,15 @@ class RoundedSockets(unittest.TestCase):
                                      for c in self.mechanics.info(part).connectors))
                 exact = engine.diagnose_placement(model,1,part,position_ldu=tuple(-v for v in socket))
                 self.assertFalse(exact['valid'],exact)
+
+    def test_smooth_centre_cells_and_outline_offsets_mate(self):
+        inner={(x,8,z) for x in (-10,10) for z in (-10,10)}
+        self.assertTrue(inner <= {c.position for c in self.mechanics.info('66792').connectors
+                                  if underside_stud_socket(c)})
+        # A sticker shifts the outline; the part's own stud column wins.
+        sockets={c.position for c in self.mechanics.info('3005d01').connectors
+                 if underside_stud_socket(c)}
+        self.assertEqual(sockets,{(0,24,0)})
 
     def test_three_identical_rounded_plates(self):
         engine = Engine(self.mechanics)

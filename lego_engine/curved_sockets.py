@@ -11,7 +11,7 @@ from app.connect.kinds.stud import DATA
 from .stud_geometry import (
     GRID, STUD_RADIUS, CONTACT_TOLERANCE, BRICK_HEIGHT, PLATE_HEIGHT,
     radial_contacts, surrounds, cardinal_probes, ring_probes,
-    mounting_open, entry_clear, has_roof, bearing_contacts,
+    mounting_open, entry_clear, has_roof, bearing_contacts, tube_bearing,
 )
 
 RECESSED_PLATE_SOURCE = 'cavity:recessed_plate_grid'
@@ -56,7 +56,7 @@ def supported_socket(mesh, x, y, z, bottom, *, partial, deep_bottom=False):
         if not entry_clear(mesh, rim, y, bottom):
             return False
     # Require a bearing face at the proposed mounting plane.
-    if not any(bearing_contacts(mesh, x, y, z)):
+    if not (any(bearing_contacts(mesh, x, y, z)) or tube_bearing(mesh, x, y, z)):
         return False
     contacts = radial_contacts(mesh, x, y - GRID['ray_height'], z)
     if contacts is None:
@@ -132,10 +132,18 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False, de
                                       deep_bottom=deep_bottom))
 
 
+def lattice_span(values):
+    """Stud-pitch positions from the lowest to the highest aligned value."""
+    pitch = GRID['pitch']
+    low = min(values)
+    return [low+i*pitch for i in range(int((max(values)-low)/pitch+1e-6)+1)]
+
+
 def plate_sockets(service, info, *, planes="bottom"):
     """Recover missing standard plate seats on an existing top-stud lattice.
 
-    Each candidate is one plate below an actual upward stud. The full
+    Each candidate is one plate below an actual upward stud, or below a
+    smooth cell of the lattice those studs span at the same height. The full
     flattened mesh must independently prove a bearing face, entry, roof
     and radial grip. Existing native and offset tube connectors remain.
     Select the lowest plane, recessed planes, or both in one mesh walk.
@@ -153,9 +161,14 @@ def plate_sockets(service, info, *, planes="bottom"):
 
     existing = {c.position for c in info.connectors
                 if c.kind == 'anti_stud' and c.axis[1] > .99}
-    candidates = {(x,y+PLATE_HEIGHT,z) for c in info.connectors
-                  if c.kind == 'stud' and c.axis[1] < -.99
-                  for x,y,z in (c.position,) if mounting_plane(y+PLATE_HEIGHT,bottom)}
+    studs = [c.position for c in info.connectors
+             if c.kind == 'stud' and c.axis[1] < -.99]
+    candidates = {(x,y+PLATE_HEIGHT,z) for x,y,z in studs}
+    for level in {y for _,y,_ in studs}:
+        xs,zs = ([p[i] for p in studs if p[1] == level] for i in (0,2))
+        candidates.update((x,level+PLATE_HEIGHT,z)
+                          for x in lattice_span(xs) for z in lattice_span(zs))
+    candidates = {p for p in candidates if mounting_plane(p[1],bottom)}
     candidates -= existing
     if not candidates:
         return ()
