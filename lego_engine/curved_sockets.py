@@ -132,19 +132,24 @@ def sockets(service, info, category, *, tube_only=False, recessed_only=False, de
                                       deep_bottom=deep_bottom))
 
 
-def plate_sockets(service, info, *, recessed=False):
+def plate_sockets(service, info, *, planes="bottom"):
     """Recover missing standard plate seats on an existing top-stud lattice.
 
     Each candidate is one plate below an actual upward stud. The full
     flattened mesh must independently prove a bearing face, entry, roof
     and radial grip. Existing native and offset tube connectors remain.
+    Select the lowest plane, recessed planes, or both in one mesh walk.
     """
     if info.shape.bounds is None:
         return ()
     bottom = info.shape.bounds[1][1]
 
     def mounting_plane(y, lowest):
-        return y < lowest-1e-6 if recessed else abs(y-lowest) < 1e-6
+        if planes == "recessed":
+            return y < lowest-1e-6
+        if planes == "all":
+            return y <= lowest+1e-6
+        return abs(y-lowest) < 1e-6
 
     existing = {c.position for c in info.connectors
                 if c.kind == 'anti_stud' and c.axis[1] > .99}
@@ -162,14 +167,14 @@ def plate_sockets(service, info, *, recessed=False):
     bottom = mesh.bottom()
     if bottom is None:
         return ()
-    source = RECESSED_PLATE_SOURCE if recessed else FLAT_PLATE_SOURCE
-    return tuple(make('anti_stud',(x,y,z),(0,1,0),source=source)
+    return tuple(make('anti_stud',(x,y,z),(0,1,0),
+                      source=RECESSED_PLATE_SOURCE if y < bottom-1e-6 else FLAT_PLATE_SOURCE)
                  for x,y,z in sorted(candidates)
                  if mounting_plane(y,bottom) and supported_socket(mesh,x,y,z,bottom,partial=True))
 
 
 def recessed_plate_sockets(service, info):
-    return plate_sockets(service, info, recessed=True)
+    return plate_sockets(service, info, planes="recessed")
 
 
 

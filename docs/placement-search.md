@@ -3,6 +3,27 @@
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
 
 
+### Undersidesfästen på flera höjdnivåer
+
+Plates med verkliga toppstuds får kandidater för standardplatthöga
+undersidesfästen (8 LDU under respektive toppstud), både på det lägsta
+monteringsplanet och på högre, försänkta monteringsplan. Samma
+meshprov som för konsoler kräver fri insticksvolym, tak, anläggningsyta
+och tillräckligt omslutande väggkontakt. Native-fästen och befintliga
+rör-/hjulkopplingar bevaras. En fästkandidat måste fortfarande passera
+ordinarie mekanisk validering vid sökning och montering.
+
+Exempel: 4488 har i lokala LDraw-koordinater två ursprungliga säten på
+Y=16 vid X=10 och Z=±10, samt två kompletterade högre säten på Y=8
+vid X=-10 och Z=±10. Med Y nedåt betyder det en höjdskillnad på en
+plate. Båda nivåerna kan användas samtidigt. Regeln är generell för
+kategorin Plate; den har även verifierats på 18677, 3172, 7797 och
+7808, utan delnummerprofiler. Använd `preview_part(show_connectors=true)`
+för att se kopplingspositioner, och `diagnose_placement` för att verifiera
+en specifik pose. Regeln detekterar inte godtyckliga säteshöjder eller
+undersidesfästen utan motsvarande kända toppstud.
+
+
 ### Placera relativt en befintlig del
 
 `inspect_model(include_geometry=true)` visar varje dels lokala och globala LDraw-gränser samt positionerna för identifierade toppstuds i delens lokala koordinater. Fältet `anchor_top_regions_available` visar om instansen kan användas som referens för en toppregion.

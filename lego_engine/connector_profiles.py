@@ -115,8 +115,10 @@ def augment_info(mechanics, part_id, part, info):
     if part is not None and info.found and part.category.casefold() == 'brick':
         info = brick_sockets.augment(mechanics.service, info)
     if part is not None and info.found and part.category.casefold() == 'plate':
-        # Complete partial native profiles at the standard bottom plane.
-        extra = curved_sockets.plate_sockets(mechanics.service, info)
+        # Plates with downward extensions (wheel holders, pegholes,
+        # raised platforms) can have genuine seats above the lowest plane.
+        # Apply the same mesh proof as brackets, independently of native sockets.
+        extra = curved_sockets.plate_sockets(mechanics.service, info, planes="all")
         if extra:
             info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
     if part is not None and info.found and part.category.casefold() in {'tile', 'slope', 'wedge'}:
