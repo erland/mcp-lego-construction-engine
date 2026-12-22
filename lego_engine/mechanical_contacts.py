@@ -1,7 +1,8 @@
 """Exact-pose seating, connector occupancy and supported contact verification."""
 from dataclasses import replace
+from math import ceil
 
-from app.connect import SnapSettings
+from app.connect import SnapSettings, ground
 from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
@@ -11,10 +12,25 @@ from .connector_profiles import top_stud, underside_stud_socket, side_stud_pair,
 SNAP = SnapSettings(reach=0.1, ground=False)
 
 
+def _groundless_candidates(info, pose, near, registry):
+    """Keep the editor's virtual ground out of physical connector occupancy."""
+    # FormBlocks _Index.occupy reserves sockets on virtual ground even
+    # with SnapSettings.ground=False. Shift the entire local scene away
+    # from that plane, preserving all relative poses and connector indices.
+    ys = [c.position[1] for piece in near for c in piece.model_connectors]
+    if any(abs(y - ground.HEIGHT) <= SNAP.mate_distance for y in ys):
+        shift = (0, -20 * (1 + ceil((max(ys) - ground.HEIGHT) / 20)), 0)
+        pose = pose.moved(shift)
+        near = [replace(piece, pose=piece.pose.moved(shift),
+                        model_connectors=tuple(c.moved(shift) for c in piece.model_connectors))
+                for piece in near]
+    return candidates(info, pose, near, registry=registry, settings=SNAP)
+
+
 def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs=None):
     """Verify occupancy and supported contacts at the actual pose, not a snap suggestion."""
     # Test the actual pose, before the editor snap rounds translations for display.
-    options = candidates(info, pose, near, registry=mechanics.service.registry, settings=SNAP)
+    options = _groundless_candidates(info, pose, near, mechanics.service.registry)
     # Refine only exact-pose stud footprint blockers after verified solid
     # collision checks. Preserve all other connector/occupancy checks.
     nearby = {piece.key: piece for piece in near}
