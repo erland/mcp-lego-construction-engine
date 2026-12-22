@@ -514,6 +514,22 @@ class HttpAuthTest(unittest.TestCase):
                     for suffix in ('/history','/revisions/0','/revisions/0/preview','/revisions/0/download'):
                         self.assertEqual(http.get(f'/models/{other}'+suffix).status_code,404)
                     self.assertEqual(engine.inspect_model(mine,owner=owner)['revision'],3)
+                    # Exercise both new actions with a real web session and PostgreSQL.
+                    copied = http.post(path+'/revisions/2/copy',data=form)
+                    self.assertEqual(copied.status_code,303)
+                    past_copy = copied.headers['location'].split('/')[-1]
+                    past_path = f'/models/{past_copy}'
+                    original_copy = engine.inspect_model(past_copy,owner=owner)
+                    self.assertEqual(original_copy['name'],'Bil (kopia rev 2)')
+                    self.assertEqual(http.post(past_path+'/rename',
+                                              data={**form,'revision':'0','name':'Temporary'}).status_code,303)
+                    self.assertEqual(http.get(past_path+'/revisions/0/restore').status_code,200)
+                    self.assertEqual(http.post(past_path+'/revisions/0/restore',
+                                              data={**form,'revision':'1'}).status_code,303)
+                    self.assertEqual(engine.inspect_model(past_copy,owner=owner),{**original_copy,'revision':2})
+                    self.assertEqual(engine.inspect_model(past_copy,owner=owner,historical_revision=1)['name'],'Temporary')
+                    self.assertEqual(engine.inspect_model(mine,owner=owner)['revision'],3)
+                    engine.delete_model(past_copy,2,owner=owner)
                 else:
                     self.assertNotIn('Versionshistorik',http.get(path).text)
                 self.assertEqual(http.get(path + '/thumbnail?revision=3').content, thumbnail.content)

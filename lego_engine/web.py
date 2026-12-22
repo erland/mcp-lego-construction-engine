@@ -494,7 +494,10 @@ class Portal:
         history = (f'<a class="button" href="{base}/history">Versionshistorik</a>'
                    if self.engine.storage is not None else '')
         if historical:
-            actions = f'<a class="button" href="{base}">Visa aktuell modell</a>' + history
+            actions = (f'<a class="button" href="{base}">Visa aktuell modell</a>' + history
+                       + f'<form method="post" action="{revision_base}/copy">{self.fields(request, revision)}'
+                       '<button type="submit">Skapa kopia från revision</button></form>'
+                       f'<a class="button" href="{revision_base}/restore">Återställ revision</a>')
             edit = '<p>Historisk revision – skrivskyddad.</p>'
         else:
             fields = self.fields(request, model['revision'])
@@ -619,6 +622,63 @@ class Portal:
         disposition = f"attachment; filename=\"{model_id}.mpd\"; filename*=UTF-8''{quote(filename, safe='')}"
         return Response(result['mpd'], media_type='application/octet-stream',
                         headers={**HEADERS, 'Content-Disposition': disposition})
+
+    async def confirm_restore(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            revision = self.revision(request.path_params['revision'])
+            source = await to_thread.run_sync(lambda: self.engine.model_details(
+                model_id, owner=identity[0], historical_revision=revision))
+            current = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
+        except ValueError as error:
+            return self.model_error(error)
+        base = '/models/' + escape(model_id, quote=True)
+        if revision >= current['revision']:
+            return page('Revisionen är redan aktuell',
+                        f'<p><a href="{base}">Till modellen</a></p>', self.account(request, identity[1]))
+        content = (f'<section class="panel"><p>Återställ <strong>{escape(self.title(source))}</strong> '
+                   f'från revision {revision} ({source["piece_count"]} delar)?</p>'
+                   f'<p>Aktuell revision {current["revision"]} ({current["piece_count"]} delar) '
+                   'ersätts av en ny revision. Alla tidigare revisioner bevaras, inklusive den nuvarande. '
+                   'Modellnamn, delar, inventory och andra sparade inställningar återställs.</p>'
+                   f'<form class="actions" method="post" action="{base}/revisions/{revision}/restore">'
+                   f'{self.fields(request, current["revision"])}'
+                   '<button type="submit">Bekräfta återställning</button>'
+                   f'<a href="{base}/revisions/{revision}">Avbryt</a></form></section>')
+        return page('Återställ revision', content, self.account(request, identity[1]))
+
+    async def change_revision(self, request: Request):
+        identity = await self.identity(request)
+        if identity is None:
+            return PlainTextResponse('Authentication required', 401, headers=HEADERS)
+        form = await self.read_form(request)
+        if form is None:
+            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            source = self.revision(request.path_params['revision'])
+            revisions = form.get('revision', [])
+            if len(revisions) != 1:
+                raise ValueError('Invalid revision')
+            expected = self.revision(revisions[0])
+            action = request.path_params['revision_action']
+            if action == 'restore':
+                await to_thread.run_sync(lambda: self.engine.restore_revision(
+                    model_id, expected, source, owner=identity[0]))
+            elif action == 'copy':
+                if expected != source:
+                    raise ValueError('Invalid revision')
+                result = await to_thread.run_sync(lambda: self.engine.copy_revision(
+                    model_id, source, owner=identity[0]))
+                model_id = result['model_id']
+            else:
+                return PlainTextResponse('Not found', 404, headers=HEADERS)
+        except ValueError as error:
+            return self.model_error(error)
+        return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
 
     async def confirm_delete(self, request: Request):
         identity = await self.identity(request)

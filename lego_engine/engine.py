@@ -99,6 +99,12 @@ class Engine:
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         return self._registry.duplicate_model(model_id, expected_revision, owner=owner)
 
+    def copy_revision(self, model_id, source_revision, *, owner=None):
+        return self._registry.copy_revision(model_id, source_revision, owner=owner)
+
+    def restore_revision(self, model_id, expected_revision, source_revision, *, owner=None):
+        return self._registry.restore_revision(model_id, expected_revision, source_revision, owner=owner)
+
     def delete_model(self, model_id, expected_revision, *, owner=None):
         return self._registry.delete_model(model_id, expected_revision, owner=owner)
 
