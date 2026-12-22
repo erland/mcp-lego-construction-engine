@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from lego_engine.engine import Engine, PlacementFilter
-from lego_engine.mechanics import Mechanics
+from lego_engine.mechanics import Mechanics, PlacementProposal, ProposalKind
 from lego_engine.model_frame import ModelFrame
 from lego_engine.relative_constraints import PlacementPreferences
 
@@ -33,7 +33,8 @@ class PlacementPreferencesTest(unittest.TestCase):
             self.assertEqual(mechanics.check('3024',target,state.index)[1],'verified')
             # Control enumeration only; both poses came from the real generator,
             # and every mechanical check uses the real validator.
-            with patch.object(mechanics,'proposals',side_effect=lambda *a,**kw: iter([blocked,target])):
+            with patch.object(mechanics,'typed_proposals',side_effect=lambda *a,**kw: iter(
+                    PlacementProposal(p, ProposalKind.TOP_STUD) for p in (blocked,target))):
                 with patch('lego_engine.engine.MAX_POSES',1):
                     plain = e.find_placements(model,3,'3024',anchor_id=anchor)
                     self.assertFalse(plain['candidates'])

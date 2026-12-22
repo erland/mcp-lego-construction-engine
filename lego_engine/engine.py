@@ -15,6 +15,7 @@ from .model_state import Model, ModelRegistry, Piece
 from . import submodels, submodel_transform, build_steps, construction_options, step_search, construction_space
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
+from .placement_ranking import EligiblePlacement, PlacementRanking
 # Keep the existing public imports from engine stable.
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw,
                                    PreparedPlacementFilters, mechanical_rejection, PositionPreference)
@@ -349,30 +350,24 @@ class Engine:
         proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active else None
         if _proposal_budget is not None:
             proposal_budget = _proposal_budget
-        def target_rank(pose):
-            if diagnostic_target is None:
-                return (() if position_preference is None else
-                        (position_preference.distance(model.reference_frame, pose),))
-            return (dist(pose.translation, diagnostic_target.translation),
-                    sum((a-b)**2 for a,b in zip(pose.rotation,diagnostic_target.rotation)))
+        ranking = PlacementRanking(model.reference_frame, position_preference, diagnostic_target)
 
         found = []
         rejected = Counter()
         filtered_by = Counter()
         budget_reached = proposal_budget_reached = False
         proposals_seen = checked = 0
-        reverse_poses = set()
 
         def eligible():
             nonlocal proposals_seen, proposal_budget_reached
-            proposals = self.mechanics.proposals(
+            proposals = self.mechanics.typed_proposals(
                 self._inventory_rules.geometry_id(model, part_id), anchors,
-                side_studs_only=side_studs_only, include_reverse=filters.top_anchor is None,
-                reverse_poses=reverse_poses)
+                side_studs_only=side_studs_only, include_reverse=filters.top_anchor is None)
             if _proposal_budget is not None:
                 # No uncounted look-ahead in a shared multi-part budget.
                 proposals = islice(proposals, proposal_budget)
-            for pose in proposals:
+            for proposal in proposals:
+                pose = proposal.pose
                 # Preserve the existing single-part ranked look-ahead.
                 if _proposal_budget is None and proposal_budget is not None and proposals_seen == proposal_budget:
                     proposal_budget_reached = True
@@ -393,16 +388,15 @@ class Engine:
                     continue
                 preference_rank = () if preferences is None else preferences.rank(
                     model.reference_frame, pose, moving_bounds)
-                yield pose, matched.anchor_alignment, matched.constraints, preference_rank
+                yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
 
         # Consider the most promising eligible poses before spending the
         # expensive mechanical-check budget; bounded heap, stable ties.
         options = eligible()
         if ranked_search:
-            options = nsmallest(pose_budget + 1, options,
-                                key=lambda entry: (target_rank(entry[0]), entry[3], entry[0] in reverse_poses,
-                                                   entry[0].translation, entry[0].rotation))
-        for pose, relative, constraint_result, preference_rank in options:
+            options = nsmallest(pose_budget + 1, options, key=ranking.precheck_key)
+        for option in options:
+            pose = option.proposal.pose
             if checked == pose_budget:
                 budget_reached = True
                 break
@@ -416,17 +410,12 @@ class Engine:
             if reason:
                 rejected[reason] += 1
             else:
-                found.append((pose, contacts, connection_types, hinge_angles, relative, constraint_result,
-                              preference_rank))
+                found.append((option, contacts, connection_types, hinge_angles))
 
-        def rank(result):
-            pose, contacts, _, _, relative, _, preference_rank = result
-            return (target_rank(pose), preference_rank, pose in reverse_poses, (relative or {}).get('center_distance_squared_ldu', 0), -len(contacts),
-                    sum(v*v for v in pose.translation), pose.translation, pose.rotation)
-
-        found.sort(key=rank)
+        found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
         candidates = []
-        for pose, contacts, connection_types, hinge_angles, relative, constraint_result, preference_rank in found[:limit]:
+        for option, contacts, connection_types, hinge_angles in found[:limit]:
+            pose = option.proposal.pose
             key = repr((model_id, model.revision, part_id, color, pose)).encode()
             candidate_id = sha256(key).hexdigest()
             if diagnostic_target is None:
@@ -434,19 +423,19 @@ class Engine:
                 sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles)
             candidates.append({
                 **({'placement_id': candidate_id} if diagnostic_target is None else
-                   {'distance_ldu': target_rank(pose)[0]}), 'position_ldu': pose.translation,
+                   {'distance_ldu': ranking.target_key(pose)[0]}), 'position_ldu': pose.translation,
                 'quarter_turns': self._quarter_turns(pose), 'rotation_ldraw': pose.rotation,
                 'contacts': contacts, 'checks': self._checks(connection_types),
                 'hinge_angles_deg': hinge_angles,
             })
-            if relative is not None:
-                candidates[-1]['anchor_alignment'] = relative
-            if constraint_result is not None:
-                candidates[-1]['constraints'] = constraint_result
+            if option.anchor_alignment is not None:
+                candidates[-1]['anchor_alignment'] = option.anchor_alignment
+            if option.constraints is not None:
+                candidates[-1]['constraints'] = option.constraints
             if position_preference is not None:
                 candidates[-1]['position_distance_ldu'] = position_preference.distance(model.reference_frame, pose)
             if preferences is not None:
-                candidates[-1]['preference_rank'] = preference_rank
+                candidates[-1]['preference_rank'] = option.preference_rank
             if model.reference_frame is not None:
                 candidates[-1].update(model.reference_frame.pose_data(pose))
         return {

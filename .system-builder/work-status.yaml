@@ -1,6 +1,6 @@
-mode: CHANGE
+mode: IMPROVE
 next:
-  recommended: MCP-01A
+  recommended: REF-009
 steps:
   DEV-001:
     title: Lokal konstruktion och MPD-export över MCP
@@ -1440,7 +1440,7 @@ steps:
     status: planned
   REF-008:
     title: Gemensamma geometriprover för studfästen
-    status: in_progress
+    status: completed
     verification:
       baseline_dev082_pr_ci: passed
       baseline_source_exact_nine_files: passed
@@ -1453,28 +1453,47 @@ steps:
       local_regression_281_total_15_skipped: passed
       local_renderer_preflight_25_mpd: passed
       mpd_23_byte_identical_2_normalized_submodel_ids: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: bfdd7618601556f4ab57866392bfaf5d4760d606
+      workflow_run: 50980980529
+      merged_commit: b5bd40f06ff80e078b0531e33007dc78511583d8
+      main_workflow_run: 50982774837
     limitations:
       family_policies_and_sampling_retained: true
       faceted_and_voxel_clearance_separate: true
       no_new_part_support_or_physical_verification: true
   REF-009:
     title: Typade placeringsförslag och rangordningspolicy
-    status: planned
+    status: in_progress
+    verification:
+      baseline_mcp01a_pr_ci: passed
+      baseline_commit: c03d52a2fcfe5ce7115f70bcd5461266ace3a998
+      baseline_source_128_runtime_and_test_files: passed
+      exact_pre_post_24_ordered_proposal_sequences_1202_poses: passed
+      exact_pre_post_85_search_responses_3_expected_errors_8_snapshots: passed
+      local_focused_and_related_64_tests: passed
+      full_mcp_postgres_container_ci: pending
+    limitations:
+      pose_only_facade_preserved: true
+      no_new_placement_constraints: true
   REF-010:
     title: Utvärdera återstående placeringssökningsansvar efter REF-009
     status: planned
 
   MCP-01A:
     title: Gemensamma kopplingsidentiteter och inspektion
-    status: in_progress
+    status: completed
     verification:
       baseline_main_ci: passed
       baseline_commit: 8741d77f5569341e52744742cf31f3500c537f2c
       baseline_workflow_run: 51016069887
       local_focused_and_related_regression_27_tests: passed
       local_connector_contract_3_tests_after_candidate_check: passed
-      full_mcp_postgres_container_ci: pending
+      full_mcp_postgres_container_ci: passed
+      verified_commit: c431068af38e4e5b408fac146874d24e9d2637bd
+      workflow_run: 51019973767
+      merged_commit: c03d52a2fcfe5ce7115f70bcd5461266ace3a998
+      main_workflow_run: 51021190243
     limitations:
       mating_observation_not_placement_validation: true
       connector_search_and_commit_constraints: not_implemented_in_this_step

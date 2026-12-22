@@ -1,6 +1,7 @@
 """FormBlocks integration for supported LEGO connection families."""
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import cached_property, lru_cache
 from itertools import permutations, product
 from math import ceil
@@ -43,6 +44,23 @@ class CatalogPart:
     description: str
     category: str
     ldraw_id: str
+
+
+class ProposalKind(StrEnum):
+    """Generation path, not a claim about verified physical contacts."""
+
+    TOP_STUD = 'top_stud'
+    SIDE_STUD = 'side_stud'
+    SEATED = 'seated'
+    LINEAR = 'linear'
+    HINGE = 'hinge'
+    REVERSE_STUD = 'reverse_stud'
+
+
+@dataclass(frozen=True, slots=True)
+class PlacementProposal:
+    pose: Pose
+    kind: ProposalKind
 
 
 def supported_category(header, category):
@@ -315,6 +333,15 @@ class Mechanics:
                             yield Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
 
     def proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, reverse_poses=None):
+        """Legacy pose-only projection used by symmetry, transforms and submodels."""
+        for proposal in self.typed_proposals(part_id, anchors, side_studs_only=side_studs_only,
+                                             include_reverse=include_reverse):
+            if reverse_poses is not None and proposal.kind is ProposalKind.REVERSE_STUD:
+                reverse_poses.add(proposal.pose)
+            yield proposal.pose
+
+    def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True):
+        """Yield deduplicated poses in the original order with their first generation path."""
         connectors = self.info(part_id).connectors
         seen = set()
         if not side_studs_only:
@@ -328,12 +355,12 @@ class Mechanics:
                             pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
                             if pose not in seen:
                                 seen.add(pose)
-                                yield pose
+                                yield PlacementProposal(pose, ProposalKind.TOP_STUD)
 
         for pose in self.side_stud_proposals(connectors, anchors):
             if pose not in seen:
                 seen.add(pose)
-                yield pose
+                yield PlacementProposal(pose, ProposalKind.SIDE_STUD)
         if side_studs_only:
             return
 
@@ -347,7 +374,7 @@ class Mechanics:
                             pose = Pose(rotation, start)
                             if registry.mate(moving.placed(pose), fixed) is not None and pose not in seen:
                                 seen.add(pose)
-                                yield pose
+                                yield PlacementProposal(pose, ProposalKind.SEATED)
                     family = linear_connection(moving, fixed)
                     if family is None:
                         continue
@@ -370,7 +397,7 @@ class Mechanics:
                             pose = Pose(rotation, position)
                             if pose not in seen:
                                 seen.add(pose)
-                                yield pose
+                                yield PlacementProposal(pose, ProposalKind.LINEAR)
 
         hinges = [c for c in connectors if c.kind in click_hinges.CLICK_KINDS]
         if hinges:
@@ -380,7 +407,7 @@ class Mechanics:
                         for pose in click_hinges.proposals(self.root, moving, fixed):
                             if pose not in seen:
                                 seen.add(pose)
-                                yield pose
+                                yield PlacementProposal(pose, ProposalKind.HINGE)
 
         # Preserve the existing top-down proposal order, then allow an
         # upright moving stud to meet an existing downward socket.
@@ -395,6 +422,4 @@ class Mechanics:
                             pose = Pose(rotation, sub(socket.position, apply(rotation, connector.position)))
                             if pose not in seen:
                                 seen.add(pose)
-                                if reverse_poses is not None:
-                                    reverse_poses.add(pose)
-                                yield pose
+                                yield PlacementProposal(pose, ProposalKind.REVERSE_STUD)
