@@ -89,7 +89,7 @@ def opposed_contacts(contacts):
     return any((i + RAY_COUNT // 2) % RAY_COUNT in contacts for i in contacts)
 
 
-def wall_contacts(mesh, x, y, z):
+def wall_contacts(mesh, x, y, z, reach=CONTACT_TOLERANCE):
     """Angles of the nearest wall points touching a stud at a mesh slice.
 
     Unlike radial_contacts this measures every cut triangle edge, so a sharp
@@ -114,7 +114,7 @@ def wall_contacts(mesh, x, y, z):
         distance = hypot(nx, nz)
         if distance < STUD_RADIUS - CONTACT_TOLERANCE:
             return None
-        if distance <= STUD_RADIUS + CONTACT_TOLERANCE:
+        if distance <= STUD_RADIUS + reach:
             angles.append(atan2(nz, nx) % tau)
     return sorted(angles)
 

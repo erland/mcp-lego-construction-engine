@@ -206,7 +206,7 @@ def clears_lower_stud(info, pose, stud):
     axis = inverse.direction(stud.axis)
     if axis[1] > -1 + 1e-8:
         return False
-    return any(c.kind == 'anti_stud' and c.source in {'cavity:curved_grid', RECESSED_PLATE_SOURCE}
+    return any(c.kind == 'anti_stud' and c.source in {'cavity:curved_grid', 'cavity:tube_grid', RECESSED_PLATE_SOURCE}
                and c.axis[1] > 1 - 1e-8
                and c.position[1] < info.shape.bounds[1][1] - 1e-6
                and abs(x - c.position[0]) < 1e-6

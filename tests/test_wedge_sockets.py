@@ -36,7 +36,15 @@ class WedgeSockets(unittest.TestCase):
                 self.assertEqual(self.mechanics.catalog_part(part).category, 'Wedge')
                 before = {c.position for c in raw.connectors if c.kind == 'anti_stud'}
                 after = {c.position for c in info.connectors if c.kind == 'anti_stud'}
-                self.assertEqual(after, before | added)
+                # Seats beside underside tubes come from their own rule.
+                tube = {c.position for c in info.connectors if c.source == 'cavity:tube_grid'}
+                self.assertEqual(tube, {
+                    '43712': {(x, 8, z) for x in (-10, 10) for z in (-30, -10, 10)}
+                             | {(-10, 24, -70), (10, 24, -70)},
+                    '41747': {(0, 24, -50), (0, 24, -30)},
+                    '41748': {(0, 24, -50), (0, 24, -30)},
+                }.get(part, set()))
+                self.assertEqual(after, before | added | tube)
                 self.assertTrue(before.isdisjoint(added))
                 self.assertEqual({c.position for c in info.connectors
                                   if c.source == 'cavity:curved_grid'},added)
