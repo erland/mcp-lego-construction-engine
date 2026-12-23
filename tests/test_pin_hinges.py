@@ -38,6 +38,10 @@ class PinHinges(unittest.TestCase):
         for leaf, x in (('60616a', -32), ('60621', -32), ('60623', -31)):
             self.swings('60596', leaf, (x, 0, 5), free=(-45, -90), blocked=(45, 90))
 
+    def test_old_doors_hang_inside_their_frames(self):
+        self.swings('4130', '4131', (-28, 8, -14), free=(45, 90), blocked=(-90, 180))
+        self.swings('4071', '4072', (48, 84, -14.5), free=(-45,), blocked=(45, 90))
+
     def test_shutters_fold_back_from_the_window(self):
         self.swings('3853', '3856', (-40, 0, -12), free=(90, 135), blocked=())
         self.swings('3853', '3856', (40, 0, -12), free=(-90, -135), blocked=())

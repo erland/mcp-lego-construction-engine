@@ -196,13 +196,16 @@ har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
 | Hållare | Vridbar del |
 | --- | --- |
 | dörrkarm `60596` | dörrarna `60616a`, `60616b`, `60621`, `60623` |
+| dörrkarm `4130` | dörren `4131` |
+| dörrkarm `4071` | dörren `4072` |
 | fönster `3853` | luckorna `3856`, `145` |
 | takhållare `4315`, `4214` | biltaken `4213`, `2349a`, `2349b` och vindrutorna `2620`, `960` |
 
 Dörrar med knopp upptill och fäste nedtill (till exempel `3189`, `3821`,
 `3861b`) behöver inget eget ledfäste: montera dem på valfri knopp och vrid med
 `swing_parts`. Dörrar som hängs inuti en karm utanför tabellen, och
-fönsterrutorna till `60593`, stöds inte ännu.
+fönsterrutorna till `60593`, stöds inte ännu. `4131` och `4072` har bara det
+gångjärn som LDraws hjälptext anger, inte spegelvänt på andra sidan.
 
 **Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
 kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
