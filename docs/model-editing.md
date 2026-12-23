@@ -179,6 +179,10 @@ sväng- och tippgångjärn, vridskivor, en del på en enda knopp och flera leder
 samma axel.
 
 - `rotate_deg` är relativ, positiv kring svarets `axis_ldraw` genom `pivot_ldu`.
+- Sitter en vägg i flera leder på **samma axel** vrids de tillsammans, även
+  hopmonterade (`73983`, vridskivor), i båda verktygen. Varje led måste klara
+  vinkeln. Leder på olika axlar låser varandra och ändringen nekas; kopplade
+  länkage, där flera axlar rör sig samtidigt, stöds inte.
 - `joint_locked`: delarna möts inte på en linje. `joint_bridged`: något annat
   håller ihop sidorna. Kollision eller tappad kontakt (till exempel ett
   klickgångjärn mellan två tandlägen) avvisar hela ändringen.
