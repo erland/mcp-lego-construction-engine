@@ -161,3 +161,8 @@ axel. I dagens katalog gäller det gångjärnsplattan `73983`. Lutande gångjär
 - Delar i en delmodell måste lossas först. Endast slutläget kontrolleras,
   inte rörelsen dit.
 
+## Bygga på lutande delar
+
+Knoppkontakt kontrolleras och föreslås i delens egen riktning, även när den
+lutar (till exempel på ett klickgångjärn vid 112,5°) eller är vänd upp och ned.
+Förslagen ligger rakt i underlagets knopprutnät; utelämna `quarter_turns`.

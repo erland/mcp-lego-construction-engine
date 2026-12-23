@@ -7,9 +7,12 @@ from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
 from . import bar_sockets, brick_sockets, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
-from .connector_profiles import top_stud, underside_stud_socket, side_stud_pair, linear_connection
+from .connector_profiles import top_stud, underside_stud_socket, side_axis, side_stud_pair, oblique_stud_pair, linear_connection
 
 SNAP = SnapSettings(reach=0.1, ground=False)
+# Connector positions are rounded to .001 LDU, so two exactly seated parts
+# can differ by this much when they sit at an odd angle.
+OBLIQUE_POSITION_EPSILON = .002
 
 
 def _groundless_candidates(info, pose, near, registry):
@@ -25,6 +28,11 @@ def _groundless_candidates(info, pose, near, registry):
                         model_connectors=tuple(c.moved(shift) for c in piece.model_connectors))
                 for piece in near]
     return candidates(info, pose, near, registry=registry, settings=SNAP)
+
+
+def off_grid(connector):
+    """True unless the connector points along a world axis in the upright or side sense."""
+    return not (top_stud(connector) or underside_stud_socket(connector) or side_axis(connector.axis))
 
 
 def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs=None):
@@ -72,9 +80,13 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
         pair.key is not None and minifig_body.grip_pair(
             info.connectors[pair.held], nearby[pair.key].model_connectors[pair.index])
         for pair in seat.pairs)
-    correction_limit = minifig_body.GRIP_POSITION_EPSILON if grip_seat else 1e-6
+    oblique_seat = seat is not None and bool(seat.pairs) and all(
+        pair.key is not None and off_grid(info.connectors[pair.held].placed(pose))
+        for pair in seat.pairs)
+    correction_limit = (minifig_body.GRIP_POSITION_EPSILON if grip_seat
+                        else OBLIQUE_POSITION_EPSILON if oblique_seat else 1e-6)
     if seat is None or (sum(value**2 for value in seat.correction) > correction_limit**2
-                        if grip_seat else any(abs(value) > 1e-6 for value in seat.correction)):
+                        if grip_seat or oblique_seat else any(abs(value) > 1e-6 for value in seat.correction)):
         if evidence is not None:
             evidence['contact_check'] = 'no_seat' if seat is None else 'nonzero_correction'
         return (), collision, (), ()
@@ -99,6 +111,13 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             kinds.update(('stud', 'side_stud'))
             pair_kind = 'side_stud'
             side_contacts.add(pair.key)
+        elif off_grid(anchor) and oblique_stud_pair(moving, anchor):
+            mate = mechanics.service.registry.mate(moving, anchor)
+            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON:
+                continue
+            kinds.add('stud')
+            pair_kind = 'stud'
+            touches_top_anchor |= moving.kind == 'anti_stud' and pair.key == top_anchor
         elif seated_family := (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS).get(frozenset({moving.kind, anchor.kind})):
             mate = mechanics.service.registry.mate(moving, anchor)
             if mate is None or mate.residual >= 1e-6:

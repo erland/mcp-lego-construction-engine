@@ -35,6 +35,16 @@ def side_stud_pair(moving, anchor):
             and side_axis(anchor.axis) and dot(moving.axis, anchor.axis) <= -1 + 1e-8)
 
 
+def oblique_stud_pair(moving, anchor):
+    """Opposed stud and socket in any direction, for turned or tilted assemblies.
+
+    Upright and side pairs have their own rules; this covers the rest,
+    including an upside-down stud.
+    """
+    return (STUD_MATES.get(moving.kind) == anchor.kind
+            and dot(moving.axis, anchor.axis) <= -1 + 1e-6)
+
+
 def linear_connection(moving, anchor):
     shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
     if not shaft.length >= bore.length > 0:
