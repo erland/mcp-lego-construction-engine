@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import numpy as np
 from app.connect import Pose
 from app.connect.spatial import placed_box, SpatialHash
+from . import joints
 from app.mesh.scene import TO_SCENE
 
 from .model_frame import ModelFrame
@@ -31,6 +32,10 @@ class VisualSelection(BaseModel):
                     bounds=self.focus_bounds_ldu,recent=self.highlight_recent,show_connectors=self.show_connectors)
 
 
+def row_geometry(row):
+    return joints.geometry_id(row['ldraw_id'], row.get('joint_angle_deg'))
+
+
 def validate_bounds(bounds):
     if len(bounds) != 2 or any(len(v)!=3 for v in bounds) or any(
             not isfinite(lo) or not isfinite(hi) or hi < lo for lo,hi in zip(*bounds)):
@@ -42,7 +47,8 @@ def intersects(a,b):
 
 
 def piece_bounds(engine, piece):
-    info = engine.mechanics.info(piece.get('ldraw_id', piece['part_id']))
+    info = engine.mechanics.info(joints.geometry_id(
+        piece.get('ldraw_id', piece['part_id']), piece.get('joint_angle_deg')))
     pose = Pose.from_ldraw(piece['position_ldu'],piece['rotation_ldraw'])
     return placed_box(pose,info.shape.bounds) if info.shape.bounds is not None else None
 
@@ -116,10 +122,10 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         index = SpatialHash()
         for order, p in enumerate(original):
             pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
-            index.put(engine.mechanics.placed(p['instance_id'], order, p['ldraw_id'], pose))
+            index.put(engine.mechanics.placed(p['instance_id'], order, row_geometry(p), pose))
         approximate = any(p.get('geometry_approximate') for p in original)
         for p in targets:
-            info = engine.mechanics.info(p['ldraw_id'])
+            info = engine.mechanics.info(row_geometry(p))
             pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
             mounted = p['instance_id'] in known
             profile = describe_profile(engine.mechanics, info, pose=pose, instance_id=p['instance_id'],

@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 
+from . import joints
+
 from . import construction_space
 
 MAX_SUBMODEL_PARTS = 32
@@ -63,7 +65,7 @@ def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_an
             position = pose.compose(original.pose)
             if failure := construction_space.check(engine,parent,original.part_id,position):
                 return None,failure['reason']
-            part_id = engine._geometry_id(parent, original.part_id)
+            part_id = engine._inventory_rules.piece_geometry(parent, original)
             contacts, collision, kinds, hinges = engine.mechanics.check(part_id, position, trial)
             if collision != 'verified':
                 return None, 'collision' if collision == 'rejected' else 'collision_unknown'
@@ -237,7 +239,13 @@ def export_lines(engine, model):
                 lines.append(f'0 !LEGO_ENGINE PRINT_REFERENCE {piece.part_id} {part} APPROXIMATE DECORATION_OMITTED')
             else:
                 lines.append(f'0 !LEGO_ENGINE MOLD_REFERENCE {piece.part_id} {part} APPROXIMATE')
-        lines.append(f'1 {piece.color} {transform(pose)} {part}.dat')
+        if piece.joint_angle:
+            info = engine.mechanics.info(joints.geometry_id(part, piece.joint_angle))
+            lines.append(f'0 !LEGO_ENGINE JOINT {part} {piece.joint_angle:g}')
+            lines.extend(f'1 {piece.color} {transform(world)} {child.name}'
+                         for child, world in joints.bodies(info, pose))
+        else:
+            lines.append(f'1 {piece.color} {transform(pose)} {part}.dat')
         return lines
 
     memberships = group_memberships(model.submodels, model.pieces)

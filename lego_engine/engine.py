@@ -12,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import submodels, submodel_transform, build_steps, construction_options, step_search, construction_space
+from . import joint_edit, submodels, submodel_transform, build_steps, construction_options, step_search, construction_space
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .placement_ranking import EligiblePlacement, PlacementRanking
@@ -841,7 +841,7 @@ class Engine:
             for p in seats:
                 if failure := construction_space.check(self,model,p.part_id,p.pose):
                     raise ValueError(f'Construction space: {failure}')
-            placed = [self.mechanics.placed(p.id, len(model.pieces) + i, self._inventory_rules.geometry_id(model, p.part_id), p.pose)
+            placed = [self.mechanics.placed(p.id, len(model.pieces) + i, self._inventory_rules.piece_geometry(model, p), p.pose)
                       for i, p in enumerate(seats)]
             try:
                 model.index.extend(placed)
@@ -1099,21 +1099,25 @@ class Engine:
             pose = updated.pose
             if piece.id in edits and (failure := construction_space.check(self,model,updated.part_id,pose)):
                 return {**result,'valid':False,'diagnostic':{'instance_id':piece.id,'selected':True,**failure}},None,None
-            recheck |= (updated.part_id, pose) != (piece.part_id, piece.pose)
+            if updated.part_id != piece.part_id:
+                updated = replace(updated, joint_angle=None)
+            recheck |= ((updated.part_id, pose, updated.joint_angle)
+                        != (piece.part_id, piece.pose, piece.joint_angle))
             if recheck and order != 0:
-                contacts, collision, kinds, hinges = self.mechanics.check(self._inventory_rules.geometry_id(model, updated.part_id), pose, trial)
+                contacts, collision, kinds, hinges = self.mechanics.check(self._inventory_rules.piece_geometry(model, updated), pose, trial)
                 if collision != 'verified' or (not contacts and updated.submodel_id is None):
                     reason = ('collision' if collision == 'rejected' else 'collision_unknown'
                               if collision != 'verified' else 'no_free_contact')
                     return {**result, 'valid':False, 'diagnostic':{
                         'instance_id':piece.id, 'reason':reason, 'selected':piece.id in edits}}, None, None
                 updated = replace(updated, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
-            trial.put(self.mechanics.placed(updated.id, order, self._inventory_rules.geometry_id(model, updated.part_id), pose))
+            trial.put(self.mechanics.placed(updated.id, order, self._inventory_rules.piece_geometry(model, updated), pose))
             rebuilt.append(updated)
             if piece.id in edits:
                 row = {'instance_id':piece.id,
                     'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
                     'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
+                    **({'joint_angle_deg':updated.joint_angle} if updated.joint_angle else {}),
                     **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
                     'contacts':updated.contacts, 'checks':self._checks(updated.connection_types)}
                 if replacement:
@@ -1175,11 +1179,11 @@ class Engine:
             order, piece = selected[depth]
             target, snap = targets[piece.id], snaps[piece.id]
             # The seed has no mounting contact and cannot be snapped.
-            prefix = [self.mechanics.placed(p.id, i, self._inventory_rules.geometry_id(model, p.part_id), poses.get(p.id,p.pose))
+            prefix = [self.mechanics.placed(p.id, i, self._inventory_rules.piece_geometry(model, p), poses.get(p.id,p.pose))
                       for i,p in enumerate(pieces[:order])]
             candidates = {target:0.0}
             if prefix:
-                for pose in self.mechanics.proposals(self._inventory_rules.geometry_id(model, piece.part_id), prefix):
+                for pose in self.mechanics.proposals(self._inventory_rules.piece_geometry(model, piece), prefix):
                     d = snap.distance_squared(frame, target, pose)
                     if d is not None:
                         candidates[pose] = d
@@ -1196,7 +1200,7 @@ class Engine:
                     break
                 branches += 1
                 if prefix:
-                    contacts, collision, _, _ = self.mechanics.check(self._inventory_rules.geometry_id(model, piece.part_id), pose, index)
+                    contacts, collision, _, _ = self.mechanics.check(self._inventory_rules.piece_geometry(model, piece), pose, index)
                     if not contacts or collision != 'verified':
                         continue
                 poses[piece.id] = pose
@@ -1214,6 +1218,25 @@ class Engine:
                     'snap':{'complete':True, 'alternative_count':ties},
                     'alternatives':[{'changes':r['changes'], 'snap':r['snap']} for r,_,_ in best]}, None, None
         return best[0]
+
+    def set_joint_angle(self, model_id, expected_revision, instance_id, angle_deg,
+                        *, fixed_side='auto', dry_run=False, owner=None):
+        """Pose a jointed piece and carry everything mounted on its moving half."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            plan = joint_edit.plan(self, model, instance_id, angle_deg, fixed_side)
+            if 'reason' in plan:
+                return {'revision': model.revision, 'valid': False, 'applied': False,
+                        'diagnostic': {'instance_id': instance_id, **plan}}
+            result, rebuilt, trial = self._evaluate_edits(model, plan['edits'])
+            result.update(instance_id=instance_id, joint_angle_deg=plan['angle'],
+                          fixed_side=plan['fixed_side'],
+                          carried_instance_ids=plan['carried'])
+            if not result['valid'] or dry_run or not result['changes']:
+                return result
+            model.transform_undo = self._registry.piece_rows(model.pieces)
+            model.pieces, model.index = rebuilt, trial
+            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied': True}
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -1233,7 +1256,8 @@ class Engine:
                 replacement = any((old.part_id, old.color) != (current.part_id, current.color)
                                   for old, current in pairs)
                 ids = [old.id for old, current in pairs
-                       if (old.part_id, old.color, old.pose) != (current.part_id, current.color, current.pose)]
+                       if ((old.part_id, old.color, old.pose, old.joint_angle)
+                           != (current.part_id, current.color, current.pose, current.joint_angle))]
                 model.pieces, model.index = restored.pieces, restored.index
                 return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **self._registry.changed(model_id, model)}
             if not model.pieces:
@@ -1272,6 +1296,7 @@ class Engine:
             def row(piece):
                 return {**self._inventory_rules.reference_fields(model, piece.part_id), 'instance_id':piece.id, 'part_id': piece.part_id, 'ldraw_id': self._inventory_rules.catalog_part(model, piece.part_id).ldraw_id,
                         'color': piece.color, 'position_ldu': piece.pose.translation,
+                        **({'joint_angle_deg': piece.joint_angle} if piece.joint_angle else {}),
                         'rotation_ldraw': piece.pose.rotation, 'quarter_turns': self._quarter_turns(piece.pose),
                         **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
             alternatives = []
@@ -1364,6 +1389,7 @@ class Engine:
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
                  **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
                  'quarter_turns': self._quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
+                 **({'joint_angle_deg': p.joint_angle} if p.joint_angle else {}),
                  'contacts': p.contacts, 'checks': self._checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
                  **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}

@@ -6,6 +6,8 @@ from math import isfinite
 
 from .inventory import ColorInventoryEntry
 
+from . import joints
+
 
 class ModelInventory:
     def __init__(self, mechanics):
@@ -53,6 +55,10 @@ class ModelInventory:
     def geometry_id(model, part_id):
         reference = model.mold_references.get(part_id)
         return reference['ldraw_id'] if reference else part_id
+
+    def piece_geometry(self, model, piece):
+        """Geometry of a mounted piece, including its joint angle."""
+        return joints.geometry_id(self.geometry_id(model, piece.part_id), piece.joint_angle)
 
     def canonical_id(self, model, part_id):
         return part_id if part_id in model.mold_references else self.mechanics.canonical_part_id(part_id)

@@ -4,7 +4,7 @@ from threading import RLock
 from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
 
-from . import city_wheels, stud_cavities
+from . import city_wheels, joints, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
 _SOLID_LOCK = RLock()
@@ -79,6 +79,17 @@ def seated_stud_overlap(mechanics, a, a_pose, b, b_pose):
     return solid.meet(a_clear,a_pose,b_clear,b_pose).depth > OVERLAP.tolerance
 
 
+def bodies_overlap(mechanics, a, a_pose, b, b_pose):
+    with _SOLID_LOCK:
+        previous = solid.current()
+        solid.use(mechanics.solids)
+        try:
+            found = measure(a, a_pose, b, b_pose, OVERLAP)
+            return found is not None and found.kind == 'overlap'
+        finally:
+            solid.use(previous)
+
+
 def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_checks=0):
     """Return verified, unknown or rejected; restore the shared solid store."""
     with _SOLID_LOCK:
@@ -91,21 +102,26 @@ def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_chec
             if extra_checks and evidence is not None:
                 evidence.update(collision_blockers=[], extra_collision_checks=0,
                                 extra_collision_check_budget=extra_checks)
-            for piece in near:
+            # A posed joint is checked as its separate rigid halves.
+            pairs = ((piece, moving, moving_pose, fixed, fixed_pose)
+                     for piece in near
+                     for moving, moving_pose in joints.bodies(info, pose)
+                     for fixed, fixed_pose in joints.bodies(piece.info, piece.pose))
+            for piece, moving, moving_pose, fixed, fixed_pose in pairs:
                 if first_blocker:
                     if not remaining:
                         return 'rejected'
                     remaining -= 1
                     evidence['extra_collision_checks'] += 1
-                overlap = measure(info, pose, piece.info, piece.pose, OVERLAP)
+                overlap = measure(moving, moving_pose, fixed, fixed_pose, OVERLAP)
                 if overlap is not None and overlap.kind == 'overlap':
                     # Preserve the exact existing refinement order and short-circuit.
-                    reason = ('tyre_bore' if not mechanics.tyre_overlap(info, pose, piece.info, piece.pose)
-                              else 'bracket_cavity' if not mechanics.bracket_overlap(info, pose, piece.info, piece.pose)
-                              else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(info, pose, piece.info, piece.pose)
+                    reason = ('tyre_bore' if not mechanics.tyre_overlap(moving, moving_pose, fixed, fixed_pose)
+                              else 'bracket_cavity' if not mechanics.bracket_overlap(moving, moving_pose, fixed, fixed_pose)
+                              else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(moving, moving_pose, fixed, fixed_pose)
                               else None)
                     if evidence is not None:
-                        pair = {'instance_id':piece.key, 'ldraw_id':piece.info.name,
+                        pair = {'instance_id':piece.key, 'ldraw_id':fixed.name,
                                 'raw_overlap_depth_ldu':overlap.depth, 'raw_overlap_volume_ldu3':overlap.volume,
                                 'geometry_basis':'solid_overlap' if overlap.volume is not None else 'slab_fallback',
                                 'status':'rejected' if reason is None else 'cleared_by_refinement',
@@ -121,12 +137,12 @@ def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_chec
                             return 'rejected'
                         first_blocker = True
                         continue
-                if mechanics.solids.get(info.name) is None or mechanics.solids.get(piece.info.name) is None:
+                if mechanics.solids.get(moving.name) is None or mechanics.solids.get(fixed.name) is None:
                     collision = 'unknown'
                     if evidence is not None:
-                        record('unknown_geometry', {'instance_id':piece.key, 'ldraw_id':piece.info.name,
-                               'moving_solid_missing':mechanics.solids.get(info.name) is None,
-                               'existing_solid_missing':mechanics.solids.get(piece.info.name) is None})
+                        record('unknown_geometry', {'instance_id':piece.key, 'ldraw_id':fixed.name,
+                               'moving_solid_missing':mechanics.solids.get(moving.name) is None,
+                               'existing_solid_missing':mechanics.solids.get(fixed.name) is None})
             if evidence is not None:
                 evidence['collision_scan_complete'] = True
         finally:
