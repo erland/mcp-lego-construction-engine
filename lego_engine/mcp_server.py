@@ -26,6 +26,7 @@ from .placement_intent import AnchorIntent, TopRegion
 from .postgres import PostgresModels
 from .oauth_store import PostgresOAuthStore
 from .web import Portal
+from .web_build import ManualBuilder
 from .rebrickable_catalog import CatalogRefresh
 from .coverage_portal import CoverageJobs, MAX_INPUT_ROWS, PAGE_SIZE
 from .coverage_mcp import start_analysis, get_analysis
@@ -123,6 +124,13 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         server.custom_route('/models/{model_id}/preview', methods=['GET'])(portal.preview_mesh)
         server.custom_route('/static/viewer.js', methods=['GET'])(portal.viewer_script)
         server.custom_route('/models/{model_id}/delete', methods=['GET'])(portal.confirm_delete)
+        builder = ManualBuilder(portal)
+        server.custom_route('/static/builder.js', methods=['GET'])(builder.script)
+        server.custom_route('/models/{model_id}/build', methods=['GET'])(builder.builder)
+        server.custom_route('/models/{model_id}/build/state', methods=['GET'])(builder.state)
+        server.custom_route('/models/{model_id}/build/parts', methods=['GET'])(builder.parts)
+        server.custom_route('/models/{model_id}/build/geometry', methods=['GET'])(builder.geometry)
+        server.custom_route('/models/{model_id}/build/{operation}', methods=['POST'])(builder.change)
         server.custom_route('/models/{model_id}/{action}', methods=['POST'])(portal.change_model)
 
     def owner():

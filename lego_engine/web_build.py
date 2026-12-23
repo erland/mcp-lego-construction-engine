@@ -1,0 +1,155 @@
+"""Portal pages and JSON calls for manual building; portal rules still apply."""
+from html import escape
+from pathlib import Path
+
+from anyio import to_thread
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+
+from . import manual_build
+from .preview import PreviewUnavailable
+from .web import HEADERS, SESSION_COOKIE, page
+
+PART_PAGE = 24
+
+
+class ManualBuilder:
+    def __init__(self, portal):
+        self.portal = portal
+        self.engine = portal.engine
+
+    @staticmethod
+    def error(error):
+        text = str(error)
+        status = (404 if 'Unknown model' in text else
+                  409 if 'Stale revision' in text or 'Unknown placement' in text else 400)
+        return JSONResponse({'error': text}, status, headers=HEADERS)
+
+    async def respond(self, request, work):
+        """Run owner-bound engine work for a signed-in user."""
+        identity = await self.portal.identity(request)
+        if identity is None:
+            return JSONResponse({'error': 'Authentication required'}, 401, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            result = await to_thread.run_sync(work, model_id, identity[0])
+        except PreviewUnavailable as error:
+            return JSONResponse({'error': str(error)}, 422, headers=HEADERS)
+        except ValueError as error:
+            return self.error(error)
+        if isinstance(result, bytes):
+            return Response(result, media_type='application/octet-stream', headers=HEADERS)
+        return JSONResponse(result, headers=HEADERS)
+
+    async def builder(self, request: Request):
+        identity = await self.portal.identity(request)
+        if identity is None:
+            return RedirectResponse('/', status_code=303, headers=HEADERS)
+        model_id = request.path_params['model_id']
+        try:
+            model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
+        except ValueError as error:
+            return self.portal.model_error(error)
+        colours = await to_thread.run_sync(manual_build.colours, self.engine)
+        options = ''.join(f'<option value="{c["code"]}"{" selected" if c["code"] == 4 else ""} '
+                          f'data-hex="{escape(c["hex"])}">{escape(c["name"])} ({c["code"]})</option>'
+                          for c in colours)
+        base = '/models/' + escape(model_id, quote=True)
+        buttons = ''.join(
+            f'<button type="button" data-action="{action}" title="{escape(key)}" disabled>{label}</button>'
+            for action, label, key in (
+                ('left', '← Vänster', 'Vänsterpil'), ('right', 'Höger →', 'Högerpil'),
+                ('away', '↑ Bort', 'Uppil'), ('near', '↓ Närmare', 'Nedpil'),
+                ('up', 'Upp', 'Page Up'), ('down', 'Ner', 'Page Down'),
+                ('rotate', 'Rotera', 'R'), ('place', 'Montera', 'Enter'), ('cancel', 'Avbryt', 'Esc')))
+        csrf = self.portal.csrf(request.cookies[SESSION_COOKIE])
+        content = (
+            f'<p><a href="{base}">← Modellen</a></p>'
+            f'<div id="builder" data-base="{base}/build" data-csrf="{csrf}">'
+            '<section class="panel"><label for="part-query">Del</label>'
+            '<div class="actions"><input id="part-query" type="text" maxlength="80" placeholder="Sök delnummer eller namn">'
+            '<button type="button" id="part-search">Sök</button></div>'
+            '<div id="part-list" class="actions"></div>'
+            f'<label for="colour">Färg</label><select id="colour">{options}</select></section>'
+            '<section class="panel viewer" aria-label="Byggvy">'
+            '<canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
+            '<div class="viewer-bar"><p id="build-status" role="status">Laddar…</p></div>'
+            f'<div class="viewer-bar"><div class="viewer-controls">{buttons}</div></div>'
+            '<div class="viewer-bar"><div class="viewer-controls">'
+            '<button type="button" data-action="seed" hidden>Montera första delen</button>'
+            '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
+            '<button type="button" data-action="reset">Återställ vy</button></div></div></section>'
+            '<p>Välj del och färg och klicka på den del du vill bygga på. Dra för att vrida, '
+            'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
+            'har verifierat mekaniskt kan monteras.</p>'
+            '<noscript><p>Aktivera JavaScript för att bygga manuellt.</p></noscript></div>'
+            '<script src="/static/builder.js" defer></script>')
+        title = 'Bygg: ' + self.portal.title(model)
+        response = page(title, content, self.portal.account(request, identity[1]), viewer=True)
+        return response
+
+    async def script(self, request: Request):
+        return Response((Path(__file__).parent / 'static' / 'builder.js').read_bytes(),
+                        media_type='application/javascript', headers=HEADERS)
+
+    async def state(self, request: Request):
+        return await self.respond(request, lambda model_id, owner:
+                                  manual_build.state(self.engine, model_id, owner=owner))
+
+    async def parts(self, request: Request):
+        query = request.query_params.get('q', '')[:80]
+
+        def work(model_id, owner):
+            rows = self.engine.list_parts(model_id, query, limit=PART_PAGE, owner=owner)
+            return {'parts': [{key: row[key] for key in ('part_id', 'description', 'color', 'quantity_remaining')
+                               if key in row} for row in rows]}
+        return await self.respond(request, work)
+
+    async def geometry(self, request: Request):
+        part_id = request.query_params.get('part', '')
+        color = request.query_params.get('color', '')
+
+        def work(model_id, owner):
+            if not 1 <= len(part_id) <= 80:
+                raise ValueError('Unknown or unsupported catalog part')
+            return manual_build.geometry(self.engine, model_id, part_id, self.number(color), owner=owner)
+        return await self.respond(request, work)
+
+    @staticmethod
+    def number(value):
+        if not value.isascii() or not value.isdecimal() or len(value) > 10:
+            raise ValueError('Invalid number')
+        return int(value)
+
+    async def change(self, request: Request):
+        identity = await self.portal.identity(request)
+        if identity is None:
+            return JSONResponse({'error': 'Authentication required'}, 401, headers=HEADERS)
+        form = await self.portal.read_form(request)
+        if form is None:
+            return PlainTextResponse('Invalid request', 403, headers=HEADERS)
+        action = request.path_params['operation']
+
+        def field(name):
+            values = form.get(name, [])
+            if len(values) != 1:
+                raise ValueError(f'Provide {name}')
+            return values[0]
+
+        def work(model_id, owner):
+            revision = self.portal.revision(field('revision'))
+            if action == 'search':
+                return manual_build.placements(
+                    self.engine, model_id, revision, field('part'), self.number(field('color')),
+                    [float(field(axis)) for axis in 'xyz'], owner=owner)
+            if action == 'add':
+                result = self.engine.add_part(model_id, revision, field('placement'), owner=owner)
+            elif action == 'seed':
+                result = self.engine.seed_part(model_id, revision, field('part'),
+                                               self.number(field('color')), owner=owner)
+            elif action == 'undo':
+                result = self.engine.undo(model_id, revision, owner=owner)
+            else:
+                raise ValueError('Unknown build operation')
+            return {'revision': result['revision']}
+        return await self.respond(request, work)

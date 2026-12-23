@@ -370,17 +370,18 @@ class Engine:
     def _find_placements(self, model_id, model, part_id, color=16, anchor_id=None, limit=20, *,
                          side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None,
                          constraints=None, preferences=None, diagnostic_target=None, diagnostic_radius=40, construction_region=None,
-                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None, connector_requirements=None, _rejection_samples=None):
+                         position_preference=None, _pose_budget=None, _proposal_budget=None, _candidate_sink=None, connector_requirements=None, _rejection_samples=None,
+                         _anchors=None, _max_results=64):
         """Search an authorized current or isolated trial model; caller holds lock."""
         self._inventory_rules.part(model, part_id, color)
         if frame_filter is not None and model.reference_frame is None:
             raise ValueError('Set the model reference frame before using frame filters')
         if not model.pieces:
             raise ValueError('Seed the model before searching')
-        if not 1 <= limit <= 64:
-            raise ValueError('Limit must be between 1 and 64')
+        if not 1 <= limit <= _max_results:
+            raise ValueError(f'Limit must be between 1 and {_max_results}')
         if anchor_id is None:
-            anchors = model.index.all()
+            anchors = model.index.all() if _anchors is None else _anchors
         else:
             anchor = model.index.get(anchor_id)
             if anchor is None:

@@ -640,3 +640,24 @@ Kopplingskrav ska aldrig kringgå den gemensamma mekaniska validatorn.
 
 Modellbyggarens avsiktsstyrning och visuella jämförelser uppdateras
 successivt i dess eget repository när nya motorfunktioner blir tillgängliga.
+
+## Webbportalen: manuell byggning (beslut 2026-12-23)
+
+Ändrat avsett beteende: portalen får, utöver visning, låta ägaren bygga
+vidare på sin modell när människan redan vet var nästa del ska sitta.
+Motorn äger fortfarande all mekanisk validering; webben får inte placera
+något som MCP inte kan placera, och ingen egen valideringslogik införs.
+
+**WEB-01 – Manuell byggning, första version.** Omfattning: välj del och
+färg, klicka i 3D-vyn för en spökdel på närmaste verifierade placering,
+byt orientering, stega mellan giltiga positioner (vänster, höger, bort,
+närmare, upp, ner), montera, ångra senaste och montera första delen i en
+tom modell. Geometri hämtas per del och färg, inte hela modellen om.
+
+Acceptans: endast motorns kandidat-ID kan monteras; ägarisolering,
+revisionskontroll och CSRF gäller alla anrop; befintlig visning,
+MCP-kontrakt och sökresultat är oförändrade; flödet är kontrollerat i en
+riktig webbläsare.
+
+Ingår inte: dra-och-släpp, fri placering utan verifierad kontakt, flytt
+eller borttagning av godtycklig monterad del, delmodellmontering.

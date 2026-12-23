@@ -1,0 +1,90 @@
+"""The portal builder mounts only what the ordinary search has verified."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from starlette.testclient import TestClient
+
+from lego_engine.auth import Config, GoogleOAuth
+from lego_engine.engine import Engine, PlacementFilter
+from lego_engine.mechanics import Mechanics
+from lego_engine.mcp_server import http_app
+from lego_engine.preview import HEADER
+from lego_engine.web import Portal, SESSION_COOKIE
+from test_auth import ORIGIN, SignedIdentity
+
+
+@unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
+class ManualBuildTest(unittest.TestCase):
+    def test_build_flow_authorization_and_revisions(self):
+        with TemporaryDirectory() as cache:
+            config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())
+            oauth = GoogleOAuth(config, Path(cache)/'oauth', SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(inventory={'3001': 2, '3024': 1}, owner='alice')['model_id']
+            base = f'/models/{model}/build'
+            with patch.object(Portal, 'identity', new=AsyncMock(return_value=('alice', 'alice@example.org'))) as identity:
+                with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
+                    http.cookies.set(SESSION_COOKIE, 'session-test')
+                    csrf = Portal.csrf('session-test')
+
+                    def post(operation, revision, **fields):
+                        return http.post(f'{base}/{operation}', data={'csrf': csrf, 'revision': revision, **fields})
+
+                    page = http.get(base)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn('/static/builder.js', page.text)
+                    self.assertIn("connect-src 'self'", page.headers['content-security-policy'])
+                    self.assertIn(base, http.get(f'/models/{model}').text)
+                    self.assertEqual(http.get('/static/builder.js').status_code, 200)
+                    listed = http.get(base+'/parts?q=3001').json()['parts']
+                    self.assertEqual([(p['part_id'], p['quantity_remaining']) for p in listed], [('3001', 2)])
+                    mesh = http.get(base+'/geometry?part=3001&color=4')
+                    self.assertEqual(mesh.status_code, 200)
+                    self.assertEqual(HEADER.unpack_from(mesh.content)[0], b'LEGO')
+                    self.assertEqual(http.get(base+'/geometry?part=3001&color=x').status_code, 400)
+
+                    self.assertEqual(post('seed', 0, part='3001', color=4).json(), {'revision': 1})
+                    seed = http.get(base+'/state').json()
+                    self.assertEqual((seed['revision'], len(seed['pieces'])), (1, 1))
+
+                    # A click on the top of the seed brick offers the placements the engine verifies.
+                    found = post('search', 1, part='3001', color=1, x=0, y=0, z=0).json()
+                    self.assertTrue(found['candidates'])
+                    self.assertTrue(found['complete'])
+                    chosen = next(c for c in found['candidates']
+                                  if c['position'] == [0, -24, 0] and c['rotation'][0] == 1)
+                    self.assertEqual(chosen['center'][1], -14)
+                    direct = engine.find_placements(model, 1, '3001', 1, owner='alice', limit=64,
+                                                    placement_filter=PlacementFilter(position_ldu=(0, -24, 0)))
+                    self.assertIn(chosen['id'], {c['placement_id'] for c in direct['candidates']})
+                    # A one-stud step sideways is among the same results.
+                    self.assertIn([20, -24, 0], [c['position'] for c in found['candidates']])
+
+                    self.assertEqual(post('add', 1, placement='invented').status_code, 409)
+                    self.assertEqual(post('add', 0, placement=chosen['id']).status_code, 409)
+                    self.assertEqual(post('add', 1, placement=chosen['id']).json(), {'revision': 2})
+                    self.assertEqual(len(http.get(base+'/state').json()['pieces']), 2)
+                    exhausted = post('search', 2, part='3001', color=1, x=0, y=-24, z=0).json()
+                    self.assertEqual((exhausted['candidates'], exhausted['reason']), ([], 'inventory'))
+                    self.assertEqual(post('undo', 2).json(), {'revision': 3})
+                    self.assertEqual(len(http.get(base+'/state').json()['pieces']), 1)
+
+                    self.assertEqual(post('search', 3, part='3001', color=1, x='nan', y=0, z=0).status_code, 400)
+                    self.assertEqual(post('explode', 3).status_code, 400)
+                    bad = http.post(base+'/undo', data={'csrf': 'wrong', 'revision': 3})
+                    self.assertEqual(bad.status_code, 403)
+                    identity.return_value = ('bob', 'bob@example.org')
+                    self.assertEqual(http.get(base).status_code, 404)
+                    self.assertEqual(http.get(base+'/state').status_code, 404)
+                    self.assertEqual(post('undo', 3).status_code, 404)
+                    identity.return_value = None
+                    self.assertEqual(http.get(base+'/state').status_code, 401)
+                    self.assertEqual(post('undo', 3).status_code, 401)
+                    self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], 3)
+
+
+if __name__ == '__main__':
+    unittest.main()
