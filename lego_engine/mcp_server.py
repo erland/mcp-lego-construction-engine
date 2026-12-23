@@ -848,7 +848,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
 
         Only joints with an upright (LDraw Y) axis are supported: swivel hinges
         and turntables, not tilting hinges (for separate hinge, clip and bar or
-        turntable parts use swing_parts). angle_deg is the absolute angle of
+        turntable parts use swing_parts). Other joints on the same axis turn
+        along with it, so a wall on several hinges moves as one. angle_deg is the absolute angle of
         the second half from the part's source pose (0 = as first placed),
         positive about LDraw +Y. Parts mounted on the moving half are carried
         with it. fixed_side keeps one half still; auto keeps the half holding
@@ -876,7 +877,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         it; omit it for every other joint. instance_id is the part at the
         joint that moves; on_instance_id is the part it touches that stays.
         Everything mounted on the moving part follows, including further hinges
-        on the same axis. rotate_deg is relative to the current pose, positive
+        and one-piece joints on the same axis. rotate_deg is relative to the current pose, positive
         about the returned axis_ldraw through pivot_ldu. Click hinges accept
         only their tooth angles (usually steps of 22.5). joint_locked means the
         two parts do not turn on one line, joint_bridged that something else

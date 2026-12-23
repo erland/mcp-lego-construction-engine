@@ -88,6 +88,41 @@ class Joints(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertEqual(joints.joint(self.mechanics, part), (None, reason))
 
+    def stacked(self, offset):
+        """Two 73983 hinges joined by bricks; offset shifts the upper axis in X."""
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        low = engine.seed_part(model, 0, '73983')['instance_id']
+        def at(revision, part, anchor, position):
+            return self.add(engine, model, revision, part, anchor,
+                            position_ldu=position, quarter_turns=[0])
+        left = at(1, '3004', low, (-20, -24, 10))
+        at(2, '3004', low, (20, -24, 10))
+        high = at(3, '73983', left, (offset, -32, 0))
+        return engine, model, low, high
+
+    def angles(self, engine, model, *keys):
+        pieces = self.pieces(engine, model)
+        return [pieces[key].get('joint_angle_deg') for key in keys]
+
+    def test_hinges_on_one_axis_follow_each_other(self):
+        engine, model, low, high = self.stacked(0)
+        before = self.pieces(engine, model)
+        self.assertEqual(engine.set_joint_angle(model, 4, low, -60)['diagnostic']['reason'],
+                         'joint_angle_blocked')
+        self.assertTrue(engine.set_joint_angle(model, 4, low, 30)['applied'])
+        self.assertEqual(self.angles(engine, model, low, high), [30, 30])
+        self.assertTrue(engine.set_joint_angle(model, 5, high, 75, fixed_side='second')['applied'])
+        self.assertEqual(self.angles(engine, model, low, high), [75, 75])
+        self.assertTrue(engine.set_joint_angle(model, 6, high, 30, fixed_side='second')['applied'])
+        self.assertTrue(engine.set_joint_angle(model, 7, low, 0)['applied'])
+        self.assertEqual(self.pieces(engine, model), before)
+
+    def test_hinges_on_different_axes_stay_locked(self):
+        engine, model, low, _ = self.stacked(20)
+        refused = engine.set_joint_angle(model, 4, low, 30)
+        self.assertEqual(refused['diagnostic']['reason'], 'joint_bridged')
+
     def test_complete_turntable_turns(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
