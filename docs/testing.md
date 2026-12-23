@@ -2,6 +2,10 @@
 
 ## Verifiera exempelmodellerna
 
+Hela sviten körs med `scripts/run-tests.py`, som CI gör: varje testfil körs i
+en egen process, en per processorkärna. Kommandot nedan kör dem i stället i en
+följd.
+
 ```bash
 WALL_MPD=wall.mpd CAR_MPD=car.mpd FRAME_MPD=frame.mpd CLIPS_MPD=clips.mpd HATCH_MPD=hatch.mpd BODYWORK_MPD=bodywork.mpd .venv/bin/python -m unittest discover -s tests -v
 ```
