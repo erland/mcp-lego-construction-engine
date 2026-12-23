@@ -16,7 +16,7 @@ PARALLEL = 1 - 1e-6
 ON_LINE = .01
 
 
-def plan(engine, model, instance_id, on_instance_id, rotate_deg):
+def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None):
     """Return {edits, axis, pivot, carried} or {reason}."""
     pieces = {p.id: p for p in model.pieces}
     if instance_id not in pieces or on_instance_id not in pieces:
@@ -35,9 +35,23 @@ def plan(engine, model, instance_id, on_instance_id, rotate_deg):
     found = contact_points(engine, model, pieces[instance_id], on_instance_id)
     if not found:
         return {'reason': 'unsupported_joint_attachment'}
-    pivot, axis = found[0]
+    pivot, axis, ball = found[0]
+    if ball:
+        # A ball turns about any line through its centre; two balls fix one.
+        others = [p for p, _, is_ball in found if is_ball and length(sub(p, pivot)) > ON_LINE]
+        if axis_ldraw is not None:
+            axis = tuple(float(v) for v in axis_ldraw)
+        elif others:
+            axis = sub(others[0], pivot)
+        else:
+            return {'reason': 'ball_joint_needs_axis'}
+        if length(axis) < 1e-9:
+            raise ValueError('axis_ldraw must not be zero')
+        axis = tuple(v / length(axis) + 0.0 for v in axis)
+    elif axis_ldraw is not None:
+        return {'reason': 'axis_only_for_ball_joints'}
     # A fixed sign: positive along the axis component with the largest size.
-    if max(axis, key=abs) < 0:
+    if axis_ldraw is None and max(axis, key=abs) < 0:
         axis = tuple(-v + 0.0 for v in axis)
 
     def hinged(a, b):
@@ -75,7 +89,7 @@ def snapped(pose):
 
 
 def contact_points(engine, model, piece, other_id):
-    """(position, axis) of every verified contact between two placed parts."""
+    """(position, axis, is ball) of every verified contact between two placed parts."""
     index = SpatialHash()
     index.put(model.index.get(other_id))
     matched = set()
@@ -83,13 +97,14 @@ def contact_points(engine, model, piece, other_id):
     engine.mechanics.check(part_id, piece.pose, index, matched_pairs=matched)
     info = engine.mechanics.info(part_id)
     return [(piece.pose.point(info.connectors[held].position),
-             piece.pose.direction(info.connectors[held].axis))
+             piece.pose.direction(info.connectors[held].axis),
+             info.connectors[held].kind in {'ball', 'ball_socket'})
             for _, _, held in sorted(matched)]
 
 
 def on_line(pivot, axis, point):
-    position, direction = point
-    return (abs(dot(direction, axis)) >= PARALLEL
+    position, direction, ball = point
+    return ((ball or abs(dot(direction, axis)) >= PARALLEL)
             and length(cross(sub(position, pivot), axis)) <= ON_LINE)
 
 

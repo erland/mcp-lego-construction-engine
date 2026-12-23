@@ -3,6 +3,7 @@ from dataclasses import replace
 from math import ceil
 
 from app.connect import SnapSettings, ground
+from app.connect.kinds.ball import SOCKET as BALL_SOCKET, lean
 from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
@@ -81,7 +82,8 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             info.connectors[pair.held], nearby[pair.key].model_connectors[pair.index])
         for pair in seat.pairs)
     oblique_seat = seat is not None and bool(seat.pairs) and all(
-        pair.key is not None and off_grid(info.connectors[pair.held].placed(pose))
+        pair.key is not None and (off_grid(info.connectors[pair.held].placed(pose))
+                                  or info.connectors[pair.held].kind in {'ball', BALL_SOCKET})
         for pair in seat.pairs)
     correction_limit = (minifig_body.GRIP_POSITION_EPSILON if grip_seat
                         else OBLIQUE_POSITION_EPSILON if oblique_seat else 1e-6)
@@ -128,8 +130,14 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             mate = mechanics.service.registry.mate(moving, anchor)
             if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON:
                 continue
+            if BALL_SOCKET in {moving.kind, anchor.kind}:
+                # A slotted friction socket only lets the stem lean so far.
+                socket, ball = (moving, anchor) if moving.kind == BALL_SOCKET else (anchor, moving)
+                leaning = lean(socket, ball)
+                if leaning is not None and not leaning.within:
+                    continue
             kinds.add('hinge')
-            pair_kind = 'hinge'
+            pair_kind = 'ball' if BALL_SOCKET in {moving.kind, anchor.kind} else 'hinge'
         elif kind := linear_connection(moving, anchor):
             if kind == bar_sockets.SOCKET:
                 mate = mechanics.service.registry.mate(moving, anchor)

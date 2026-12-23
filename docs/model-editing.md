@@ -184,4 +184,9 @@ samma axel.
   klickgångjärn mellan två tandlägen) avvisar hela ändringen.
 - Endast slutläget kontrolleras, inte rörelsen dit.
 
-Kulleder, 3830/3831 och 30383/30553 stöds inte ännu.
+**Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
+kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
+begränsar hur långt skaftet kan luta. Skålens grepp närmast kulan räknas inte
+som krock; större vinklar kan ändå nekas som kollision.
+
+3830/3831 och 30383/30553 stöds inte ännu.
