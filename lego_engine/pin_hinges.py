@@ -6,11 +6,12 @@ frame holds the pins, read from the holes and pins in the LDraw geometry.
 from dataclasses import replace
 
 from app.connect.connector import make
-from app.connect.kinds import Kind, line_mate, register
+from app.connect.kinds import register
+
+from .connector_family import Family, Half
 
 HOLE = 'pin_hinge_frame'
 PIN = 'pin_hinge_leaf'
-KINDS = frozenset({HOLE, PIN})
 
 # file: (family, pivot points in the part's own coordinates)
 FRAMES = {
@@ -42,34 +43,9 @@ LEAVES = {
 }
 
 
-class _Half(Kind):
-    body = True
-    version = '1'
-    line = True
-
-    def __init__(self, name, partner):
-        self.name = name
-        self.mates_with = frozenset({partner})
-
-    def claims(self, file_name):
-        return False
-
-    def mate(self, a, b):
-        # A pin only fits the frames of its own family.
-        return line_mate(a, b) if a.source == b.source else None
-
-
-class _Seat(_Half):
-    """A seat has a right way up, unlike a pin that may enter from either end."""
-
-    def mate(self, a, b):
-        if sum(x * y for x, y in zip(a.axis, b.axis)) <= 0:
-            return None
-        return super().mate(a, b)
-
-
-register(_Half(HOLE, PIN))
-register(_Half(PIN, HOLE))
+# A pin only fits the frames of its own family, told apart by the source.
+register(Half(HOLE, PIN))
+register(Half(PIN, HOLE))
 
 
 def augment(info):
@@ -85,3 +61,6 @@ def augment(info):
     axis = (1, 0, 0) if family == 'car_roof' else (0, 1, 0)
     added = tuple(make(kind, p, axis, source=family) for p in points)
     return replace(info, connectors=(*info.connectors, *added))
+
+
+FAMILY = Family(augment, pairs=((HOLE, PIN),), mounts=frozenset({HOLE, PIN}))

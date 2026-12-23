@@ -7,6 +7,8 @@ from dataclasses import replace
 
 from app.connect.connector import make
 
+from .connector_family import Family
+
 SOURCE = 'brick_swivel'
 HALVES = {'3830.dat': ('hinge_swivel_top', (1, 0, 0)),
           '3831.dat': ('hinge_swivel_base', (-1, 0, 0))}
@@ -24,3 +26,6 @@ def augment(info):
 def mismatched(a, b):
     """This brick pivot does not fit the thinner swivel plates."""
     return (a.source == SOURCE) != (b.source == SOURCE)
+
+
+FAMILY = Family(augment, pairs=(('hinge_swivel_base', 'hinge_swivel_top'),), vetoes=mismatched)

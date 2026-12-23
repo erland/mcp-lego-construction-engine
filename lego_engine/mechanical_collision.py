@@ -7,7 +7,7 @@ import numpy as np
 from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
 
-from . import flower_seats, city_wheels, joints, stud_cavities
+from . import city_wheels, connector_registry, joints, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
 # Socket material this close to a seated ball is its snap grip, not a clash.
@@ -125,8 +125,8 @@ def clearing_refinement(mechanics, a, a_pose, b, b_pose):
         return 'turntable_seat'
     if not ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
         return 'ball_seat'
-    if not flower_seats.seat_overlap(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance):
-        return 'flower_seat'
+    if name := connector_registry.grip_refinement(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance):
+        return name
     if not mechanics.tyre_overlap(a, a_pose, b, b_pose):
         return 'tyre_bore'
     if not mechanics.bracket_overlap(a, a_pose, b, b_pose):
