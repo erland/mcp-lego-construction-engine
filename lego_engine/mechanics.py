@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cached_property, lru_cache
 from itertools import permutations, product
-from math import ceil
+from math import atan2, degrees, ceil
 from re import fullmatch, search
 from pathlib import Path
 
@@ -18,7 +18,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import (bar_sockets, city_wheels, click_hinges, minifig_body, rigid_assemblies,
+from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -99,6 +99,30 @@ def square_rotations():
 
 
 ORTHOGONAL_ROTATIONS = tuple(square_rotations())
+
+
+def exact_connectors(placed):
+    return replace(placed, model_connectors=tuple(
+        replace(world, position=placed.pose.point(local.position))
+        for world, local in zip(placed.model_connectors, placed.info.connectors)))
+
+
+def upright_rotations(anchors):
+    """World quarter turns, plus those aligned with turned anchors or joint halves."""
+    rotations = list(ROTATIONS)
+    offsets = set()
+    for anchor in anchors:
+        for _, pose in joints.bodies(anchor.info, anchor.pose):
+            r = pose.rotation
+            if abs(r[4] - 1) > 1e-8:
+                continue
+            offset = round(degrees(atan2(r[2], r[0])) % 90, 6)
+            if 1e-6 < offset < 90 - 1e-6 and offset not in offsets:
+                offsets.add(offset)
+                turned = joints.turn((0, 0, 0), degrees(atan2(r[2], r[0])))
+                rotations.extend(tuple(round(v, 12) + 0.0 for v in turned.compose(Pose(q)).rotation)
+                                 for q in ROTATIONS)
+    return tuple(rotations)
 
 
 def placement_probes(shaft, connector, family):
@@ -241,11 +265,18 @@ class Mechanics:
 
     @lru_cache(maxsize=32)
     def info(self, part_id):
+        if joints.SEPARATOR in part_id:
+            base, angle = part_id.split(joints.SEPARATOR)
+            return self._jointed_info(base, float(angle))
         part = self.catalog_part(part_id)
         if part is not None and part.ldraw_id != part_id:
             return self.info(part.ldraw_id)
         info = self.service.info(f'{part_id}.dat')
         return connector_profiles.augment_info(self, part_id, part, info)
+
+    @lru_cache(maxsize=64)
+    def _jointed_info(self, part_id, angle):
+        return joints.info(self, part_id, angle)
 
     @cached_property
     def wheel_assembly_seats(self):
@@ -318,6 +349,9 @@ class Mechanics:
         return mechanical_contacts.verify_contacts(
             self, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs)
 
+    def bodies_overlap(self, a, a_pose, b, b_pose):
+        return mechanical_collision.bodies_overlap(self, a, a_pose, b, b_pose)
+
     def side_stud_proposals(self, connectors, anchors):
         studs = [c for c in connectors if c.kind in STUD_MATES]
         if not studs:
@@ -343,6 +377,12 @@ class Mechanics:
 
     def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True):
         """Yield deduplicated poses in the original order with their first generation path."""
+        anchors = tuple(anchors)
+        upright = upright_rotations(anchors)
+        if len(upright) > len(ROTATIONS):
+            # Placed connectors are rounded to .001 LDU, which would be baked
+            # into poses at odd angles. Propose from the exact positions.
+            anchors = tuple(map(exact_connectors, anchors))
         connectors = self.info(part_id).connectors
         seen = set()
         if not side_studs_only:
@@ -351,7 +391,7 @@ class Mechanics:
                 for stud in anchor.model_connectors:
                     if not top_stud(stud):
                         continue
-                    for rotation in ROTATIONS:
+                    for rotation in upright:
                         for connector in underside:
                             pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
                             if pose not in seen:
@@ -418,7 +458,7 @@ class Mechanics:
                 for socket in anchor.model_connectors:
                     if not underside_stud_socket(socket):
                         continue
-                    for rotation in ROTATIONS:
+                    for rotation in upright:
                         for connector in tops:
                             pose = Pose(rotation, sub(socket.position, apply(rotation, connector.position)))
                             if pose not in seen:

@@ -25,6 +25,7 @@ class Piece:
     submodel_id: str | None = None
     build_step_id: str | None = None
     connector_guard: ConnectorGuard | None = None
+    joint_angle: float | None = None  # degrees; None is the source pose
 
 
 @dataclass
@@ -95,7 +96,8 @@ class ModelRegistry:
         return [{'id': p.id, 'part_id': p.part_id, 'color': p.color, 'pose': p.pose.as_list(),
                  'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
-                 **({'build_step_id': p.build_step_id} if p.build_step_id else {})}
+                 **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
+                 **({'joint_angle': p.joint_angle} if p.joint_angle else {})}
                 for p in pieces]
 
     def restore(self, owner, revision, snapshot):
@@ -114,8 +116,8 @@ class ModelRegistry:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
                           tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'),
-                          row.get('build_step_id'))
-            model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.geometry_id(model, piece.part_id), pose))
+                          row.get('build_step_id'), joint_angle=row.get('joint_angle'))
+            model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.piece_geometry(model, piece), pose))
             model.pieces.append(piece)
         return model
 

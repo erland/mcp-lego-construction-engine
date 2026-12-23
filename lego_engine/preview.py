@@ -2,6 +2,9 @@
 import struct
 
 import numpy as np
+from app.connect import Pose
+
+from . import joints
 from app.mesh import MeshError, part_mesh, placement_to_scene
 
 # Fixed binary format: magic, vertex count, min/max scene XYZ, interleaved vertices.
@@ -22,11 +25,24 @@ def preview(engine, model_id, revision, owner):
     return preview_snapshot(engine, model)
 
 
+def rigid_rows(engine, piece):
+    """One row per rigid mesh; a posed joint is drawn as its two halves."""
+    angle = piece.get('joint_angle_deg')
+    if not angle:
+        return (piece,)
+    info = engine.mechanics.info(joints.geometry_id(piece['ldraw_id'], angle))
+    pose = Pose.from_ldraw(piece['position_ldu'], piece['rotation_ldraw'])
+    return tuple({**piece, 'ldraw_id': child.name.removesuffix('.dat'),
+                  'position_ldu': world.translation, 'rotation_ldraw': world.rotation}
+                 for child, world in joints.bodies(info, pose))
+
+
 def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=(), instance_rgba=None):
     if not model['pieces']:
         raise PreviewUnavailable('Modellen har inga delar ännu.')
 
     library = engine.mechanics.library
+    model = {**model, 'pieces': [row for piece in model['pieces'] for row in rigid_rows(engine, piece)]}
     colours = library.colours()
     meshes = {}
     count = 0

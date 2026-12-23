@@ -139,3 +139,25 @@ till 256 kandidatgrenar; vid `snap_search_limit` är `snap.complete=false`
 och ingen ändring tillämpas. Sökningen är avgränsad till motorns stödda
 kopplingsfamiljer och ursprunglig byggordning; den bevisar ingen fysisk
 monteringsväg.
+
+## Vinklingsbara sammansatta delar
+
+`set_joint_angle` vrider andra halvan i en sammansatt del (LDraw Shortcut med
+två delar och ett FormBlocks-gångjärn eller en vridskiva) kring en **lodrät**
+axel. I dagens katalog gäller det gångjärnsplattan `73983`. Lutande gångjärn
+(till exempel `3937c01`) avvisas, och vridskivornas sammansatta delar finns
+ännu inte i katalogen.
+
+- Vinkeln är absolut i grader från delens källäge, positiv kring LDraw +Y.
+  Delen är fortfarande en lagerpost; MPD-exporten skriver de två halvorna.
+- Delar monterade på den rörliga halvan följer med. `fixed_side` väljer
+  vilken halva som står still (`auto`: den som bär den tidigast byggda grannen).
+- Ändringen avvisas om halvorna krockar (`joint_angle_blocked`), om en
+  delkedja sitter i båda halvorna (`joint_bridged`) eller om något läge
+  kolliderar. Kontrollera med `dry_run`; `undo` återställer.
+- Bygg vidare med `find_placements` och `anchor_id`; förslagen följer
+  halvans vinkel. Utelämna `quarter_turns` där, eftersom den är världsorienterad,
+  och `anchor_region` bygger inte på halvans vinkel.
+- Delar i en delmodell måste lossas först. Endast slutläget kontrolleras,
+  inte rörelsen dit.
+

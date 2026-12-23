@@ -840,6 +840,27 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         return engine.add_part(model_id, expected_revision, placement_id, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)
+    def set_joint_angle(model_id: str, expected_revision: int, instance_id: str,
+                        angle_deg: Annotated[float, Field(ge=-360, le=360)],
+                        fixed_side: Literal['auto', 'first', 'second'] = 'auto',
+                        dry_run: bool = False) -> dict[str, object]:
+        """Turn a jointed two-part assembly, such as hinge plate 73983 or a turntable.
+
+        Only joints with an upright (LDraw Y) axis are supported: swivel hinges
+        and turntables, not tilting hinges. angle_deg is the absolute angle of
+        the second half from the part's source pose (0 = as first placed),
+        positive about LDraw +Y. Parts mounted on the moving half are carried
+        with it. fixed_side keeps one half still; auto keeps the half holding
+        the earliest built neighbour. A blocked angle, a part bridging both
+        halves, or any resulting collision rejects the whole change. Use
+        dry_run first; undo reverts it. Attach further parts with
+        find_placements and anchor_id as usual: studs follow the joint angle.
+        On a turned half leave quarter_turns unset, since it is world aligned.
+        """
+        return engine.set_joint_angle(model_id, expected_revision, instance_id, angle_deg,
+                                      fixed_side=fixed_side, dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,
                         changes: Annotated[list[PartTransform], Field(min_length=1, max_length=MAX_CHANGES)],
                         dry_run: bool = False) -> dict[str, object]:
