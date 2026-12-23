@@ -847,7 +847,8 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """Turn a jointed two-part assembly, such as hinge plate 73983 or a turntable.
 
         Only joints with an upright (LDraw Y) axis are supported: swivel hinges
-        and turntables, not tilting hinges. angle_deg is the absolute angle of
+        and turntables, not tilting hinges (for separate hinge, clip and bar or
+        turntable parts use swing_parts). angle_deg is the absolute angle of
         the second half from the part's source pose (0 = as first placed),
         positive about LDraw +Y. Parts mounted on the moving half are carried
         with it. fixed_side keeps one half still; auto keeps the half holding
@@ -859,6 +860,28 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         """
         return engine.set_joint_angle(model_id, expected_revision, instance_id, angle_deg,
                                       fixed_side=fixed_side, dry_run=dry_run, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def swing_parts(model_id: str, expected_revision: int, instance_id: str,
+                    on_instance_id: str,
+                    rotate_deg: Annotated[float, Field(ge=-360, le=360)],
+                    dry_run: bool = False) -> dict[str, object]:
+        """Turn parts about the joint between two touching parts.
+
+        Works for bars in clips, click hinges, swivel and tilt hinges,
+        turntables and a part held by one stud. instance_id is the part at the
+        joint that moves; on_instance_id is the part it touches that stays.
+        Everything mounted on the moving part follows, including further hinges
+        on the same axis. rotate_deg is relative to the current pose, positive
+        about the returned axis_ldraw through pivot_ldu. Click hinges accept
+        only their tooth angles (usually steps of 22.5). joint_locked means the
+        two parts do not turn on one line, joint_bridged that something else
+        holds the sides together, and any collision rejects the whole change.
+        The movement path itself is not checked. Use dry_run first; undo
+        reverts it. For a one-piece hinge such as 73983 use set_joint_angle.
+        """
+        return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
+                                  rotate_deg, dry_run=dry_run, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,

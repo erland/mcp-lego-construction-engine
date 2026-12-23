@@ -12,7 +12,7 @@ from app.connect.vec import determinant, dot
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import joint_edit, submodels, submodel_transform, build_steps, construction_options, step_search, construction_space
+from . import joint_edit, submodels, submodel_transform, build_steps, construction_options, step_search, construction_space, swing
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 from .placement_ranking import EligiblePlacement, PlacementRanking
@@ -1228,15 +1228,29 @@ class Engine:
             if 'reason' in plan:
                 return {'revision': model.revision, 'valid': False, 'applied': False,
                         'diagnostic': {'instance_id': instance_id, **plan}}
-            result, rebuilt, trial = self._evaluate_edits(model, plan['edits'])
-            result.update(instance_id=instance_id, joint_angle_deg=plan['angle'],
-                          fixed_side=plan['fixed_side'],
-                          carried_instance_ids=plan['carried'])
-            if not result['valid'] or dry_run or not result['changes']:
-                return result
-            model.transform_undo = self._registry.piece_rows(model.pieces)
-            model.pieces, model.index = rebuilt, trial
-            return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied': True}
+            return self._apply_plan(model_id, model, plan, dry_run, instance_id=instance_id,
+                                    joint_angle_deg=plan['angle'], fixed_side=plan['fixed_side'])
+
+    def swing_parts(self, model_id, expected_revision, instance_id, on_instance_id, rotate_deg,
+                    *, dry_run=False, owner=None):
+        """Turn a group of parts about the joint it shares with another part."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            plan = swing.plan(self, model, instance_id, on_instance_id, rotate_deg)
+            if 'reason' in plan:
+                return {'revision': model.revision, 'valid': False, 'applied': False,
+                        'diagnostic': {'instance_id': instance_id, **plan}}
+            return self._apply_plan(model_id, model, plan, dry_run, instance_id=instance_id,
+                                    axis_ldraw=plan['axis'], pivot_ldu=plan['pivot'])
+
+    def _apply_plan(self, model_id, model, plan, dry_run, **details):
+        result, rebuilt, trial = self._evaluate_edits(model, plan['edits'])
+        result.update(details, carried_instance_ids=plan['carried'])
+        if not result['valid'] or dry_run or not result['changes']:
+            return result
+        model.transform_undo = self._registry.piece_rows(model.pieces)
+        model.pieces, model.index = rebuilt, trial
+        return {**result, **self._registry.changed(model_id, model, keep_transform_undo=True), 'applied': True}
 
     def undo(self, model_id, expected_revision, *, owner=None):
         with self.lock:

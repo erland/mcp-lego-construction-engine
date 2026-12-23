@@ -88,6 +88,12 @@ class Joints(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertEqual(joints.joint(self.mechanics, part), (None, reason))
 
+    def test_complete_turntable_turns(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        table = engine.seed_part(model, 0, '3680c01')['instance_id']
+        self.assertTrue(engine.set_joint_angle(model, 1, table, -100)['applied'])
+
     def test_second_half_can_be_the_fixed_one(self):
         engine, model, hinge = self.hinge()
         result = engine.set_joint_angle(model, 2, hinge, 45, fixed_side='second')

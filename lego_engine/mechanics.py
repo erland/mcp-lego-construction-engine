@@ -22,7 +22,7 @@ from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rig
                connector_profiles, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
-                                 top_stud, underside_stud_socket, side_axis, side_stud_pair, linear_connection)
+                                 top_stud, underside_stud_socket, side_axis, side_stud_pair, linear_connection, PIVOT_PAIRS)
 from .mechanical_collision import OVERLAP
 from .mechanical_contacts import SNAP
 
@@ -32,7 +32,7 @@ ADDITIONAL_RIGID_CATEGORIES = frozenset({
 })
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
     'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
-    'hinge', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
+    'hinge', 'turntable', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
 ROTATIONS = tuple(rotation_about((0.0, 1.0, 0.0), turn) for turn in range(4))
@@ -426,7 +426,7 @@ class Mechanics:
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
-                    if frozenset({moving.kind, fixed.kind}) in (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS):
+                    if frozenset({moving.kind, fixed.kind}) in (city_wheels.WHEEL_PAIRS.keys() | minifig_body.PAIRS.keys() | PIVOT_PAIRS):
                         for rotation in ORTHOGONAL_ROTATIONS:
                             start = sub(fixed.position, apply(rotation, moving.position))
                             pose = Pose(rotation, start)
