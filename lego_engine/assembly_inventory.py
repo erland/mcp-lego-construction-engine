@@ -5,7 +5,7 @@ from app.library.index import KIND_PART, KIND_PHYSICAL_COLOUR, kind_of
 
 from .coverage_colour_variants import add_colour_variant_evidence
 from .element_catalog import ldraw_color
-from .part_identity import references
+from .part_references import references
 from .rigid_assemblies import components
 
 

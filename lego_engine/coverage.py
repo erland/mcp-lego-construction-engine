@@ -6,7 +6,7 @@ from app.library.headers import release_of
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .mechanics import FORMBLOCKS_COMMIT, supported_category
-from .part_identity import InventoryReference, element_mapping, references, csv_part_candidates
+from .part_references import InventoryReference, element_mapping, references, csv_part_candidates
 from .coverage_support import support_status, support_summary
 from .coverage_expectations import SourceExpectations, SOURCE, VERSION
 from .coverage_identity import fallback

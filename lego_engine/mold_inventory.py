@@ -7,7 +7,7 @@ import sqlite3
 from .rebrickable_catalog import catalog_path, READABLE_SCHEMA_VERSIONS
 from .set_inventory import add_part_relationships
 from .coverage import analyze_coverage
-from .part_identity import references, MAX_SET_IMPORT_ROWS
+from .part_references import references, MAX_SET_IMPORT_ROWS
 from .design_variants import design_variant_reference
 from .print_inventory import load_parent_evidence, print_reference
 from .legacy_variants import legacy_variant_reference
