@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from lego_engine.placement_report import quarter_turns
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, PlacementProposal, ProposalKind
 from lego_engine.model_frame import ModelFrame
@@ -27,15 +28,15 @@ class PlacementPreferencesTest(unittest.TestCase):
             before = e.inspect_model(model)
             state = e._model(model,3)
             poses = list(mechanics.proposals('3024',[state.index.get(anchor)]))
-            blocked = next(p for p in poses if p.translation == (10,-8,30) and e._quarter_turns(p) == 0)
-            target = next(p for p in poses if p.translation == (10,-8,-30) and e._quarter_turns(p) == 0)
+            blocked = next(p for p in poses if p.translation == (10,-8,30) and quarter_turns(p) == 0)
+            target = next(p for p in poses if p.translation == (10,-8,-30) and quarter_turns(p) == 0)
             self.assertEqual(mechanics.check('3024',blocked,state.index)[1],'rejected')
             self.assertEqual(mechanics.check('3024',target,state.index)[1],'verified')
             # Control enumeration only; both poses came from the real generator,
             # and every mechanical check uses the real validator.
             with patch.object(mechanics,'typed_proposals',side_effect=lambda *a,**kw: iter(
                     PlacementProposal(p, ProposalKind.TOP_STUD) for p in (blocked,target))):
-                with patch('lego_engine.engine.MAX_POSES',1):
+                with patch('lego_engine.placement_search.MAX_POSES',1):
                     plain = e.find_placements(model,3,'3024',anchor_id=anchor)
                     self.assertFalse(plain['candidates'])
                     self.assertFalse(plain['complete'])
@@ -52,7 +53,7 @@ class PlacementPreferencesTest(unittest.TestCase):
                     self.assertTrue(hard['complete'])
                     self.assertEqual(hard['rejected'],{'collision':1})
                     self.assertEqual(hard['search']['filtered_by'],{'ldraw':1})
-                    with patch('lego_engine.engine.MAX_PREFERENCE_PROPOSALS',1):
+                    with patch('lego_engine.placement_search.MAX_PREFERENCE_PROPOSALS',1):
                         capped = e.find_placements(model,3,'3024',anchor_id=anchor,preferences=prefs)
                         self.assertFalse(capped['candidates'])
                         self.assertFalse(capped['complete'])

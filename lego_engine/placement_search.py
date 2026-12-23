@@ -1,0 +1,296 @@
+"""Verified placements for one part: filtering, ranking and search budgets."""
+from collections import Counter
+from dataclasses import dataclass, replace
+from hashlib import sha256
+from heapq import nsmallest
+from itertools import islice
+from math import isfinite, dist
+
+from app.connect import Pose
+
+from .model_state import Piece
+from . import construction_space, connector_requirements as connector_rules, search_diagnostics
+from .mechanics import ROTATIONS
+from .placement_ranking import EligiblePlacement, PlacementRanking
+from .model_frame import FrameFilter
+from .placement_intent import AnchorIntent
+from .connector_requirements import ConnectorRequirements
+from .relative_constraints import PlacementPreferences, RelativeConstraints
+from .placement_validation import (PlacementFilter, PositionPreference, PreparedPlacementFilters, mechanical_rejection)
+from .placement_report import checks, quarter_turns
+
+MAX_POSES = 256
+MAX_PREFERENCE_PROPOSALS = 16384
+MAX_DIAGNOSTIC_SUGGESTIONS = 3
+
+
+@dataclass(frozen=True)
+class SearchOptions:
+    """What a placement must satisfy, and how verified placements are ranked."""
+
+    side_studs_only: bool = False
+    placement_filter: PlacementFilter | None = None
+    anchor_intent: AnchorIntent | None = None
+    frame_filter: FrameFilter | None = None
+    constraints: RelativeConstraints | None = None
+    preferences: PlacementPreferences | None = None
+    position_preference: PositionPreference | None = None
+    construction_region: str | None = None
+    connector_requirements: ConnectorRequirements | None = None
+
+
+def find_placements(engine, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
+                    side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
+                    diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
+                    position_preference=None, suggestion_radius_ldu=24,
+                    _proposal_budget=None, _candidate_sink=None, connector_requirements=None, diagnostic_limit=0):
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        if not isfinite(suggestion_radius_ldu) or not 0 <= suggestion_radius_ldu <= 80:
+            raise ValueError('Suggestion radius must be between 0 and 80 LDU')
+        search_diagnostics.validate_budget(diagnostic_limit, search_diagnostics.MAX_EXAMPLES, 'diagnostic_limit')
+        samples = search_diagnostics.RejectionSamples(diagnostic_limit) if diagnostic_limit else None
+        options = SearchOptions(
+            side_studs_only=side_studs_only, placement_filter=placement_filter, anchor_intent=anchor_intent,
+            frame_filter=frame_filter, constraints=constraints, preferences=preferences,
+            position_preference=position_preference, construction_region=construction_region,
+            connector_requirements=connector_requirements)
+        result = search(engine, model_id, model, part_id, color, anchor_id, limit, options,
+                        diagnostic_target=diagnostic_target, diagnostic_radius=diagnostic_radius,
+                        pose_budget=_pose_budget, proposal_budget=_proposal_budget,
+                        candidate_sink=_candidate_sink, rejection_samples=samples)
+        # Only a completed failed exact-origin search gets a separate, bounded
+        # advisory retry. Never relax other hard requirements or cache these poses.
+        if (suggestion_radius_ldu and diagnostic_target is None and _pose_budget is None
+                and _proposal_budget is None and _candidate_sink is None and result.get('complete')
+                and not result['candidates'] and 'search' in result):
+            suggest_nearby_origin(engine, model_id, model, part_id, color, anchor_id,
+                                  options, suggestion_radius_ldu, result)
+        if samples is not None:
+            def diagnose(pose):
+                return engine.diagnose_placement(model_id, expected_revision, part_id, color,
+                    position_ldu=pose.translation, rotation_ldraw=pose.rotation, anchor_id=anchor_id,
+                    side_studs_only=side_studs_only, placement_filter=placement_filter, frame_filter=frame_filter,
+                    constraints=constraints, anchor_intent=anchor_intent, construction_region=construction_region,
+                    connector_requirements=connector_requirements, owner=owner,
+                    diagnostic_blocker_budget=search_diagnostics.SAMPLE_EXTRA_COLLISION_CHECKS)
+            origin = None
+            if result.get('relaxed_filter') == 'position_ldu':
+                origin = placement_filter.position_ldu
+            elif result.get('relaxed_filter') == 'position_frame_ldu':
+                origin = tuple(model.reference_frame.origin_ldu[i] + sum(v*axis[i] for v,axis in
+                    zip(frame_filter.position, model.reference_frame.vectors)) for i in range(3))
+            info = engine.mechanics.info(engine._geometry_id(model,part_id))
+            profile = search_diagnostics.profile_summary(engine.mechanics, info, part_id in model.mold_references)
+            result['explanation'] = search_diagnostics.explain_search(
+                result, samples, diagnose, profile, model.reference_frame, origin)
+            result['explanation']['anchor_profiles'] = search_diagnostics.anchor_profiles(
+                engine.mechanics, model, profile, anchor_id, connector_requirements)
+        return result
+
+
+def suggest_nearby_origin(engine, model_id, model, part_id, color, anchor_id, options, radius, result):
+    raw, frame = options.placement_filter, options.frame_filter
+    raw_position = raw.position_ldu if raw else None
+    frame_position = frame.position if frame else None
+    # If both coordinate constraints are present do not guess which to relax.
+    if (raw_position is None) == (frame_position is None):
+        return
+    position = raw_position if raw_position is not None else frame_position
+    if any(v is None for v in position):
+        return
+    if raw_position is not None:
+        options = replace(options, placement_filter=replace(raw, position_ldu=None))
+    else:
+        reference = model.reference_frame
+        position = tuple(reference.origin_ldu[i] + sum(v*axis[i] for v,axis in
+            zip(position, reference.vectors)) for i in range(3))
+        options = replace(options, frame_filter=replace(frame, position=None))
+    nearby = search(engine, model_id, model, part_id, color, anchor_id, MAX_DIAGNOSTIC_SUGGESTIONS, options,
+                    diagnostic_target=Pose.from_ldraw(position, ROTATIONS[0]), diagnostic_radius=radius)
+    result['suggestions'] = nearby.pop('candidates')
+    result['suggestion_search'] = nearby
+    result['relaxed_filter'] = 'position_ldu' if raw_position is not None else 'position_frame_ldu'
+
+
+def _candidate_row(model, options, identified, option, contacts, connection_types, hinge_angles, connector_report):
+    pose = option.proposal.pose
+    row = {**identified, 'position_ldu': pose.translation,
+           'quarter_turns': quarter_turns(pose), 'rotation_ldraw': pose.rotation,
+           'contacts': contacts, 'checks': checks(connection_types), 'hinge_angles_deg': hinge_angles}
+    if connector_report is not None:
+        row['connector_requirements'] = connector_report
+    if option.anchor_alignment is not None:
+        row['anchor_alignment'] = option.anchor_alignment
+    if option.constraints is not None:
+        row['constraints'] = option.constraints
+    if options.position_preference is not None:
+        row['position_distance_ldu'] = options.position_preference.distance(model.reference_frame, pose)
+    if options.preferences is not None:
+        row['preference_rank'] = option.preference_rank
+    if model.reference_frame is not None:
+        row.update(model.reference_frame.pose_data(pose))
+    return row
+
+
+def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20, options=SearchOptions(), *,
+           diagnostic_target=None, diagnostic_radius=40, pose_budget=None, proposal_budget=None,
+           candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64):
+    """Search an authorized current or isolated trial model; caller holds lock."""
+    engine._inventory_rules.part(model, part_id, color)
+    if options.frame_filter is not None and model.reference_frame is None:
+        raise ValueError('Set the model reference frame before using frame filters')
+    if not model.pieces:
+        raise ValueError('Seed the model before searching')
+    if not 1 <= limit <= max_results:
+        raise ValueError(f'Limit must be between 1 and {max_results}')
+    if anchor_id is None:
+        anchors = model.index.all() if anchors_override is None else anchors_override
+    else:
+        anchor = model.index.get(anchor_id)
+        if anchor is None:
+            raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
+        anchors = [anchor]
+    filters = PreparedPlacementFilters.prepare(
+        model.reference_frame, model.index,
+        lambda: engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)), anchor_id,
+        side_studs_only=options.side_studs_only, placement_filter=options.placement_filter,
+        frame_filter=options.frame_filter, anchor_intent=options.anchor_intent, constraints=options.constraints)
+    required = connector_rules.prepare(engine.mechanics, model, engine._inventory_rules, part_id,
+                options.connector_requirements, anchor_id=anchor_id, side_studs_only=options.side_studs_only,
+                top_anchor=filters.top_anchor)
+    if required is not None and anchor_id is None:
+        target_ids = {row.target_instance_id for row in required.guard.requirements}
+        anchors = [a for a in anchors if a.key in target_ids]
+    region = construction_space.prepare(model,options.construction_region)
+    space = model.construction_space
+    space_active = space is not None and (space.envelope is not None or space.reserved or region is not None)
+    space_bounds = engine.mechanics.info(engine._geometry_id(model,part_id)).shape.bounds if space_active else None
+    if options.preferences is not None:
+        moving_bounds = engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)).shape.bounds
+        options.preferences.prepare(model.reference_frame, moving_bounds)
+    if (shortage := engine._inventory_search_result(model, part_id, color, 1)) is not None:
+        return shortage
+    if options.position_preference is not None:
+        options.position_preference.validate_frame(model.reference_frame)
+    ranked_search = options.preferences is not None or diagnostic_target is not None or options.position_preference is not None
+    proposal_limit = proposal_budget
+    pose_budget = MAX_POSES if pose_budget is None else pose_budget
+    proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active or required is not None else None
+    if proposal_limit is not None:
+        proposal_budget = proposal_limit
+    ranking = PlacementRanking(model.reference_frame, options.position_preference, diagnostic_target)
+
+    found = []
+    rejected = Counter()
+    filtered_by = Counter()
+    budget_reached = proposal_budget_reached = False
+    proposals_seen = checked = 0
+
+    def eligible():
+        nonlocal proposals_seen, proposal_budget_reached
+        proposals = engine.mechanics.typed_proposals(
+            engine._inventory_rules.geometry_id(model, part_id), anchors,
+            side_studs_only=options.side_studs_only, include_reverse=filters.top_anchor is None)
+        if proposal_limit is not None:
+            # No uncounted look-ahead in a shared multi-part budget.
+            proposals = islice(proposals, proposal_budget)
+        for proposal in proposals:
+            pose = proposal.pose
+            # Preserve the existing single-part ranked look-ahead.
+            if proposal_limit is None and proposal_budget is not None and proposals_seen == proposal_budget:
+                proposal_budget_reached = True
+                break
+            proposals_seen += 1
+            if proposal_limit is not None and proposals_seen == proposal_budget:
+                # Conservative at the exact cap: exhaustion is not known.
+                proposal_budget_reached = True
+            if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
+                filtered_by['diagnostic_radius'] += 1
+                if rejection_samples is not None:
+                    rejection_samples.observe('filter','diagnostic_radius',pose)
+                continue
+            matched = filters.evaluate(pose)
+            if matched.failed:
+                filtered_by[matched.failed[0]] += 1
+                if rejection_samples is not None:
+                    rejection_samples.observe('filter',matched.failed[0],pose)
+                continue
+            if space_active and (failure := construction_space.violation(space,model.reference_frame,pose,space_bounds,region)):
+                filtered_by[failure['reason']] += 1
+                if rejection_samples is not None:
+                    rejection_samples.observe('filter',failure['reason'],pose)
+                continue
+            if required is not None and not required.may_match(pose):
+                filtered_by['required_connectors'] += 1
+                if rejection_samples is not None:
+                    rejection_samples.observe('filter','required_connectors',pose)
+                continue
+            preference_rank = () if options.preferences is None else options.preferences.rank(
+                model.reference_frame, pose, moving_bounds)
+            yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
+
+    # Consider the most promising eligible poses before spending the
+    # expensive mechanical-check budget; bounded heap, stable ties.
+    ranked = eligible()
+    if ranked_search:
+        ranked = nsmallest(pose_budget + 1, ranked, key=ranking.precheck_key)
+    for option in ranked:
+        pose = option.proposal.pose
+        if checked == pose_budget:
+            budget_reached = True
+            break
+        checked += 1
+        trace = {} if diagnostic_target is not None else None
+        (contacts, collision, connection_types, hinge_angles), connector_report = connector_rules.verify(
+            engine.mechanics, engine._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
+            side_anchor=anchor_id if options.side_studs_only else None, top_anchor=filters.top_anchor, evidence=trace)
+        reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
+                                      options.side_studs_only, evidence=trace)
+        if reason:
+            rejected[reason] += 1
+            if rejection_samples is not None:
+                rejection_samples.observe('mechanical',reason,pose)
+        elif connector_report is not None and not connector_report['satisfied']:
+            rejected['required_connector_missing'] += 1
+            if rejection_samples is not None:
+                rejection_samples.observe('mechanical','required_connector_missing',pose)
+        else:
+            found.append((option, contacts, connection_types, hinge_angles, connector_report))
+
+    found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
+    guard = required.guard if required is not None else None
+    candidates = []
+    for option, contacts, connection_types, hinge_angles, connector_report in found[:limit]:
+        pose = option.proposal.pose
+        identity = (model_id, model.revision, part_id, color, pose)
+        key = repr(identity if guard is None else (*identity, guard)).encode()
+        candidate_id = sha256(key).hexdigest()
+        if diagnostic_target is None:
+            sink = model.candidates if candidate_sink is None else candidate_sink
+            sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles,
+                                       connector_guard=guard)
+        identified = ({'placement_id': candidate_id} if diagnostic_target is None
+                      else {'distance_ldu': ranking.target_key(pose)[0]})
+        candidates.append(_candidate_row(model, options, identified, option, contacts, connection_types,
+                                         hinge_angles, connector_report))
+    return {
+        **engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id),
+        'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
+        'filtered_out': sum(filtered_by.values()),
+        'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
+        'truncated_by': ('pose_budget' if budget_reached else 'proposal_budget' if proposal_budget_reached
+                         else 'result_limit' if len(found) > limit else None),
+        'search': {
+            'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
+            'checked': checked, 'verified': len(found),
+            'pose_budget': pose_budget,
+            'proposal_budget': proposal_budget,
+            'truncation_reasons': [reason for reason, active in (
+                ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
+                ('result_limit', len(found) > limit)) if active],
+        },
+        **({'diagnostic': ('search_incomplete' if budget_reached or proposal_budget_reached
+                           else 'all_proposals_filtered' if proposals_seen and not checked
+                           else 'no_verified_placement')} if not candidates else {}),
+    }

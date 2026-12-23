@@ -3,6 +3,7 @@ from math import isfinite
 
 from app.connect.spatial import placed_box
 
+from .edit_validation import evaluate_transform
 from .part_transform import SnapTransform
 from .submodels import MAX_SUBMODEL_CHECKS, MAX_SUBMODEL_PROPOSALS
 
@@ -29,7 +30,7 @@ def evaluate(engine, model, members, pivot, target):
     """Apply one rigid delta; replay using the shared exact validator."""
     delta = target.compose(pivot.pose.inverse())
     poses = {} if target == pivot.pose else {p.id: delta.compose(p.pose) for p in members}
-    result, rebuilt, trial = engine._evaluate_transform(model, poses)
+    result, rebuilt, trial = evaluate_transform(engine, model, poses)
     if result['valid'] and result['changes']:
         member_ids = {p.id for p in members}
         replayed = {p.id:p for p in rebuilt if p.id in member_ids}

@@ -57,7 +57,7 @@ class SearchDiagnosticsTest(unittest.TestCase):
         e = Engine(self.mechanics)
         m = e.create_model(inventory={'3020':1,'3024':1,'2780':1,'3023':0})['model_id']
         a = e.seed_part(m,0,'3020')['instance_id']
-        with patch('lego_engine.engine.MAX_POSES',1):
+        with patch('lego_engine.placement_search.MAX_POSES',1):
             result = e.find_placements(m,1,'3024',anchor_id=a,diagnostic_limit=2)
             self.assertTrue(result['explanation']['work_budget_exhausted'])
             self.assertFalse(result['complete'])

@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import placement_search
+from .placement_search import SearchOptions
 from .model_frame import FrameFilter
 from . import construction_space
 from .placement_intent import AnchorIntent, TopRegion
@@ -128,6 +130,8 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
         truncation.add('part_budget')
     rows = rows[:budget.max_parts]
     candidates, sink, rejected, filtered = [], {}, Counter(), Counter()
+    anchor_id = options.pop('anchor_id')
+    requirements = SearchOptions(**options)
     seen = checks = attempted = verified = 0
     for i, row in enumerate(rows):
         if seen >= budget.max_proposals or checks >= budget.max_checks:
@@ -143,9 +147,9 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
         proposal_allowance = max(1, (budget.max_proposals-seen)//remaining_rows)
         color = row.get('color', part.color if part.color is not None else 16)
         attempted += 1
-        result = engine._find_placements(model_id, model, row['part_id'], color, limit=limit,
-                                        **options, _pose_budget=pose_allowance,
-                                        _proposal_budget=proposal_allowance, _candidate_sink=sink)
+        result = placement_search.search(engine, model_id, model, row['part_id'], color, anchor_id, limit,
+                                         requirements, pose_budget=pose_allowance,
+                                         proposal_budget=proposal_allowance, candidate_sink=sink)
         if 'search' not in result:
             rejected[result.get('diagnostic','part_unavailable')] += 1
             continue

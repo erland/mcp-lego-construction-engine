@@ -1,0 +1,284 @@
+"""Atomic changes to mounted pieces and submodels, and undoing them."""
+from dataclasses import replace
+
+from app.connect import Pose
+
+from . import joint_edit, submodels, submodel_transform, swing
+from .part_transform import MAX_CHANGES, SnapTransform
+from .edit_validation import evaluate_edits, evaluate_transform, snap_transform
+
+
+def transform_parts(engine, model_id, expected_revision, changes, *, dry_run=False, owner=None):
+    """Validate requested final poses in a private index before a single revision commit."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        if model.reference_frame is None:
+            raise ValueError('Set the model reference frame before transforming parts')
+        ids = [change.instance_id for change in changes]
+        if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
+            raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
+        by_id = {p.id:p for p in model.pieces}
+        if any(instance not in by_id for instance in ids):
+            raise ValueError('Unknown transform instance')
+        changes = [c.with_geometry_center(model.index.get(c.instance_id).shape.bounds)
+                   if any(c.angles) and c.pivot_local_ldu is None else c for c in changes]
+        poses = {c.instance_id:c.pose(model.reference_frame, by_id[c.instance_id].pose) for c in changes}
+        result, rebuilt, trial = evaluate_transform(engine, model, poses)
+        snaps = {c.instance_id:c.snap for c in changes if c.snap is not None}
+        def resolved(rows):
+            by_instance = {row['instance_id']:row for row in rows}
+            return [c.resolved(model.reference_frame, by_id[c.instance_id].pose,
+                               by_instance[c.instance_id]['position_ldu'])
+                    for c in changes if c.instance_id in by_instance]
+        if not result['valid']:
+            if snaps:
+                result, rebuilt, trial = snap_transform(engine, model, poses, snaps, result)
+            else:
+                # An exact rotation never silently snaps. Offer a fully
+                # validated nearby correction on any frame axis.
+                suggestions = {c.instance_id:SnapTransform(axes=['right','up','forward']) for c in changes
+                               if any(c.angles) and c.translate_frame_ldu is None
+                               and c.translate_studs is None}
+                if suggestions:
+                    suggestion, _, _ = snap_transform(engine, model, poses, suggestions, result)
+                    result['suggestion_search'] = {
+                        'axes':['right','up','forward'], 'max_distance_ldu':20,
+                        **suggestion['snap']}
+                    if suggestion['valid']:
+                        result['suggested_transform'] = resolved(suggestion['changes'])
+                    elif suggestion['diagnostic']['reason'] == 'ambiguous_snap':
+                        result['suggested_alternatives'] = [resolved(a['changes']) for a in suggestion['alternatives']]
+        elif snaps:
+            result['snap'] = {'complete':True, 'adjustments':[]}
+        if snaps and result['valid']:
+            result['resolved_changes'] = resolved(result['changes'])
+        elif snaps and 'alternatives' in result:
+            for alternative in result['alternatives']:
+                alternative['resolved_changes'] = resolved(alternative['changes'])
+        if result['valid']:
+            pivots = {c.instance_id:c.pivot_local_ldu for c in changes if any(c.angles)}
+            for row in result['changes']:
+                instance = row['instance_id']
+                if instance in pivots:
+                    pivot = pivots[instance]
+                    final_pose = Pose.from_ldraw(row['position_ldu'], row['rotation_ldraw'])
+                    row.update(pivot_local_ldu=pivot,
+                               previous_pivot_position_ldu=by_id[instance].pose.point(pivot),
+                               pivot_position_ldu=final_pose.point(pivot))
+        if not result['valid'] or dry_run or not result['changes']:
+            return result
+        model.transform_undo = engine._registry.piece_rows(model.pieces)
+        model.pieces, model.index = rebuilt, trial
+        return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
+def replace_parts(engine, model_id, expected_revision, changes, *, dry_run=False, owner=None):
+    """Atomically replace part IDs/colors, preserving instance IDs and poses."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        ids = [change.instance_id for change in changes]
+        if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
+            raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
+        by_id = {p.id:p for p in model.pieces}
+        if any(instance not in by_id for instance in ids):
+            raise ValueError('Unknown replacement instance')
+        edits = {}
+        for change in changes:
+            old = by_id[change.instance_id]
+            part_id = old.part_id if change.part_id is None else change.part_id
+            color = old.color if change.color is None else change.color
+            engine._inventory_rules.part(model, part_id, color)
+            if (part_id, color) != (old.part_id, old.color):
+                edits[old.id] = replace(old, part_id=part_id, color=color)
+        # Check net stock of the entire final assembly, not intermediate edits.
+        stock = engine._inventory_rules.stock(model)
+        if stock is not None:
+            used = engine._inventory_rules.usage(model, (edits.get(p.id, p) for p in model.pieces))
+            for key, count in sorted(used.items()):
+                available = stock.get(key, 0)
+                if count > available:
+                    return {'revision':model.revision, 'valid':False, 'applied':False,
+                            'changes':[], 'diagnostic':{'reason':'insufficient_inventory',
+                            **engine._inventory_rules.stock_fields(key), 'required_total':count, 'available_total':available}}
+        result, rebuilt, trial = evaluate_edits(engine, model, edits, replacement=True)
+        if not result['valid'] or dry_run or not result['changes']:
+            return result
+        model.transform_undo = engine._registry.piece_rows(model.pieces)
+        model.pieces, model.index = rebuilt, trial
+        return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
+def group_members(model, group_id):
+    if group_id not in model.submodels:
+        raise ValueError('Unknown mounted submodel')
+    members = submodels.group_memberships(model.submodels, model.pieces).get(group_id, [])
+    if not members:
+        raise ValueError('Mounted submodel has no pieces')
+    return members
+
+
+def group_undo_state(engine, model, group_id, kind, members):
+    return {'kind': kind, 'submodel_id': group_id, 'instance_ids': [p.id for p in members],
+            'pieces': engine._registry.piece_rows(model.pieces),
+            'submodels': {key: dict(value) for key,value in model.submodels.items()}}
+
+
+def transform_submodel(engine, model_id, expected_revision, submodel_id, transform, *, dry_run=False, owner=None):
+    """Apply one rigid delta to the mounted group, replaying all affected pieces."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        members = group_members(model, submodel_id)
+        if model.reference_frame is None:
+            raise ValueError('Set the model reference frame before transforming submodels')
+        result, rebuilt, trial = submodel_transform.correct(engine,model,members,transform)
+        result.update(submodel_id=submodel_id, instance_ids=[p.id for p in members])
+        if not result['valid'] or not result['changes']:
+            return result
+        if dry_run:
+            return result
+        model.transform_undo = group_undo_state(engine, model, submodel_id, 'submodel_transform', members)
+        model.pieces, model.index = rebuilt, trial
+        return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
+def detach_submodel(engine, model_id, expected_revision, submodel_id, *, dry_run=False, owner=None):
+    """Remove the entire group only when the remaining assembly still validates."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        members = group_members(model, submodel_id)
+        removed = frozenset(p.id for p in members)
+        result, rebuilt, trial = evaluate_edits(engine, model, {}, removed=removed)
+        result.update(submodel_id=submodel_id, instance_ids=[p.id for p in members],
+                      piece_count=len(members))
+        if not result['valid']:
+            return result
+        # Finite stock is derived from mounted pieces. No stock quantity
+        # is changed directly; deleting a group releases precisely its usage.
+        if engine._inventory_rules.stock(model) is not None:
+            result['released_inventory'] = [{**engine._inventory_rules.stock_fields(key), 'quantity': count}
+                for key,count in sorted(engine._inventory_rules.usage(model, members).items())]
+        if dry_run:
+            return result
+        model.transform_undo = group_undo_state(engine, model, submodel_id, 'submodel_detach', members)
+        model.pieces, model.index = rebuilt, trial
+        for group in submodels.subtree(model.submodels, submodel_id):
+            del model.submodels[group]
+        return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
+def submodel_transform_preview_snapshot(engine, model_id, expected_revision, submodel_id, transform, *, owner=None):
+    with engine.lock:
+        result = engine.transform_submodel(model_id, expected_revision, submodel_id, transform,
+                                         dry_run=True, owner=owner)
+        if not result['valid']:
+            return result, None
+        base = engine.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+        rows = {r['instance_id']:r for r in result['changes']}
+        base['pieces'] = [{**p, **{k:r[k] for k in ('position_ldu','rotation_ldraw')}}
+                          if (r:=rows.get(p['instance_id'])) else p for p in base['pieces']]
+        return result, base
+
+
+def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg,
+                    *, fixed_side='auto', dry_run=False, owner=None):
+    """Pose a jointed piece and carry everything mounted on its moving half."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        plan = joint_edit.plan(engine, model, instance_id, angle_deg, fixed_side)
+        if 'reason' in plan:
+            return {'revision': model.revision, 'valid': False, 'applied': False,
+                    'diagnostic': {'instance_id': instance_id, **plan}}
+        return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
+                                joint_angle_deg=plan['angle'], fixed_side=plan['fixed_side'])
+
+
+def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id, rotate_deg,
+                *, axis_ldraw=None, dry_run=False, owner=None):
+    """Turn a group of parts about the joint it shares with another part."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        plan = swing.plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw)
+        if 'reason' in plan:
+            return {'revision': model.revision, 'valid': False, 'applied': False,
+                    'diagnostic': {'instance_id': instance_id, **plan}}
+        return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
+                                axis_ldraw=plan['axis'], pivot_ldu=plan['pivot'])
+
+
+def apply_plan(engine, model_id, model, plan, dry_run, **details):
+    result, rebuilt, trial = evaluate_edits(engine, model, plan['edits'])
+    result.update(details, carried_instance_ids=plan['carried'])
+    if not result['valid'] or dry_run or not result['changes']:
+        return result
+    model.transform_undo = engine._registry.piece_rows(model.pieces)
+    model.pieces, model.index = rebuilt, trial
+    return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied': True}
+
+
+def undo(engine, model_id, expected_revision, *, owner=None):
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        if isinstance(model.transform_undo, dict):
+            record = model.transform_undo
+            snapshot = {**engine._registry.snapshot(model), 'pieces':record['pieces'],
+                        'submodels':record['submodels'], 'transform_undo':None}
+            restored = engine._registry.restore(model.owner, model.revision, snapshot)
+            model.pieces, model.index, model.submodels = restored.pieces, restored.index, restored.submodels
+            return {'undone':record['kind'], 'submodel_id':record['submodel_id'],
+                    'instance_ids':record['instance_ids'], **engine._registry.changed(model_id, model)}
+        if model.transform_undo is not None:
+            snapshot = {**engine._registry.snapshot(model), 'pieces':model.transform_undo, 'transform_undo':None}
+            restored = engine._registry.restore(model.owner, model.revision, snapshot)
+            pairs = list(zip(restored.pieces, model.pieces))
+            replacement = any((old.part_id, old.color) != (current.part_id, current.color)
+                              for old, current in pairs)
+            ids = [old.id for old, current in pairs
+                   if ((old.part_id, old.color, old.pose, old.joint_angle)
+                       != (current.part_id, current.color, current.pose, current.joint_angle))]
+            model.pieces, model.index = restored.pieces, restored.index
+            return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **engine._registry.changed(model_id, model)}
+        if not model.pieces:
+            raise ValueError('Model is empty')
+        last = model.pieces[-1]
+        if last.submodel_id:
+            group = list(submodels.lineage(model.submodels, last.submodel_id))[-1]
+            groups = submodels.subtree(model.submodels, group)
+            removed = []
+            while model.pieces and model.pieces[-1].submodel_id in groups:
+                piece = model.pieces.pop()
+                model.index.remove(piece.id)
+                removed.append(piece.id)
+            for child in groups:
+                del model.submodels[child]
+            return {'undone':'submodel', 'submodel_id':group, 'instance_ids':list(reversed(removed)),
+                    **engine._registry.changed(model_id, model)}
+        if last.build_step_id:
+            removed = []
+            while model.pieces and model.pieces[-1].build_step_id == last.build_step_id:
+                piece = model.pieces.pop()
+                model.index.remove(piece.id)
+                removed.append(piece.id)
+            return {'undone': 'build_step', 'build_step_id': last.build_step_id,
+                    'instance_ids': list(reversed(removed)), **engine._registry.changed(model_id, model)}
+        piece = model.pieces.pop()
+        model.index.remove(piece.id)
+        return {'instance_id': piece.id, **engine._registry.changed(model_id, model)}
+
+
+def transform_preview_snapshot(engine, model_id, expected_revision, alternatives, *, owner=None):
+    """Use actual dry-run rows to produce detached validated snapshots."""
+    with engine.lock:
+        engine._registry.get(model_id, expected_revision, owner=owner)
+        if not 1 <= len(alternatives) <= 4:
+            raise ValueError('Provide one to four transform alternatives')
+        base = engine.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
+        results = []
+        for changes in alternatives:
+            result = engine.transform_parts(model_id,expected_revision,changes,dry_run=True,owner=owner)
+            updated = None
+            if result['valid']:
+                rows = {r['instance_id']:r for r in result['changes']}
+                updated = {**base, 'pieces':[{**p, **{k:r[k] for k in ('position_ldu','rotation_ldraw')}
+                    } if (r:=rows.get(p['instance_id'])) else p for p in base['pieces']]}
+            results.append((result,updated))
+        return base, results

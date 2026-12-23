@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 
+from .placement_report import quarter_turns
 from . import joints
 
 from . import construction_space
@@ -154,7 +155,7 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
         placement_id = sha256(repr((model_id, parent.revision, candidate)).encode()).hexdigest()
         parent.submodel_candidates[placement_id] = candidate
         base['candidates'].append({'placement_id': placement_id, 'position_ldu': pose.translation,
-            'rotation_ldraw': pose.rotation, 'quarter_turns': engine._quarter_turns(pose),
+            'rotation_ldraw': pose.rotation, 'quarter_turns': quarter_turns(pose),
             'anchor_id': anchor_id, 'contacts': contacts, 'piece_count': len(source.pieces),
             'checks': {'collision': 'verified', 'internal_contacts': 'verified',
                        'external_contact': 'verified', 'assembly_path': 'unknown', 'physical_build': 'not_tested'},

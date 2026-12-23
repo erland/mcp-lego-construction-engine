@@ -7,6 +7,8 @@ from math import isfinite
 
 from app.connect.spatial import placed_box
 
+from . import placement_search
+from .placement_search import SearchOptions
 from .placement_validation import PlacementFilter
 from .preview import preview_snapshot, rigid_rows
 
@@ -107,10 +109,10 @@ def placements(engine, model_id, expected_revision, part_id, color, point, *, ow
         box = (tuple(v - r for v, r in zip(point, reach)), tuple(v + r for v, r in zip(point, reach)))
         # Only parts that a placement inside the box could touch can anchor it.
         anchors = model.index.placements_near(box, margin=side + HEIGHT_MARGIN)
-        result = engine._find_placements(
-            model_id, model, part_id, color, limit=MAX_CANDIDATES,
-            placement_filter=PlacementFilter(bounds_ldu=box),
-            _anchors=anchors, _pose_budget=POSE_BUDGET, _max_results=MAX_CANDIDATES)
+        result = placement_search.search(
+            engine, model_id, model, part_id, color, limit=MAX_CANDIDATES,
+            options=SearchOptions(placement_filter=PlacementFilter(bounds_ldu=box)),
+            anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES)
         rows = []
         for row in result['candidates']:
             pose = model.candidates[row['placement_id']].pose
