@@ -188,6 +188,20 @@ samma axel.
   klickgångjärn mellan två tandlägen) avvisar hela ändringen.
 - Endast slutläget kontrolleras, inte rörelsen dit.
 
+**Tappar och fingrar.** Armbitarna (kategorin `Arm`, till exempel `3612`,
+`6048`) sitter ihop med varandra och med `30230`/`30231`. Följande tappleder
+har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
+`swing_parts`:
+
+| Hållare | Vridbar del |
+| --- | --- |
+| dörrkarm `60596` | dörrarna `60616a`, `60616b`, `60621`, `60623` |
+| fönster `3853` | luckorna `3856`, `145` |
+| takhållare `4315`, `4214` | biltaken `4213`, `2349a`, `2349b` och vindrutorna `2620`, `960` |
+
+Andra dörr- och fönsterfamiljer (till exempel fönsterrutor till `60593`,
+dörrarna `3189` och `3861`) har inga fästen ännu.
+
 **Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
 kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
 begränsar hur långt skaftet kan luta. Skålens grepp närmast kulan räknas inte
