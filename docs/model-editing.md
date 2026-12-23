@@ -199,8 +199,10 @@ har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
 | fönster `3853` | luckorna `3856`, `145` |
 | takhållare `4315`, `4214` | biltaken `4213`, `2349a`, `2349b` och vindrutorna `2620`, `960` |
 
-Andra dörr- och fönsterfamiljer (till exempel fönsterrutor till `60593`,
-dörrarna `3189` och `3861`) har inga fästen ännu.
+Dörrar med knopp upptill och fäste nedtill (till exempel `3189`, `3821`,
+`3861b`) behöver inget eget ledfäste: montera dem på valfri knopp och vrid med
+`swing_parts`. Dörrar som hängs inuti en karm utanför tabellen, och
+fönsterrutorna till `60593`, stöds inte ännu.
 
 **Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
 kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
