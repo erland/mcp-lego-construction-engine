@@ -865,11 +865,15 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
     def swing_parts(model_id: str, expected_revision: int, instance_id: str,
                     on_instance_id: str,
                     rotate_deg: Annotated[float, Field(ge=-360, le=360)],
-                    dry_run: bool = False) -> dict[str, object]:
+                    dry_run: bool = False,
+                    axis_ldraw: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None
+                    ) -> dict[str, object]:
         """Turn parts about the joint between two touching parts.
 
         Works for bars in clips, click hinges, swivel and tilt hinges,
-        turntables and a part held by one stud. instance_id is the part at the
+        turntables, ball joints and a part held by one stud. A ball joint turns
+        about any line, so give axis_ldraw (a direction through the ball) for
+        it; omit it for every other joint. instance_id is the part at the
         joint that moves; on_instance_id is the part it touches that stays.
         Everything mounted on the moving part follows, including further hinges
         on the same axis. rotate_deg is relative to the current pose, positive
@@ -881,7 +885,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         reverts it. For a one-piece hinge such as 73983 use set_joint_angle.
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
-                                  rotate_deg, dry_run=dry_run, owner=owner())
+                                  rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,

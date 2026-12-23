@@ -87,6 +87,36 @@ class Swing(unittest.TestCase):
         self.assertEqual(engine.swing_parts(model, 6, lid, top, 30)['diagnostic']['reason'], 'joint_bridged')
         self.assertEqual(engine.swing_parts(model, 6, lid, near, 30)['diagnostic']['reason'], 'not_connected')
 
+    def test_ball_joint_turns_about_any_axis_and_carries_parts(self):
+        engine, model, socket, ball = self.pair('3730', '3731', 'ball')
+        rider = self.add(engine, model, 2, '3024', ball,
+                         lambda c, m: {x['instance_id'] for x in m} == {ball})
+        before = self.poses(engine, model)
+        missing = engine.swing_parts(model, 3, ball, socket, 30)
+        self.assertEqual(missing['diagnostic']['reason'], 'ball_joint_needs_axis')
+        for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]):
+            with self.subTest(axis=axis):
+                turned = engine.swing_parts(model, 3, ball, socket, 20, axis_ldraw=axis, dry_run=True)
+                self.assertTrue(turned['valid'], turned)
+                self.assertEqual(turned['carried_instance_ids'], [rider])
+        self.assertTrue(engine.swing_parts(model, 3, ball, socket, 25, axis_ldraw=[1, 1, 1])['applied'])
+        # More parts can be mounted on the askew half.
+        self.assertTrue(engine.find_placements(model, 4, '3024', anchor_id=rider)['candidates'])
+        self.assertTrue(engine.swing_parts(model, 4, ball, socket, -25, axis_ldraw=[1, 1, 1])['applied'])
+        for key, (position, rotation) in self.poses(engine, model).items():
+            for value, old in zip((*position, *rotation), (*before[key][0], *before[key][1])):
+                self.assertAlmostEqual(value, old, places=6)
+
+    def test_friction_slot_limits_the_lean_and_axis_is_only_for_balls(self):
+        engine, model, socket, ball = self.pair('14418', '14417', 'ball')
+        self.assertTrue(engine.swing_parts(model, 2, ball, socket, 30, axis_ldraw=[0, 1, 0],
+                                           dry_run=True)['valid'])
+        self.assertFalse(engine.swing_parts(model, 2, ball, socket, 30, axis_ldraw=[1, 0, 0],
+                                            dry_run=True)['valid'])
+        engine, model, base, top = self.pair('3680', '3679', 'hinge')
+        refused = engine.swing_parts(model, 2, top, base, 30, axis_ldraw=[1, 0, 0])
+        self.assertEqual(refused['diagnostic']['reason'], 'axis_only_for_ball_joints')
+
     def test_two_studs_lock_and_one_stud_turns(self):
         for part, studs, reason in (('3023', 2, 'joint_locked'), ('3024', 1, None)):
             with self.subTest(part=part):
