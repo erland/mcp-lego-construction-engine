@@ -36,11 +36,18 @@ def design_candidates(mechanics, identifier):
     return sorted(candidates)
 
 
+# Reviewed links that the LDraw headers lack. Rebrickable gives no LDraw number
+# for the flower, and LDraw's plain 3741 is the obsolete file that 3741a replaced.
+REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742'}
+
+
 def references(mechanics, source, identifier):
     if source == 'ldraw':
         identifier = identifier.removesuffix('.dat')
         return [identifier] if (fullmatch(r'[a-z0-9][a-z0-9_-]*', identifier)
                                 and (mechanics.root / 'parts' / f'{identifier}.dat').is_file()) else []
+    if source in ('rebrickable', 'design') and (part := REVIEWED_REBRICKABLE.get(identifier)):
+        return [part] if (mechanics.root / 'parts' / f'{part}.dat').is_file() else []
     if source == 'design':
         return design_candidates(mechanics, identifier)
     return sorted(mechanics.external_ids.get((source, identifier), ()))
