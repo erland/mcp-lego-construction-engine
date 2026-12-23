@@ -10,11 +10,15 @@ from app.connect.walk import read_file, short_name
 
 SINGLE, DOUBLE = DATA['families']['click']
 CLICK_KINDS = frozenset({SINGLE, DOUBLE})
+# Arm sockets model their detents on the side walls instead of as finger
+# primitives. They click in the same positions as these finger-modelled halves.
+ARM_VARIANTS = {'clh5.dat': 'clh4.dat', 'clh14.dat': 'clh10.dat'}
 
 
 @lru_cache(maxsize=32)
 def click_angles(root, source):
     """Read the actual teeth on the double half; missing teeth give no angle."""
+    source = ARM_VARIANTS.get(source, source)
     half = DATA['halves'].get(source)
     if half is None or half['kind'] != DOUBLE:
         return ()

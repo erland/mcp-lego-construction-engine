@@ -80,6 +80,11 @@ class ManualBuilder:
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button>'
+            '<button type="button" data-action="joint" aria-pressed="false" title="L">Vrid led</button>'
+            '<button type="button" data-action="turnback" title="," disabled>↺ −22,5°</button>'
+            '<button type="button" data-action="turnforward" title="." disabled>↻ +22,5°</button>'
+            '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
+            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select>'
             '<button type="button" data-action="reset">Återställ vy</button></div></div></section>'
             '<p>Välj del och färg och klicka på den del du vill bygga på. Dra för att vrida, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
@@ -149,6 +154,9 @@ class ManualBuilder:
             elif action == 'seed':
                 result = self.engine.seed_part(model_id, revision, field('part'),
                                                self.number(field('color')), owner=owner)
+            elif action == 'turn':
+                result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
+                                           float(field('degrees')), field('axis'), owner=owner)
             elif action == 'undo':
                 result = self.engine.undo(model_id, revision, owner=owner)
             else:

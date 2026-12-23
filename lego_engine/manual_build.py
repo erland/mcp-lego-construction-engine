@@ -8,7 +8,7 @@ from math import isfinite
 from app.connect.spatial import placed_box
 
 from .placement_validation import PlacementFilter
-from .preview import preview_snapshot
+from .preview import preview_snapshot, rigid_rows
 
 # A step or click only looks at a small box, so these can exceed the MCP limits.
 MAX_CANDIDATES = 256
@@ -29,11 +29,53 @@ def state(engine, model_id, *, owner):
     """Instance poses only; geometry is fetched once per part and colour."""
     with engine.lock:
         model = engine._model(model_id, owner=owner)
-        pieces = [{'id': p.id, 'part_id': p.part_id, 'color': p.color,
-                   'ldraw_id': engine._catalog_part(model, p.part_id).ldraw_id,
-                   'position': p.pose.translation, 'rotation': p.pose.rotation}
-                  for p in model.pieces]
+        pieces = []
+        for p in model.pieces:
+            ldraw_id = engine._catalog_part(model, p.part_id).ldraw_id
+            # A posed one-piece joint is drawn as its two halves.
+            halves = rigid_rows(engine, {'ldraw_id': ldraw_id, 'position_ldu': p.pose.translation,
+                                         'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle})
+            pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
+                           'mesh': half['ldraw_id'] if p.joint_angle else p.part_id,
+                           'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
+                          for half in halves)
         return {'revision': model.revision, 'pieces': pieces}
+
+
+AXES = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}
+REFUSALS = {
+    'collision': 'Något är i vägen i den vinkeln.',
+    'joint_angle_blocked': 'Ledens halvor tar emot i den vinkeln.',
+    'no_free_contact': 'Leden eller en del tappar fästet i den vinkeln.',
+    'joint_bridged': 'Något annat håller ihop delarna på båda sidor om leden.',
+    'joint_locked': 'Delarna sitter fast i mer än en punkt och kan inte vridas.',
+    'not_connected': 'De två delarna sitter inte ihop.',
+    'not_a_jointed_assembly': 'Delen har ingen egen led. Klicka på delen den sitter mot.',
+    'detach_from_submodel_first': 'Lossa delen från delmodellen först.',
+}
+
+
+def turn(engine, model_id, expected_revision, moving, on, degrees, axis, *, owner):
+    """Turn a joint: between two clicked parts, or inside one jointed part."""
+    if not isfinite(degrees) or abs(degrees) > 360:
+        raise ValueError('Invalid number')
+    if axis not in AXES:
+        raise ValueError('Unknown axis')
+    with engine.lock:
+        if moving == on:
+            model = engine._registry.get(model_id, expected_revision, owner=owner)
+            current = next((p.joint_angle or 0 for p in model.pieces if p.id == moving), 0)
+            result = engine.set_joint_angle(model_id, expected_revision, moving,
+                                            current + degrees, owner=owner)
+        else:
+            result = engine.swing_parts(model_id, expected_revision, moving, on, degrees, owner=owner)
+            if (result.get('diagnostic') or {}).get('reason') == 'ball_joint_needs_axis':
+                result = engine.swing_parts(model_id, expected_revision, moving, on, degrees,
+                                            axis_ldraw=AXES[axis], owner=owner)
+    if not result['valid']:
+        reason = result['diagnostic'].get('reason')
+        raise ValueError(REFUSALS.get(reason, f'Leden kan inte vridas så ({reason}).'))
+    return result
 
 
 def geometry(engine, model_id, part_id, color, *, owner):

@@ -189,4 +189,10 @@ kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
 begränsar hur långt skaftet kan luta. Skålens grepp närmast kulan räknas inte
 som krock; större vinklar kan ändå nekas som kollision.
 
-3830/3831 och 30383/30553 stöds inte ännu.
+Svängleden i `3830`/`3831` har en egen fästprofil och passar inte ihop med de
+tunnare `2429`/`2430`. Armskålarna i till exempel `30553` antas klicka i samma
+lägen som motsvarande vanliga fingrar.
+
+**Webbportalen:** välj *Vrid led* på byggsidan, klicka på delen som ska röra sig
+och sedan på delen den sitter mot (samma del igen för en hopmonterad led), och
+vrid i steg om 22,5°.
