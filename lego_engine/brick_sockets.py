@@ -17,7 +17,6 @@ from .stud_geometry import (
 )
 
 SOURCE = 'cavity:brick_grid'
-GRID_ROUNDOFF = .002
 PLANE_ROUNDOFF = .001
 
 
@@ -69,16 +68,7 @@ def augment(service, info):
     centres = lattice(info)
     if not centres:
         return info
-    # Upstream grid extraction can shift a curved bounding box by .001
-    # LDU. Restore only existing grid sockets on a proven top-stud
-    # lattice, not arbitrary offsets or native tube positions.
-    connectors = []
-    for c in info.connectors:
-        if c.kind == 'anti_stud' and c.axis[1] > .99 and c.source == 'grid':
-            matches = [p for p in centres if all(abs(a-b)<=GRID_ROUNDOFF for a,b in zip(p,c.position))]
-            if len(matches)==1:
-                c = replace(c,position=matches[0])
-        connectors.append(c)
+    connectors = list(info.connectors)
     missing = centres - {c.position for c in connectors if c.kind=='anti_stud' and c.axis[1]>.99}
     if missing:
         walker, _ = service.walker()

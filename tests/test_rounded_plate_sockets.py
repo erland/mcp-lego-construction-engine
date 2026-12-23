@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from lego_engine.connector_profiles import remove_roundoff
 from lego_engine.curved_sockets import FLAT_PLATE_SOURCE
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
@@ -14,15 +15,20 @@ from mcp_test_support import MCPScenarioTestCase, mcp_scenario
 PLATES = {
     '18980': {(x,8,-10) for x in (-30,-10,10,30)} | {(-50,8,10),(50,8,10)},
     '30357': {(0,8,40),(20,8,40),(40,8,0),(40,8,20)},
-    '30565': {(-30,8,10),(-10,8,30)},
-    '6003': {(-50,8,-10),(10,8,50)},
-    '22888': {(-30,8,30),(30,8,30)},
+    '30565': {(-30,8,10),(-10,8,30),(-10,8,10),(-10,8,-10),(10,8,10)},
+    '6003': {(-50,8,-10),(10,8,50),(-30,8,-10),(-10,8,-10),
+             (10,8,-10),(10,8,10),(10,8,30)},
+    '22888': {(-30,8,30),(30,8,30),(-50,8,10),(-30,8,-10),(-30,8,10),
+              (-10,8,10),(10,8,10),(30,8,-10),(30,8,10),(50,8,10)},
 }
 TILES = {
     '5520': {(-10,8,10),(10,8,10)},
     '67095': {(-20,8,0),(0,8,-20),(0,8,20),(20,8,0)},
     '7212': {(x,8,z) for x in (-50,50) for z in (-10,10)}
-            | {(x,8,z) for x in (-10,10) for z in (-50,50)},
+            | {(x,8,z) for x in (-10,10) for z in (-50,50)}
+            # Inner cells ringed by tubes, around the four native centre seats.
+            | {(x,8,z) for x in (-30,-10,10,30) for z in (-30,-10,10,30)
+               if max(abs(x),abs(z)) == 30},
 }
 
 
@@ -37,7 +43,7 @@ class RoundedSockets(unittest.TestCase):
     def test_partial_profiles_preserve_native_and_add_verified_seats(self):
         for part, expected in (PLATES | TILES).items():
             with self.subTest(part=part):
-                native = self.mechanics.service.info(part+'.dat').connectors
+                native = remove_roundoff(self.mechanics.service.info(part+'.dat')).connectors
                 final = self.mechanics.info(part).connectors
                 before = {c.position for c in native if underside_stud_socket(c)}
                 after = {c.position for c in final if underside_stud_socket(c)}
@@ -57,7 +63,7 @@ class RoundedSockets(unittest.TestCase):
     def test_standard_profiles_and_empty_regions(self):
         for part in ('3020','3023','35480','77850','11833','15535','66857'):
             with self.subTest(part=part):
-                native = self.mechanics.service.info(part+'.dat').connectors
+                native = remove_roundoff(self.mechanics.service.info(part+'.dat')).connectors
                 final = self.mechanics.info(part).connectors
                 self.assertEqual(set(native),set(final))
         for part, socket in [('18980',(-50,8,-10)),('18980',(50,8,-10)),
@@ -71,6 +77,15 @@ class RoundedSockets(unittest.TestCase):
                                      for c in self.mechanics.info(part).connectors))
                 exact = engine.diagnose_placement(model,1,part,position_ldu=tuple(-v for v in socket))
                 self.assertFalse(exact['valid'],exact)
+
+    def test_smooth_centre_cells_and_outline_offsets_mate(self):
+        inner={(x,8,z) for x in (-10,10) for z in (-10,10)}
+        self.assertTrue(inner <= {c.position for c in self.mechanics.info('66792').connectors
+                                  if underside_stud_socket(c)})
+        # A sticker shifts the outline; the part's own stud column wins.
+        sockets={c.position for c in self.mechanics.info('3005d01').connectors
+                 if underside_stud_socket(c)}
+        self.assertEqual(sockets,{(0,24,0)})
 
     def test_three_identical_rounded_plates(self):
         engine = Engine(self.mechanics)

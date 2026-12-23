@@ -13,6 +13,9 @@ AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
 STUD_MATES = {'stud': 'anti_stud', 'anti_stud': 'stud'}
 SHAFT_KINDS = PIN_KINDS | {'axle', 'bar'}
+ROUNDOFF = .05
+# FormBlocks accepts outlines this far (0.025 stud pitch) from whole cells.
+COLUMN_TOLERANCE = .5
 
 
 def top_stud(connector):
@@ -72,8 +75,37 @@ def capabilities(mechanics, part_id):
     return studs + tuple(sorted(shafts | hinges | wheels))
 
 
+def remove_roundoff(info):
+    """Undo outline roundoff, which would otherwise break exact mating.
+
+    Grid sockets are derived from the mesh outline and mounting depth, so a
+    curved bounding box can place them slightly off. A part's own top-stud
+    column is the better X/Z evidence; otherwise snap only near-misses of
+    the half-LDU lattice. Larger offsets are kept as genuine geometry.
+    """
+    columns = {(c.position[0], c.position[2]) for c in info.connectors
+               if c.kind == 'stud' and c.axis[1] < -.99}
+
+    def clean(value):
+        nearest = round(value * 2) / 2
+        return nearest if abs(value - nearest) <= ROUNDOFF else value
+
+    def repair(connector):
+        x, y, z = connector.position
+        if connector.source == 'grid':
+            near = [(a, b) for a, b in columns
+                    if abs(a-x) <= COLUMN_TOLERANCE and abs(b-z) <= COLUMN_TOLERANCE]
+            if len(near) == 1:
+                x, z = near[0]
+        return replace(connector, position=tuple(map(clean, (x, y, z))))
+
+    return replace(info, connectors=tuple(
+        repair(c) if c.kind == 'anti_stud' else c for c in info.connectors))
+
+
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
+    info = remove_roundoff(info)
     if (part is not None and info.found and part.category.casefold() in
             {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
         canonical = mechanics.canonical_part_id(part_id)

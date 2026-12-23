@@ -50,7 +50,7 @@ class WheelMCPTest(MCPScenarioTestCase):
         front_before = await options('98835', chassis, 1)
         front_shifted = next(c for c in front_before if c['quarter_turns'] == 0
                              and c['position_ldu'][:2] == [-20, -32]
-                             and abs(c['position_ldu'][2] + 29.975) < 0.001)
+                             and c['position_ldu'][2] == -30)
         remaining = {(x, 5, z) for x in (-54.5, 54.5) for z in (-80, 80)}
         for _ in range(4):
             rims = await options('11208', chassis, 80)
