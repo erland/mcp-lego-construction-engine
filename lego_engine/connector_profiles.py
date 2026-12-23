@@ -1,6 +1,7 @@
 """Source-derived connector profiles and shared connection-family predicates."""
 from dataclasses import replace
 from re import search
+from typing import NamedTuple
 
 from app.connect.connector import merge
 from app.connect.vec import dot
@@ -125,108 +126,155 @@ def remove_roundoff(info):
         repair(c) if c.kind == 'anti_stud' else c for c in info.connectors))
 
 
+class Final(NamedTuple):
+    """A rule's answer when no later rule may change the part."""
+
+    info: object
+
+
+def _with(info, connectors):
+    return replace(info, connectors=tuple(merge((*info.connectors, *connectors)))) if connectors else info
+
+
+def _source(mechanics, part_id):
+    return mechanics.root / 'parts' / f'{part_id}.dat'
+
+
+def _assembly_contacts(mechanics, part_id, part, info):
+    canonical = mechanics.canonical_part_id(part_id)
+    header = read_header(mechanics.root / 'parts' / f'{canonical}.dat')
+    if not rigid_assemblies.admitted(header, part.category.casefold()):
+        return info
+    # Preserve native alias/move poses, not the canonical file's pose.
+    return Final(replace(info, connectors=rigid_assemblies.external_contacts(mechanics, f'{part_id}.dat')))
+
+
+def _figure_body(mechanics, part_id, part, info):
+    body = minifig_body.connectors(mechanics.root, mechanics.service, info, part.description)
+    # Body leaf contacts require explicit source evidence; heads
+    # retain their existing verified standard studs.
+    existing = info.connectors if minifig_body.family(part.description) == 'head' else ()
+    return Final(replace(info, connectors=tuple(merge((*existing, *body)))))
+
+
+def _cavity_sockets(mechanics, part_id, part, info):
+    category = part.category.casefold()
+    if category != 'wing' and any(underside_stud_socket(c) for c in info.connectors):
+        return info
+    # The flange of a bracket can extend below the mounting plate. Partial
+    # cavity primitives still require the complete mesh checks.
+    primitives = stud_cavities.BRACKET_BOXES if category == 'bracket' else ('box5.dat',)
+    sockets = stud_cavities.underside_sockets(
+        _source(mechanics, part_id), mechanics.service, info, primitives=primitives)
+    if not sockets:
+        return info
+    combined = (*info.connectors, *sockets)
+    if category == 'wing':
+        combined = tuple(merge(combined))
+    info = replace(info, connectors=combined)
+    return info if category == 'bracket' else Final(info)
+
+
+def _recessed_bracket_sockets(mechanics, part_id, part, info):
+    # A partial native profile can already have all lowest-plane
+    # sockets but omit the underside of an adjacent raised plate.
+    return _with(info, curved_sockets.recessed_plate_sockets(mechanics.service, info))
+
+
+def _brick_sockets(mechanics, part_id, part, info):
+    return brick_sockets.augment(mechanics.service, info)
+
+
+def _plate_sockets(mechanics, part_id, part, info):
+    # Plates with downward extensions (wheel holders, pegholes,
+    # raised platforms) can have genuine seats above the lowest plane.
+    # Apply the same mesh proof as brackets, independently of native sockets.
+    return _with(info, curved_sockets.plate_sockets(mechanics.service, info, planes="all"))
+
+
+def _curved_sockets(mechanics, part_id, part, info):
+    category = part.category.casefold()
+    description = part.description.casefold()
+    underside = tuple(c for c in info.connectors if underside_stud_socket(c))
+    # Tube centres can hold offset studs but don't describe the
+    # standard stud rows between the tubes and the outer walls.
+    tube_only = category == 'slope' and bool(underside) and all(
+        c.source.startswith('tube:') for c in underside
+    )
+    # Existing sockets can cover only the lowest mounting plane.
+    # Recover recessed sockets independently of that partial result.
+    recessed_only = category == 'slope' and bool(underside) and not tube_only
+    # Curved tiles can have valid offset tube seats but omit the
+    # outer standard grid seats. Re-check missing geometry even with a
+    # partial native profile; ordinary rectangular tiles keep their
+    # inexpensive native path.
+    curved_tile = category == 'tile' and bool(search(r'\b(round|rounded|curved)\b', description))
+    if not (category == 'wedge' or not underside or tube_only or recessed_only or curved_tile):
+        return info
+    return _with(info, curved_sockets.sockets(
+        mechanics.service, info, category, tube_only=tube_only, recessed_only=recessed_only,
+        deep_bottom=category == 'slope' and bool(search(r'\binverted\b', description))))
+
+
+def _raised_studs(mechanics, part_id, part, info):
+    return _with(info, raised_studs.connectors(mechanics.root, mechanics.service, info))
+
+
+def _headwear_sockets(mechanics, part_id, part, info):
+    extra = headwear.sockets(mechanics.service, info)
+    # FormBlocks may settle a recessed tube down to the skirt,
+    # inventing a second mounting plane. Use only source-proven
+    # downward sockets in this newly enabled category.
+    remaining = tuple(c for c in info.connectors if not underside_stud_socket(c))
+    return replace(info, connectors=tuple(merge((*remaining, *extra))))
+
+
+def _claw_clips(mechanics, part_id, part, info):
+    if ('clip' not in part.description.casefold()
+            or {'clip', 'bar'} <= {c.kind for c in info.connectors}):
+        return info
+    return _with(info, claw_clips.connectors(mechanics.service, info))
+
+
+def _bar_sockets(mechanics, part_id, part, info):
+    return _with(info, tuple(bar_sockets.connectors(_source(mechanics, part_id), mechanics.service, info)))
+
+
+def _wide_bores(mechanics, part_id, part, info):
+    bores = city_wheels.wide_bores(_source(mechanics, part_id))
+    return replace(info, connectors=(*info.connectors, *bores)) if bores else info
+
+
+# The rules that add source-proven connectors to each catalog category, in order.
+CATEGORY_RULES = {
+    'antenna': (_bar_sockets,),
+    'bar': (_claw_clips, _bar_sockets),
+    'bracket': (_cavity_sockets, _recessed_bracket_sockets),
+    'brick': (_brick_sockets,),
+    'car': (_cavity_sockets,),
+    'minifig': (_assembly_contacts, _figure_body),
+    'minifig accessory': (_bar_sockets,),
+    'minifig headwear': (_assembly_contacts, _headwear_sockets),
+    'minifig lower': (_assembly_contacts, _figure_body),
+    'minifig upper': (_assembly_contacts, _figure_body),
+    'plate': (_plate_sockets,),
+    'slope': (_curved_sockets, _raised_studs),
+    'tile': (_curved_sockets,),
+    'wedge': (_curved_sockets,),
+    'wheel': (_wide_bores,),
+    'wing': (_cavity_sockets,),
+}
+
+
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
-    info = remove_roundoff(info)
-    info = connector_registry.augment(info)
-    if (part is not None and info.found and part.category.casefold() in
-            {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
-        canonical = mechanics.canonical_part_id(part_id)
-        header = read_header(mechanics.root / 'parts' / f'{canonical}.dat')
-        if rigid_assemblies.admitted(header, part.category.casefold()):
-            # Preserve native alias/move poses, not the canonical file's pose.
-            contacts = rigid_assemblies.external_contacts(mechanics, f'{part_id}.dat')
-            return replace(info, connectors=contacts)
-        if part.category.casefold() != 'minifig headwear':
-            body = minifig_body.connectors(mechanics.root, mechanics.service, info, part.description)
-            # Body leaf contacts require explicit source evidence; heads
-            # retain their existing verified standard studs.
-            existing = info.connectors if minifig_body.family(part.description) == 'head' else ()
-            return replace(info, connectors=tuple(merge((*existing, *body))))
-    if (part is not None and info.found
-            and (part.category.casefold() == 'wing'
-                 or (part.category.casefold() in {'car', 'bracket'}
-                     and not any(underside_stud_socket(c) for c in info.connectors)))):
-        source = mechanics.root / 'parts' / f'{part_id}.dat'
-        primitives = ('box5.dat',)
-        if part.category.casefold() == 'bracket':
-            # The flange can extend below the mounting plate. Partial
-            # cavity primitives still require the complete mesh checks.
-            primitives = stud_cavities.BRACKET_BOXES
-        sockets = stud_cavities.underside_sockets(source, mechanics.service, info, primitives=primitives)
-        if sockets:
-            combined = (*info.connectors, *sockets)
-            if part.category.casefold() == 'wing':
-                combined = tuple(merge(combined))
-            info = replace(info, connectors=combined)
-            if part.category.casefold() != 'bracket':
-                return info
-    if part is not None and info.found and part.category.casefold() == 'bracket':
-        # A partial native profile can already have all lowest-plane
-        # sockets but omit the underside of an adjacent raised plate.
-        extra = curved_sockets.recessed_plate_sockets(mechanics.service, info)
-        if extra:
-            info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
-    if part is not None and info.found and part.category.casefold() == 'brick':
-        info = brick_sockets.augment(mechanics.service, info)
-    if part is not None and info.found and part.category.casefold() == 'plate':
-        # Plates with downward extensions (wheel holders, pegholes,
-        # raised platforms) can have genuine seats above the lowest plane.
-        # Apply the same mesh proof as brackets, independently of native sockets.
-        extra = curved_sockets.plate_sockets(mechanics.service, info, planes="all")
-        if extra:
-            info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
-    if part is not None and info.found and part.category.casefold() in {'tile', 'slope', 'wedge'}:
-        category = part.category.casefold()
-        underside = tuple(c for c in info.connectors if underside_stud_socket(c))
-        # Tube centres can hold offset studs but don't describe the
-        # standard stud rows between the tubes and the outer walls.
-        tube_only = category == 'slope' and bool(underside) and all(
-            c.source.startswith('tube:') for c in underside
-        )
-        # Existing sockets can cover only the lowest mounting plane.
-        # Recover recessed sockets independently of that partial result.
-        recessed_only = category == 'slope' and bool(underside) and not tube_only
-        # Curved tiles can have valid offset tube seats but omit the
-        # outer standard grid seats. Re-check missing geometry even with a
-        # partial native profile; ordinary rectangular tiles keep their
-        # inexpensive native path.
-        curved_tile = category == 'tile' and bool(search(
-            r'\b(round|rounded|curved)\b', part.description.casefold()))
-        if category == 'wedge' or not underside or tube_only or recessed_only or curved_tile:
-            sockets = curved_sockets.sockets(
-                mechanics.service, info, category, tube_only=tube_only,
-                recessed_only=recessed_only,
-                deep_bottom=(category == 'slope' and
-                             bool(search(r'\binverted\b', part.description.casefold()))))
-            if sockets:
-                info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
-    if part is not None and info.found and part.category.casefold() == 'slope':
-        studs = raised_studs.connectors(mechanics.root,mechanics.service,info)
-        if studs:
-            info = replace(info,connectors=tuple(merge((*info.connectors,*studs))))
-    if part is not None and info.found and part.category.casefold() == 'minifig headwear':
-        extra = headwear.sockets(mechanics.service, info)
-        # FormBlocks may settle a recessed tube down to the skirt,
-        # inventing a second mounting plane. Use only source-proven
-        # downward sockets in this newly enabled category.
-        remaining = tuple(c for c in info.connectors if not underside_stud_socket(c))
-        info = replace(info, connectors=tuple(merge((*remaining, *extra))))
-    if (part is not None and info.found and part.category.casefold() == 'bar'
-            and 'clip' in part.description.casefold()
-            and not {'clip', 'bar'} <= {c.kind for c in info.connectors}):
-        extra = claw_clips.connectors(mechanics.service, info)
-        if extra:
-            info = replace(info, connectors=tuple(merge((*info.connectors, *extra))))
-    if part is not None and info.found and part.category.casefold() in {'bar', 'minifig accessory', 'antenna'}:
-        sockets = tuple(bar_sockets.connectors(mechanics.root / 'parts' / f'{part_id}.dat', mechanics.service, info))
-        if sockets:
-            info = replace(info, connectors=tuple(merge((*info.connectors, *sockets))))
-    if part is not None and part.category.casefold() == 'wheel' and info.found:
-        source = mechanics.root / 'parts' / f'{part_id}.dat'
-        bores = city_wheels.wide_bores(source)
-        if bores:
-            info = replace(info, connectors=(*info.connectors, *bores))
+    info = connector_registry.augment(remove_roundoff(info))
+    if part is not None and info.found:
+        for rule in CATEGORY_RULES.get(part.category.casefold(), ()):
+            info = rule(mechanics, part_id, part, info)
+            if isinstance(info, Final):
+                return info.info
+    # Wheel profiles are identified by the part itself, not by its category.
     profile = mechanics.wheel_profile(part_id)
     if profile is not None:
         kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM
