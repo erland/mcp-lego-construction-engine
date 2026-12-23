@@ -211,6 +211,12 @@ gångjärn som LDraws hjälptext anger, inte spegelvänt på andra sidan.
 **Blommor.** Stjälken `3741a` har tre platser för blomman `3742`, lutade som
 i LDraws `3741ac01`. Sök med `find_placements` och stjälken som `anchor_id`.
 
+**Minidockor och häst** (kategorierna `Figure` och `Animal`). Bygg dockan
+nedifrån: ben `92818`, `92819` eller `16925` på två knoppar, överkropp `92456`,
+huvud `92198` och hår `92255`. Tryckta varianter fungerar likadant. Sadeln
+`93086` sätts på hästens (`93085`) fyra knoppar. Träns, rosetter och föremål i
+handen har inga fästen ännu.
+
 **Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
 kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
 begränsar hur långt skaftet kan luta. Skålens grepp närmast kulan räknas inte

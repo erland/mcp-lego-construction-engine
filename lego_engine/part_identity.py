@@ -3,6 +3,7 @@ from collections import Counter
 from functools import lru_cache
 import json
 from pathlib import Path
+import re
 from re import fullmatch
 from typing import Annotated, Literal
 
@@ -70,6 +71,10 @@ def csv_part_candidates(mechanics, entry):
     if not explicit and not design_id and len(related)>1:
         if len(de)!=1 or not all(by_design.get(d) for d in related):
             return sorted(ex|de), evidence, True
+    # A printed version named explicitly is the same mould as the plain design
+    # it is printed on (LDraw's <mould>p<code>), and is the more exact answer.
+    if ex and de and all(any(fullmatch(re.escape(d) + 'p[0-9a-z]+', e) for d in de) for e in ex):
+        return sorted(ex), evidence, False
     if ex and de and (not ex.intersection(de) or any(
             refs and not ex.intersection(canon(p) for p in refs) for refs in by_design.values())):
         return sorted(ex|de), evidence, True

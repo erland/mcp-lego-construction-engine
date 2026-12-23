@@ -6,7 +6,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (bar_sockets, brick_sockets, brick_swivel, pin_hinges, flower_seats, city_wheels, claw_clips, click_hinges, curved_sockets,
+from . import (bar_sockets, brick_sockets, brick_swivel, pin_hinges, flower_seats, figure_seats, city_wheels, claw_clips, click_hinges, curved_sockets,
                headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -41,6 +41,7 @@ PIVOT_PAIRS = frozenset(map(frozenset, (
     ('turntable_4_base', 'turntable_4_top'), ('turntable_flat_4_base', 'turntable_flat_4_top'),
     ('ball', 'ball_socket'), ('hinge_arm_2', 'hinge_arm_3'),
     (pin_hinges.HOLE, pin_hinges.PIN), (flower_seats.STEM, flower_seats.HEAD),
+    *figure_seats.PAIRS,
 )))
 
 
@@ -93,7 +94,8 @@ def capabilities(mechanics, part_id):
     wheels = {c.kind for c in info.connectors if c.kind in city_wheels.WHEEL_CONTACTS | minifig_body.KINDS}
     # Arm pieces have nothing but their finger hinges to be mounted by.
     hinges |= {c.kind for c in info.connectors
-               if c.kind in {'hinge_arm_2', 'hinge_arm_3'} | pin_hinges.KINDS | flower_seats.KINDS}
+               if c.kind in {'hinge_arm_2', 'hinge_arm_3'} | pin_hinges.KINDS
+               | flower_seats.KINDS | figure_seats.KINDS}
     return studs + tuple(sorted(shafts | hinges | wheels))
 
 
@@ -129,6 +131,7 @@ def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
     info = remove_roundoff(info)
     info = flower_seats.augment(pin_hinges.augment(brick_swivel.augment(info)))
+    info = figure_seats.augment(info)
     if (part is not None and info.found and part.category.casefold() in
             {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
         canonical = mechanics.canonical_part_id(part_id)

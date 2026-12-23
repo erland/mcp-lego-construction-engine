@@ -31,7 +31,7 @@ ADDITIONAL_RIGID_CATEGORIES = frozenset({
     'cone', 'cylinder', 'dish', 'exhaust', 'fence', 'plane', 'plant', 'rock', 'support', 'tail',
 })
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
-    'antenna', 'arch', 'arm', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
+    'animal', 'antenna', 'arch', 'arm', 'figure', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'turntable', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
@@ -433,6 +433,7 @@ class Mechanics:
                             if registry.mate(moving.placed(pose), fixed) is not None and pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.SEATED)
+                    # Seats with a reference direction fit one way, however turned.
                     for pose in flower_seats.proposals(moving, fixed):
                         if pose not in seen:
                             seen.add(pose)

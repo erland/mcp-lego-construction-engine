@@ -59,6 +59,15 @@ class _Half(Kind):
         return line_mate(a, b) if a.source == b.source else None
 
 
+class _Seat(_Half):
+    """A seat has a right way up, unlike a pin that may enter from either end."""
+
+    def mate(self, a, b):
+        if sum(x * y for x, y in zip(a.axis, b.axis)) <= 0:
+            return None
+        return super().mate(a, b)
+
+
 register(_Half(HOLE, PIN))
 register(_Half(PIN, HOLE))
 
