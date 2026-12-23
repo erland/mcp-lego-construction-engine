@@ -8,7 +8,7 @@ from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities)
+               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -270,10 +270,18 @@ def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
     info = connector_registry.augment(remove_roundoff(info))
     if part is not None and info.found:
-        for rule in CATEGORY_RULES.get(part.category.casefold(), ()):
+        category = part.category.casefold()
+        final = False
+        for rule in CATEGORY_RULES.get(category, ()):
             info = rule(mechanics, part_id, part, info)
             if isinstance(info, Final):
-                return info.info
+                info, final = info.info, True
+                break
+        # Figure and rigid-assembly profiles replace a part's contacts on purpose.
+        if not category.startswith('minifig'):
+            info = tube_seats.augment(mechanics.root, mechanics.service, info)
+        if final:
+            return info
     # Wheel profiles are identified by the part itself, not by its category.
     profile = mechanics.wheel_profile(part_id)
     if profile is not None:
