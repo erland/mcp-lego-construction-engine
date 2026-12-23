@@ -51,7 +51,7 @@ class PlacementDiagnosticsTest(unittest.TestCase):
         self.assertEqual(filtered['filtered_by'],['ldraw'])
         self.assertFalse(filtered['suggestions'])
         self.assertGreater(filtered['suggestion_search']['search']['filtered_by']['ldraw'],0)
-        with patch('lego_engine.engine.MAX_POSES',1):
+        with patch('lego_engine.placement_search.MAX_POSES',1):
             limited = e.diagnose_placement(m,2,'3024',position_ldu=(10,0,10),suggestion_radius_ldu=40)
         self.assertEqual(limited['suggestion_search']['truncated_by'],'pose_budget')
         self.assertFalse(limited['suggestion_search']['complete'])

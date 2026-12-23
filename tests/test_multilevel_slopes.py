@@ -110,7 +110,7 @@ class MultiLevelSlopes(unittest.TestCase):
                 limited = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'max_distance_ldu':4})
                 self.assertFalse(self.engine.transform_parts(model,4,[limited])['valid'])
                 change = PartTransform(instance_id=slope,rotate_y_deg=180,snap={'axes':['up']})
-                with patch('lego_engine.engine.MAX_SNAP_BRANCHES',1):
+                with patch('lego_engine.edit_validation.MAX_SNAP_BRANCHES',1):
                     exhausted = self.engine.transform_parts(model,4,[change])
                 self.assertFalse(exhausted['valid'])
                 self.assertFalse(exhausted['snap']['complete'])

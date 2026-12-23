@@ -1,0 +1,85 @@
+"""How catalog identifiers map to LDraw part files.
+
+The base of inventory matching: it depends on no matching method, so every
+method and the coverage report can use it.
+"""
+from functools import lru_cache
+import json
+from pathlib import Path
+import re
+from re import fullmatch
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+MAX_IMPORT_ROWS = 256
+MAX_SET_IMPORT_ROWS = 2048
+
+
+class InventoryReference(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source: Literal['ldraw', 'design', 'element', 'bricklink', 'rebrickable']
+    id: Annotated[str, Field(min_length=1, max_length=80)]
+    color: Annotated[int, Field(strict=True, ge=0)] | None = None
+    quantity: Annotated[int, Field(strict=True, ge=0)]
+
+
+@lru_cache(maxsize=1)
+def element_mapping():
+    return json.loads(Path(__file__).with_name('element_ids.json').read_text(encoding='utf-8'))
+
+
+def design_candidates(mechanics, identifier):
+    if not identifier.isascii() or not identifier.isdecimal():
+        return []
+    # Numeric native references follow the LDraw naming convention, but explicit
+    # LEGO keywords can expose alternatives. Never strip suffixes or guess molds.
+    candidates = set(mechanics.design_ids.get(identifier, ()))
+    if (mechanics.root / 'parts' / f'{identifier}.dat').is_file():
+        candidates.add(identifier)
+    return sorted(candidates)
+
+
+# Reviewed links that the LDraw headers lack. Rebrickable gives no LDraw number
+# for the flower, and LDraw's plain 3741 is the obsolete file that 3741a replaced.
+REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742'}
+
+
+def references(mechanics, source, identifier):
+    if source == 'ldraw':
+        identifier = identifier.removesuffix('.dat')
+        return [identifier] if (fullmatch(r'[a-z0-9][a-z0-9_-]*', identifier)
+                                and (mechanics.root / 'parts' / f'{identifier}.dat').is_file()) else []
+    if source in ('rebrickable', 'design') and (part := REVIEWED_REBRICKABLE.get(identifier)):
+        return [part] if (mechanics.root / 'parts' / f'{part}.dat').is_file() else []
+    if source == 'design':
+        return design_candidates(mechanics, identifier)
+    return sorted(mechanics.external_ids.get((source, identifier), ()))
+
+
+def csv_part_candidates(mechanics, entry):
+    """Common exact evidence for element and set rows, without requiring build support."""
+    explicit = references(mechanics, 'rebrickable', entry['part_num'])
+    related = entry.get('related_design_ids', [])
+    design_id = entry.get('design_id')
+    design_ids = [design_id] if design_id else related
+    by_design = {d:references(mechanics,'design',d) for d in design_ids if d}
+    design = sorted({p for refs in by_design.values() for p in refs})
+    def canon(part):
+        return mechanics.canonical_part_id(part) if mechanics.native_part(part) is not None else part
+    ex, de = {canon(p) for p in explicit}, {canon(p) for p in design}
+    evidence = {'rebrickable_ldraw_references':explicit,'design_ldraw_references':design}
+    # Multiple physical design IDs with no explicit cross-catalog evidence
+    # cannot be disambiguated solely because one happens to exist in LDraw.
+    if not explicit and not design_id and len(related)>1:
+        if len(de)!=1 or not all(by_design.get(d) for d in related):
+            return sorted(ex|de), evidence, True
+    # A printed version named explicitly is the same mould as the plain design
+    # it is printed on (LDraw's <mould>p<code>), and is the more exact answer.
+    if ex and de and all(any(fullmatch(re.escape(d) + 'p[0-9a-z]+', e) for d in de) for e in ex):
+        return sorted(ex), evidence, False
+    if ex and de and (not ex.intersection(de) or any(
+            refs and not ex.intersection(canon(p) for p in refs) for refs in by_design.values())):
+        return sorted(ex|de), evidence, True
+    return sorted(ex.intersection(de) if ex and de else ex or de), evidence, False

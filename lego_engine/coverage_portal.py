@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from time import monotonic
 
-from .part_identity import InventoryReference
+from .part_references import InventoryReference
 from .set_inventory import normalize_set_number
 from .coverage_support import matches_support, priority_key, support_status
 

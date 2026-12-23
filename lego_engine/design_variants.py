@@ -1,7 +1,7 @@
 """Conservative model-scoped geometry for incomplete same-part design families."""
 from app.library.index import KIND_PART, kind_of
 
-from .part_identity import references
+from .part_references import references
 
 
 METHOD = 'rebrickable_design_variant_reference'

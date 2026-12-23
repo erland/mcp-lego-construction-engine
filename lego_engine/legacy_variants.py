@@ -3,7 +3,7 @@ from re import fullmatch, sub
 
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of
 
-from .part_identity import references
+from .part_references import references
 
 
 METHOD = 'rebrickable_legacy_variant_reference'

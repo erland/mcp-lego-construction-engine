@@ -157,7 +157,7 @@ def analyze_set_coverage(mechanics, set_number, *, database=None, include_spares
     """Use exact identity evidence first, then conservative coverage-only geometry fallbacks."""
     from .coverage import analyze_coverage
     from .coverage_support import support_summary
-    from .part_identity import references
+    from .part_references import references
 
     inventory = fetch_set_inventory(set_number, database=database, include_spares=include_spares)
     for metadata in inventory['part_metadata'].values():

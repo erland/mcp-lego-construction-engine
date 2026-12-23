@@ -1,7 +1,7 @@
 """Model-scoped references to the undecorated base of a printed part."""
 from app.library.index import KIND_PART, kind_of
 
-from .part_identity import references
+from .part_references import references
 from .set_inventory import add_part_relationships
 from .legacy_variants import legacy_variant_reference
 
