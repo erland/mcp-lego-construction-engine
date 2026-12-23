@@ -6,6 +6,7 @@ import unittest
 
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
+from lego_engine.part_identity import references
 
 UPRIGHT = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
@@ -50,6 +51,38 @@ class PinHinges(unittest.TestCase):
         self.swings('4315', '4213', (0, 0, -50), free=(-45, -90), blocked=(135,))
         self.swings('4214', '4213', (0, -8, -30), free=(-45, -90), blocked=(45,))
         self.swings('4315', '960', (0, 4, -14), free=(-45, -90), blocked=(45,))
+
+    def test_two_panes_hang_in_one_window_frame(self):
+        for leaf in ('60607', '60608'):
+            engine = Engine(self.mechanics)
+            model = engine.create_model()['model_id']
+            frame = engine.seed_part(model, 0, '60594')['instance_id']
+            for revision, (x, side) in enumerate(((-33, -1), (33, 1)), start=1):
+                found = engine.find_placements(model, revision, leaf, anchor_id=frame, limit=64,
+                                               placement_filter=PlacementFilter(position_ldu=(x, 5, 3.5)))
+                closed = next(c for c in found['candidates'] if c['rotation_ldraw'][2] == side)
+                pane = engine.add_part(model, revision, closed['placement_id'])['instance_id']
+                for degrees, valid in ((-45, True), (45, True), (-135, False), (135, False)):
+                    result = engine.swing_parts(model, revision + 1, pane, frame, degrees, dry_run=True)
+                    self.assertEqual(result['valid'], valid, (leaf, x, degrees, result))
+
+    def test_a_plant_stem_takes_three_flowers(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        stem = engine.seed_part(model, 0, '3741a')['instance_id']
+        seated = []
+        for revision in (1, 2, 3):
+            found = engine.find_placements(model, revision, '3742', anchor_id=stem, limit=64)
+            self.assertEqual(len(found['candidates']), 4 - revision)
+            engine.add_part(model, revision, found['candidates'][0]['placement_id'])
+            seated.append([round(v) for v in found['candidates'][0]['position_ldu']])
+        self.assertEqual(sorted(seated), [[-14, -22, -8], [0, -18, 15], [15, -27, -9]])
+        self.assertEqual(engine.find_placements(model, 4, '3742', anchor_id=stem, limit=64)['candidates'], [])
+
+    def test_reviewed_flower_references_reach_the_placeable_parts(self):
+        for source in ('rebrickable', 'design'):
+            self.assertEqual(references(self.mechanics, source, '3741'), ['3741a'])
+        self.assertEqual(references(self.mechanics, 'rebrickable', '3742'), ['3742'])
 
     def test_a_shutter_does_not_fit_a_door_frame(self):
         engine = Engine(self.mechanics)

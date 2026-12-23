@@ -15,6 +15,8 @@ KINDS = frozenset({HOLE, PIN})
 # file: (family, pivot points in the part's own coordinates)
 FRAMES = {
     '60596.dat': ('door_1x4x6', ((-32, 4, 5), (32, 4, 5))),
+    # Two panes hang in this frame, one from each side.
+    '60594.dat': ('pane_1x4x3', ((-33, 5, 3.5), (33, 5, 3.5))),
     '3853.dat': ('shutter_1x2x3', ((-40, 4, -12), (40, 4, -12))),
     '4071.dat': ('door_2x6x7', ((48, 84, -14.5),)),
     '4130.dat': ('door_2x4x5', ((-28, 8, -14),)),
@@ -26,6 +28,8 @@ LEAVES = {
     '60616b.dat': ('door_1x4x6', (0, 4, 0)),
     '60621.dat': ('door_1x4x6', (0, 4, 0)),
     '60623.dat': ('door_1x4x6', (-1, 4, 0)),
+    '60607.dat': ('pane_1x4x3', (0, 0, 0)),
+    '60608.dat': ('pane_1x4x3', (0, 0, 0)),
     '3856.dat': ('shutter_1x2x3', (0, 4, 0)),
     '145.dat': ('shutter_1x2x3', (0, 4, 0)),
     '4072.dat': ('door_2x6x7', (0, 0, 0)),
@@ -53,6 +57,15 @@ class _Half(Kind):
     def mate(self, a, b):
         # A pin only fits the frames of its own family.
         return line_mate(a, b) if a.source == b.source else None
+
+
+class _Seat(_Half):
+    """A seat has a right way up, unlike a pin that may enter from either end."""
+
+    def mate(self, a, b):
+        if sum(x * y for x, y in zip(a.axis, b.axis)) <= 0:
+            return None
+        return super().mate(a, b)
 
 
 register(_Half(HOLE, PIN))

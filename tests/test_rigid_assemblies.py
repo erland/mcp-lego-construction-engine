@@ -40,7 +40,7 @@ class RigidAssembliesTest(unittest.TestCase):
         write('turn', [ref('stack', '40 0 0', '0 -1 0 1 0 0 0 0 1')])
         write('separated', [ref('3024'), ref('3024', '40 0 0')])
         # A part outside the catalog still obstructs an otherwise exposed stud.
-        write('cover', [ref('3024', '0 -8 0')], org='Part', title='Figure Test Cover')
+        write('cover', [ref('3024', '0 -8 0')], org='Part', title='Znap Test Cover')
         write('blocked', [ref('3024'), ref('cover')])
         write('scaled', [ref('3024', matrix='2 0 0 0 1 0 0 0 1')])
         write('mirrored', [ref('3024', matrix='-1 0 0 0 1 0 0 0 1')])

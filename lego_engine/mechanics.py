@@ -18,7 +18,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+from . import (bar_sockets, flower_seats, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -31,7 +31,7 @@ ADDITIONAL_RIGID_CATEGORIES = frozenset({
     'cone', 'cylinder', 'dish', 'exhaust', 'fence', 'plane', 'plant', 'rock', 'support', 'tail',
 })
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
-    'antenna', 'arch', 'arm', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
+    'animal', 'antenna', 'arch', 'arm', 'figure', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'turntable', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
@@ -433,6 +433,11 @@ class Mechanics:
                             if registry.mate(moving.placed(pose), fixed) is not None and pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.SEATED)
+                    # Seats with a reference direction fit one way, however turned.
+                    for pose in flower_seats.proposals(moving, fixed):
+                        if pose not in seen:
+                            seen.add(pose)
+                            yield PlacementProposal(pose, ProposalKind.SEATED)
                     family = linear_connection(moving, fixed)
                     if family is None:
                         continue

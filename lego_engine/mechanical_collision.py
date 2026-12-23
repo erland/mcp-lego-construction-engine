@@ -7,7 +7,7 @@ import numpy as np
 from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
 
-from . import city_wheels, joints, stud_cavities
+from . import flower_seats, city_wheels, joints, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
 # Socket material this close to a seated ball is its snap grip, not a clash.
@@ -123,7 +123,8 @@ def bodies_overlap(mechanics, a, a_pose, b, b_pose):
             found = measure(a, a_pose, b, b_pose, OVERLAP)
             return (found is not None and found.kind == 'overlap'
                     and not turntable_seated(mechanics, a, a_pose, b, b_pose)
-                    and ball_seat_overlap(mechanics, a, a_pose, b, b_pose))
+                    and ball_seat_overlap(mechanics, a, a_pose, b, b_pose)
+                    and flower_seats.seat_overlap(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance))
         finally:
             solid.use(previous)
 
@@ -156,6 +157,8 @@ def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_chec
                     # Preserve the exact existing refinement order and short-circuit.
                     reason = ('turntable_seat' if turntable_seated(mechanics, moving, moving_pose, fixed, fixed_pose)
                               else 'ball_seat' if not ball_seat_overlap(mechanics, moving, moving_pose, fixed, fixed_pose)
+                              else 'flower_seat' if not flower_seats.seat_overlap(
+                                  mechanics, moving, moving_pose, fixed, fixed_pose, OVERLAP.tolerance)
                               else 'tyre_bore' if not mechanics.tyre_overlap(moving, moving_pose, fixed, fixed_pose)
                               else 'bracket_cavity' if not mechanics.bracket_overlap(moving, moving_pose, fixed, fixed_pose)
                               else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(moving, moving_pose, fixed, fixed_pose)

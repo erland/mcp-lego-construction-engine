@@ -196,6 +196,7 @@ har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
 | Hållare | Vridbar del |
 | --- | --- |
 | dörrkarm `60596` | dörrarna `60616a`, `60616b`, `60621`, `60623` |
+| fönsterkarm `60594` (en ruta per sida) | rutorna `60607`, `60608` |
 | dörrkarm `4130` | dörren `4131` |
 | dörrkarm `4071` | dörren `4072` |
 | fönster `3853` | luckorna `3856`, `145` |
@@ -203,9 +204,18 @@ har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
 
 Dörrar med knopp upptill och fäste nedtill (till exempel `3189`, `3821`,
 `3861b`) behöver inget eget ledfäste: montera dem på valfri knopp och vrid med
-`swing_parts`. Dörrar som hängs inuti en karm utanför tabellen, och
-fönsterrutorna till `60593`, stöds inte ännu. `4131` och `4072` har bara det
+`swing_parts`. Dörrar som hängs inuti en karm utanför tabellen stöds inte
+ännu. `4131` och `4072` har bara det
 gångjärn som LDraws hjälptext anger, inte spegelvänt på andra sidan.
+
+**Blommor.** Stjälken `3741a` har tre platser för blomman `3742`, lutade som
+i LDraws `3741ac01`. Sök med `find_placements` och stjälken som `anchor_id`.
+
+**Minidockor och häst** (kategorierna `Figure` och `Animal`). Bygg dockan
+nedifrån: ben `92818`, `92819` eller `16925` på två knoppar, överkropp `92456`,
+huvud `92198` och hår `92255`. Tryckta varianter fungerar likadant. Sadeln
+`93086` sätts på hästens (`93085`) fyra knoppar. Träns, rosetter och föremål i
+handen har inga fästen ännu.
 
 **Kulleder** (Joint-8 och kulkopplingar) kan vridas kring valfri linje genom
 kulan: ange `axis_ldraw`, till exempel `[0, 1, 0]`. Friktionsskålar med slits
