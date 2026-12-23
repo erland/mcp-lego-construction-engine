@@ -72,6 +72,8 @@
   let center = [0, 0, 0], radius = 100, depth = 1000;
   let pieces = [], revision = null, selected = null, ghost = null, busy = false;
   let pool = new Map(), focus = null, complete = true;
+  let joint = {moving: null, on: null};
+  const jointAxis = root.querySelector("#joint-axis");
   const meshes = new Map();
 
   function camera() {
@@ -108,7 +110,7 @@
     gl.uniform3fv(uniforms.back, view.back);
     gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
     gl.disable(gl.BLEND);
-    pieces.forEach(piece => draw(piece, false));
+    pieces.forEach(piece => draw(piece, piece.id === joint.moving));
     if (ghost) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -175,6 +177,7 @@
   }
   function select(part, colour) {
     cancel();
+    if (jointing()) jointMode(false);
     selected = part;
     if (colour !== undefined) {
       const value = String(colour);
@@ -191,6 +194,29 @@
     canvas.classList.toggle("picking", on);
   }
   const picking = () => button("pick").getAttribute("aria-pressed") === "true";
+  const jointing = () => button("joint").getAttribute("aria-pressed") === "true";
+  function jointMode(on) {
+    joint = {moving: null, on: null};
+    button("joint").setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("picking", on);
+    updateJoint();
+  }
+  function updateJoint() {
+    ["turnback", "turnforward"].forEach(name => { button(name).disabled = !joint.on; });
+    canvas.dataset.joint = joint.on ? "ready" : joint.moving ? "moving" : "";
+    render();
+  }
+  function chooseJoint(id) {
+    if (!joint.moving || joint.on) joint = {moving: id, on: null};
+    else joint.on = id;
+    updateJoint();
+    say(joint.on ? "Vrid med knapparna eller tangenterna , och ."
+                 : "Klicka på delen den sitter mot, eller samma del igen om leden sitter inuti delen.");
+  }
+  async function turnJoint(degrees) {
+    await commit("/turn", {moving: joint.moving, on: joint.on, degrees, axis: jointAxis.value},
+                 "Leden är vriden.");
+  }
 
   function bounds() {
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -248,13 +274,18 @@
   async function load() {
     const state = await (await call("/state")).json();
     pieces = await Promise.all(state.pieces.map(async piece => ({
-      id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.part_id, piece.color),
+      id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     revision = state.revision;
     updateDepth();
     button("seed").hidden = pieces.length > 0;
     button("undo").disabled = !pieces.length;
-    canvas.dataset.pieces = pieces.length;
+    const ids = new Set(pieces.map(piece => piece.id));
+    canvas.dataset.pieces = ids.size;
+    if (joint.moving && !ids.has(joint.moving) || joint.on && !ids.has(joint.on)) {
+      joint = {moving: null, on: null};
+      updateJoint();
+    }
   }
 
   function cancel() {
@@ -362,7 +393,13 @@
       frame(); updateDepth(); render();
     },
     reset: async () => { frame(); updateDepth(); render(); },
+    joint: async () => {
+      cancel(); eyedropper(false); jointMode(!jointing());
+      say(jointing() ? "Klicka på delen som ska röra sig." : "Ledvridningen är avstängd.");
+    },
+    turnback: () => turnJoint(-22.5), turnforward: () => turnJoint(22.5),
     pick: async () => {
+      if (jointing()) jointMode(false);
       eyedropper(!picking());
       say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
     },
@@ -416,7 +453,8 @@
         if (t <= 0 || (best && t >= best.t)) continue;
         let normal = apply(turn, cross(e, f));
         normal = mul(normal, (dot(normal, ray) > 0 ? -1 : 1) / length(normal));
-        best = {t, point: add(origin, mul(ray, t)), normal, part: instance.part, colour: instance.colour};
+        best = {t, point: add(origin, mul(ray, t)), normal,
+                id: instance.id, part: instance.part, colour: instance.colour};
       }
     }
     return best;
@@ -452,6 +490,7 @@
     if (points.delete(e.pointerId) && pressed) {
       const hit = intersect([e.clientX, e.clientY]);
       if (!hit) say("Klicka på en monterad del.");
+      else if (jointing()) chooseJoint(hit.id);
       else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
       else run(() => propose(hit));
     }
@@ -470,7 +509,8 @@
     else if (e.key === "+" || e.key === "=") magnify(1.2);
     else if (e.key === "-") magnify(1/1.2);
     else if (e.key === "Escape" && picking()) name = "pick";
-    else name = {i: "pick", I: "pick", PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else if (e.key === "Escape" && jointing()) name = "joint";
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
   });
 

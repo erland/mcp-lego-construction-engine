@@ -6,7 +6,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, curved_sockets,
+from . import (bar_sockets, brick_sockets, brick_swivel, city_wheels, claw_clips, click_hinges, curved_sockets,
                headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -124,6 +124,7 @@ def remove_roundoff(info):
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
     info = remove_roundoff(info)
+    info = brick_swivel.augment(info)
     if (part is not None and info.found and part.category.casefold() in
             {'minifig', 'minifig headwear', 'minifig upper', 'minifig lower'}):
         canonical = mechanics.canonical_part_id(part_id)

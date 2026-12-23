@@ -62,6 +62,20 @@ class Swing(unittest.TestCase):
                     for value, old in zip(rotation, before[key][1]):
                         self.assertAlmostEqual(value, old, places=8)
 
+    def test_brick_swivel_and_arm_socket_fasteners(self):
+        for base, top, angle in (('3831', '3830', 30), ('30383', '30553', 22.5), ('30553', '30383', 22.5)):
+            with self.subTest(base=base, top=top):
+                engine, model, first, second = self.pair(base, top, 'hinge')
+                self.assertTrue(self.valid(engine, model, 2, second, first, angle))
+        # The brick pivot does not fit the thinner swivel plates.
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        plate = engine.seed_part(model, 0, '2429')['instance_id']
+        for c in engine.find_placements(model, 1, '3830', anchor_id=plate, limit=64)['candidates']:
+            exact = engine.diagnose_placement(model, 1, '3830', position_ldu=c['position_ldu'],
+                                              rotation_ldraw=c['rotation_ldraw'])
+            self.assertNotIn('hinge', {x['kind'] for x in exact['evidence']['matched_connections']})
+
     def test_turntables_turn_at_every_angle(self):
         for base, top in (('3680', '3679'), ('3403', '3404')):
             with self.subTest(base=base):

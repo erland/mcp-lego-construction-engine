@@ -75,6 +75,7 @@ class ManualBuildTest(unittest.TestCase):
 
                     self.assertEqual(post('search', 3, part='3001', color=1, x='nan', y=0, z=0).status_code, 400)
                     self.assertEqual(post('explode', 3).status_code, 400)
+                    self.assertIn('data-action="joint"', page.text)
                     bad = http.post(base+'/undo', data={'csrf': 'wrong', 'revision': 3})
                     self.assertEqual(bad.status_code, 403)
                     identity.return_value = ('bob', 'bob@example.org')
@@ -85,6 +86,36 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(http.get(base+'/state').status_code, 401)
                     self.assertEqual(post('undo', 3).status_code, 401)
                     self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], 3)
+
+    def test_turning_joints(self):
+        with TemporaryDirectory() as cache:
+            config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())
+            oauth = GoogleOAuth(config, Path(cache)/'oauth', SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            base = f'/models/{model}/build'
+            hinge = engine.seed_part(model, 0, '73983', owner='alice')['instance_id']
+            with patch.object(Portal, 'identity', new=AsyncMock(return_value=('alice', 'alice@example.org'))):
+                with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
+                    http.cookies.set(SESSION_COOKIE, 'session-test')
+
+                    def turn(revision, degrees, on=hinge):
+                        return http.post(f'{base}/turn', data={
+                            'csrf': Portal.csrf('session-test'), 'revision': revision,
+                            'moving': hinge, 'on': on, 'degrees': degrees, 'axis': 'y'})
+
+                    self.assertEqual(turn(1, 22.5).json(), {'revision': 2})
+                    self.assertEqual(turn(2, 22.5).json(), {'revision': 3})
+                    pieces = http.get(base+'/state').json()['pieces']
+                    # One instance, drawn as its two posed halves.
+                    self.assertEqual({(p['id'], p['part_id']) for p in pieces}, {(hinge, '73983')})
+                    self.assertEqual([p['mesh'] for p in pieces], ['2429', '2430'])
+                    self.assertEqual(engine.inspect_model(model, owner='alice')['pieces'][0]['joint_angle_deg'], 45)
+                    blocked = turn(3, -90)
+                    self.assertEqual(blocked.status_code, 400)
+                    self.assertIn('halvor', blocked.json()['error'])
+                    self.assertEqual(turn(3, 'nan').status_code, 400)
+                    self.assertEqual(turn(2, 22.5).status_code, 409)
 
 
 if __name__ == '__main__':

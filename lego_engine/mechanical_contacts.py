@@ -7,7 +7,7 @@ from app.connect.kinds.ball import SOCKET as BALL_SOCKET, lean
 from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
-from . import bar_sockets, brick_sockets, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
+from . import bar_sockets, brick_sockets, brick_swivel, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
 from .connector_profiles import top_stud, underside_stud_socket, side_axis, side_stud_pair, oblique_stud_pair, linear_connection, PIVOT_PAIRS
 
 SNAP = SnapSettings(reach=0.1, ground=False)
@@ -128,7 +128,7 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
             pair_kind = seated_family
         elif frozenset({moving.kind, anchor.kind}) in PIVOT_PAIRS:
             mate = mechanics.service.registry.mate(moving, anchor)
-            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON:
+            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON or brick_swivel.mismatched(moving, anchor):
                 continue
             if BALL_SOCKET in {moving.kind, anchor.kind}:
                 # A slotted friction socket only lets the stem lean so far.
