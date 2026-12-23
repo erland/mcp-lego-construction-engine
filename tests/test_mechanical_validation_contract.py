@@ -58,6 +58,14 @@ class MechanicalValidationContractTest(unittest.TestCase):
         self.assertEqual(evidence['contact_check'], 'not_run')
         self.assertIs(solid.current(), previous)
 
+    def test_joint_self_check_shares_every_placement_refinement(self):
+        m = self.mechanics
+        info = m.info('3024')
+        self.assertTrue(m.bodies_overlap(info, Pose(), info, Pose()))
+        for name in ('tyre_overlap', 'bracket_overlap', 'seated_stud_overlap'):
+            with self.subTest(refinement=name), patch.object(m, name, return_value=False):
+                self.assertFalse(m.bodies_overlap(info, Pose(), info, Pose()))
+
     def test_solid_context_is_restored_even_on_refinement_error(self):
         m = self.mechanics
         index = SpatialHash()

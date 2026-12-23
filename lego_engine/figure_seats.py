@@ -9,23 +9,24 @@ import re
 from app.connect.connector import make
 from app.connect.kinds import register
 
-from .pin_hinges import _Seat
+from .connector_family import Family, Seat, seated
 
 HIPS, WAIST = 'doll_hips', 'doll_waist'
 NECK, HEAD = 'doll_neck', 'doll_head'
-KINDS = frozenset({HIPS, WAIST, NECK, HEAD})
 PAIRS = ((HIPS, WAIST), (NECK, HEAD))
 
 for first, second in PAIRS:
-    register(_Seat(first, second))
-    register(_Seat(second, first))
+    register(Seat(first, second))
+    register(Seat(second, first))
 
 LEGS = frozenset({'92818', '92819', '16925'})
 TORSOS = frozenset({'92456'})
 HEADS = frozenset({'92198'})
 # The soles are drawn solid, but each foot has a hole for a stud.
 FEET = ((-10, 0, 0), (10, 0, 0))
-FOOT_GRIP_RADIUS = 6.5
+# What each grip hides from the collision check: the neck pin, and a stud in a foot.
+NECK_GRIP_RADIUS, FOOT_GRIP_RADIUS = 4, 6.5
+STUD_DEPTH = 6
 
 
 def mould(name):
@@ -59,3 +60,19 @@ def augment(info):
     else:
         return info
     return replace(info, connectors=(*info.connectors, *added))
+
+
+def grips(mechanics, a, a_pose, b, b_pose):
+    found = [(c.position, NECK_GRIP_RADIUS, None)
+             for c in seated(mechanics, a, a_pose, b, b_pose, (NECK, HEAD))]
+    if mould(b.name) in LEGS:
+        for foot in FEET:
+            world = b_pose.point(foot)
+            if any(c.kind == 'stud' and sum((x - y)**2 for x, y in zip(a_pose.point(c.position), world)) < .01
+                   for c in a.connectors):
+                found.append((foot, FOOT_GRIP_RADIUS, STUD_DEPTH))
+    return found
+
+
+FAMILY = Family(augment, pairs=PAIRS, mounts=frozenset({HIPS, WAIST, NECK, HEAD}), aligns=True,
+                grips=grips, refinement='figure_seat')

@@ -7,7 +7,7 @@ import numpy as np
 from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
 
-from . import flower_seats, city_wheels, joints, stud_cavities
+from . import city_wheels, connector_registry, joints, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
 # Socket material this close to a seated ball is its snap grip, not a clash.
@@ -115,6 +115,27 @@ def ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
     return True
 
 
+def clearing_refinement(mechanics, a, a_pose, b, b_pose):
+    """Name the source-proven exception that explains a measured overlap, or None.
+
+    Every collision check shares this list, so add new exceptions here. They are
+    tried in order and the first that applies wins.
+    """
+    if turntable_seated(mechanics, a, a_pose, b, b_pose):
+        return 'turntable_seat'
+    if not ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
+        return 'ball_seat'
+    if name := connector_registry.grip_refinement(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance):
+        return name
+    if not mechanics.tyre_overlap(a, a_pose, b, b_pose):
+        return 'tyre_bore'
+    if not mechanics.bracket_overlap(a, a_pose, b, b_pose):
+        return 'bracket_cavity'
+    if not mechanics.seated_stud_overlap(a, a_pose, b, b_pose):
+        return 'seated_stud_cavity'
+    return None
+
+
 def bodies_overlap(mechanics, a, a_pose, b, b_pose):
     with _SOLID_LOCK:
         previous = solid.current()
@@ -122,9 +143,7 @@ def bodies_overlap(mechanics, a, a_pose, b, b_pose):
         try:
             found = measure(a, a_pose, b, b_pose, OVERLAP)
             return (found is not None and found.kind == 'overlap'
-                    and not turntable_seated(mechanics, a, a_pose, b, b_pose)
-                    and ball_seat_overlap(mechanics, a, a_pose, b, b_pose)
-                    and flower_seats.seat_overlap(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance))
+                    and clearing_refinement(mechanics, a, a_pose, b, b_pose) is None)
         finally:
             solid.use(previous)
 
@@ -154,15 +173,7 @@ def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_chec
                     evidence['extra_collision_checks'] += 1
                 overlap = measure(moving, moving_pose, fixed, fixed_pose, OVERLAP)
                 if overlap is not None and overlap.kind == 'overlap':
-                    # Preserve the exact existing refinement order and short-circuit.
-                    reason = ('turntable_seat' if turntable_seated(mechanics, moving, moving_pose, fixed, fixed_pose)
-                              else 'ball_seat' if not ball_seat_overlap(mechanics, moving, moving_pose, fixed, fixed_pose)
-                              else 'flower_seat' if not flower_seats.seat_overlap(
-                                  mechanics, moving, moving_pose, fixed, fixed_pose, OVERLAP.tolerance)
-                              else 'tyre_bore' if not mechanics.tyre_overlap(moving, moving_pose, fixed, fixed_pose)
-                              else 'bracket_cavity' if not mechanics.bracket_overlap(moving, moving_pose, fixed, fixed_pose)
-                              else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(moving, moving_pose, fixed, fixed_pose)
-                              else None)
+                    reason = clearing_refinement(mechanics, moving, moving_pose, fixed, fixed_pose)
                     if evidence is not None:
                         pair = {'instance_id':piece.key, 'ldraw_id':fixed.name,
                                 'raw_overlap_depth_ldu':overlap.depth, 'raw_overlap_volume_ldu3':overlap.volume,

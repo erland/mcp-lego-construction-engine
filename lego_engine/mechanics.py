@@ -18,8 +18,8 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
-from . import (bar_sockets, flower_seats, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
-               connector_profiles, mechanical_collision, mechanical_contacts)
+from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+               connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
                                  top_stud, underside_stud_socket, side_axis, side_stud_pair, linear_connection, PIVOT_PAIRS)
@@ -434,7 +434,7 @@ class Mechanics:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.SEATED)
                     # Seats with a reference direction fit one way, however turned.
-                    for pose in flower_seats.proposals(moving, fixed):
+                    for pose in connector_registry.proposals(moving, fixed):
                         if pose not in seen:
                             seen.add(pose)
                             yield PlacementProposal(pose, ProposalKind.SEATED)
