@@ -1571,3 +1571,10 @@ steps:
       no_drag_and_drop: true
       no_arbitrary_move_or_delete: true
       single_parts_only: true
+  WEB-02:
+    title: Miniatyrbilder och pipett i byggvyn
+    status: in_progress
+    verification:
+      local_full_suite: passed
+      local_browser_flow: passed
+      pull_request_ci: pending

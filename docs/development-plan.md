@@ -661,3 +661,7 @@ riktig webbläsare.
 
 Ingår inte: dra-och-släpp, fri placering utan verifierad kontakt, flytt
 eller borttagning av godtycklig monterad del, delmodellmontering.
+
+**WEB-02 – Enklare delval.** Miniatyrbilder i dellistan och en pipett som
+väljer del och färg från en monterad del. Endast webbläsaren; inga nya
+serveranrop utöver befintlig geometri.

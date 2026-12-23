@@ -36,6 +36,7 @@ class ManualBuildTest(unittest.TestCase):
                     page = http.get(base)
                     self.assertEqual(page.status_code, 200)
                     self.assertIn('/static/builder.js', page.text)
+                    self.assertIn('data-action="pick"', page.text)
                     self.assertIn("connect-src 'self'", page.headers['content-security-policy'])
                     self.assertIn(base, http.get(f'/models/{model}').text)
                     self.assertEqual(http.get('/static/builder.js').status_code, 200)

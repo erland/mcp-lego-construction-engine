@@ -31,6 +31,11 @@ Riktningarna utgår från kamerans läge, snäppta till modellens axlar. Utan
 spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
 vrida, skift-dra för att flytta vyn och scrolla eller nyp för att zooma.
 
+Delistan visar en miniatyrbild av varje träff (högst 24) i den valda
+eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri som
+byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
+redan monterad del.
+
 Förslagen kommer från samma placeringssökning, inventory- och
 revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
 monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras

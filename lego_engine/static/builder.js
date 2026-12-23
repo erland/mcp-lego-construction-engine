@@ -115,6 +115,83 @@
       draw(ghost, true);
     }
   }
+  // Draw one part into a corner of the view and copy it out before the next paint.
+  function thumbnail(mesh, target) {
+    const size = Math.min(target.width, canvas.width, canvas.height);
+    const view = {yaw: HOME.yaw, pitch: HOME.pitch};
+    const back = [Math.cos(view.pitch)*Math.sin(view.yaw), Math.sin(view.pitch), Math.cos(view.pitch)*Math.cos(view.yaw)];
+    const right = [Math.cos(view.yaw), 0, -Math.sin(view.yaw)];
+    const fit = Math.max(1, length(sub(mesh.hi, mesh.lo)) / 2);
+    gl.viewport(0, 0, size, size);
+    gl.clearColor(0.91, 0.94, 0.95, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.uniform3fv(uniforms.center, mul(add(mesh.lo, mesh.hi), 0.5));
+    gl.uniform3fv(uniforms.right, right);
+    gl.uniform3fv(uniforms.up, cross(back, right));
+    gl.uniform3fv(uniforms.back, back);
+    gl.uniform3f(uniforms.scale, 1/fit, 1/fit, 1/(2*fit));
+    draw({mesh, turn: [1, 0, 0, 0, 1, 0, 0, 0, 1], offset: [0, 0, 0]}, false);
+    target.getContext("2d").drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, target.width, target.height);
+    render();
+  }
+  function picture(part) {
+    const element = document.createElement("canvas");
+    element.width = element.height = 96;
+    element.className = "part-picture";
+    element.setAttribute("aria-hidden", "true");
+    element.dataset.part = part;
+    return element;
+  }
+  async function paint(element, colour) {
+    element.dataset.colour = colour;
+    try {
+      const geometry = await mesh(element.dataset.part, colour);
+      if (!element.isConnected || element.dataset.colour !== String(colour)) return;
+      thumbnail(geometry, element);
+      element.dataset.ready = "true";
+    } catch (_) { delete element.dataset.ready; }  // A part without geometry stays blank.
+  }
+  // One geometry request at a time; a newer list or colour replaces the queue.
+  let painting = 0;
+  async function paintList() {
+    const turn = ++painting;
+    for (const item of partList.querySelectorAll("button")) {
+      if (turn !== painting) return;
+      await paint(item.querySelector("canvas"), item.dataset.colour || colourSelect.value);
+    }
+  }
+  function mark() {
+    partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
+      item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
+    const chosen = root.querySelector("#chosen");
+    chosen.hidden = !selected;
+    if (!selected) return;
+    const image = picture(selected);
+    chosen.querySelector("canvas").replaceWith(image);
+    chosen.querySelector("span").textContent = `Vald del: ${selected}, ${colourSelect.selectedOptions[0].textContent}`;
+    paint(image, colourSelect.value);
+  }
+  function select(part, colour) {
+    cancel();
+    selected = part;
+    if (colour !== undefined) {
+      const value = String(colour);
+      if (![...colourSelect.options].some(option => option.value === value))
+        colourSelect.add(new Option(`Färg ${value}`, value));
+      if (colourSelect.value !== value) { colourSelect.value = value; paintList(); }
+    }
+    mark();
+    say(pieces.length ? "Klicka på den del du vill bygga på." : "Tryck på Montera första delen.");
+    canvas.focus({preventScroll: true});
+  }
+  function eyedropper(on) {
+    button("pick").setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("picking", on);
+  }
+  const picking = () => button("pick").getAttribute("aria-pressed") === "true";
+
   function bounds() {
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const {mesh, turn, offset} of pieces) {
@@ -171,7 +248,7 @@
   async function load() {
     const state = await (await call("/state")).json();
     pieces = await Promise.all(state.pieces.map(async piece => ({
-      id: piece.id, mesh: await mesh(piece.part_id, piece.color),
+      id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.part_id, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     revision = state.revision;
     updateDepth();
@@ -285,6 +362,10 @@
       frame(); updateDepth(); render();
     },
     reset: async () => { frame(); updateDepth(); render(); },
+    pick: async () => {
+      eyedropper(!picking());
+      say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
+    },
   };
   async function run(work) {
     if (busy) return;
@@ -299,7 +380,11 @@
     } finally { busy = false; }
   }
   root.querySelectorAll("[data-action]").forEach(element =>
-    element.addEventListener("click", () => run(actions[element.dataset.action])));
+    element.addEventListener("click", e => {
+      // A pointer click must not leave the button swallowing the arrow keys.
+      if (e.detail > 0) canvas.focus({preventScroll: true});
+      run(actions[element.dataset.action]);
+    }));
 
   function intersect(point) {
     const view = camera();
@@ -308,7 +393,8 @@
     const origin = add(add(center, add(mul(view.right, nx/view.sx), mul(view.up, ny/view.sy))), mul(view.back, depth));
     const ray = mul(view.back, -1);
     let best = null;
-    for (const {mesh, turn, offset} of pieces) {
+    for (const instance of pieces) {
+      const {mesh, turn, offset} = instance;
       const o = inverse(turn, sub(origin, offset)), d = inverse(turn, ray);
       let near = -Infinity, far = Infinity;
       for (let k = 0; k < 3; k++) {
@@ -330,7 +416,7 @@
         if (t <= 0 || (best && t >= best.t)) continue;
         let normal = apply(turn, cross(e, f));
         normal = mul(normal, (dot(normal, ray) > 0 ? -1 : 1) / length(normal));
-        best = {t, point: add(origin, mul(ray, t)), normal};
+        best = {t, point: add(origin, mul(ray, t)), normal, part: instance.part, colour: instance.colour};
       }
     }
     return best;
@@ -365,7 +451,9 @@
   canvas.addEventListener("pointerup", e => {
     if (points.delete(e.pointerId) && pressed) {
       const hit = intersect([e.clientX, e.clientY]);
-      if (hit) run(() => propose(hit)); else say("Klicka på en monterad del.");
+      if (!hit) say("Klicka på en monterad del.");
+      else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
+      else run(() => propose(hit));
     }
     pressed = null;
   });
@@ -381,7 +469,8 @@
     else if (arrows[e.key]) name = arrows[e.key][0];
     else if (e.key === "+" || e.key === "=") magnify(1.2);
     else if (e.key === "-") magnify(1/1.2);
-    else name = {PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else if (e.key === "Escape" && picking()) name = "pick";
+    else name = {i: "pick", I: "pick", PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
   });
 
@@ -390,26 +479,27 @@
     partList.replaceChildren(...parts.map(part => {
       const item = document.createElement("button");
       item.type = "button";
+      const label = document.createElement("span");
       const colour = part.color === undefined ? "" : ` · färg ${part.color}`;
       const left = part.quantity_remaining === undefined ? "" : ` · ${part.quantity_remaining} kvar`;
-      item.textContent = `${part.part_id} ${part.description}${colour}${left}`;
+      label.textContent = `${part.part_id} ${part.description}${colour}${left}`;
+      item.append(picture(part.part_id), label);
       item.dataset.part = part.part_id;
+      if (part.color !== undefined) item.dataset.colour = part.color;
       item.setAttribute("aria-pressed", "false");
-      item.addEventListener("click", () => {
-        cancel();
-        selected = part.part_id;
-        if (part.color !== undefined) colourSelect.value = String(part.color);
-        partList.querySelectorAll("button").forEach(other => other.setAttribute("aria-pressed", String(other === item)));
-        say(pieces.length ? "Klicka på den del du vill bygga på." : "Tryck på Montera första delen.");
-        canvas.focus({preventScroll: true});
-      });
+      item.addEventListener("click", () => select(part.part_id, part.color));
       return item;
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
+    partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
+      item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
+    paintList();
   }
   root.querySelector("#part-search").addEventListener("click", () => run(listParts));
   query.addEventListener("keydown", e => { if (e.key === "Enter") run(listParts); });
-  colourSelect.addEventListener("change", () => { cancel(); say("Klicka på den del du vill bygga på."); });
+  colourSelect.addEventListener("change", () => {
+    cancel(); mark(); paintList(); say("Klicka på den del du vill bygga på.");
+  });
   new ResizeObserver(render).observe(canvas);
   canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); say("3D-visningen avbröts. Ladda om sidan."); });
   run(async () => {
