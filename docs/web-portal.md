@@ -11,6 +11,44 @@ På detaljsidan kan du spara namn, duplicera modellen, ladda ned aktuell MPD och
 Detaljsidan för en byggd modell har en interaktiv 3D-förhandsvisning med verklig LDraw-geometri från FormBlocks. Dra för att rotera, använd scroll, nypgest eller knappar för att zooma och återställ vyn vid behov. Piltangenter, +/− och Home fungerar också. Geometrin hämtas från samma tjänst, ägarisolerad och låst till aktuell revision. WebGL krävs; visningen använder opaka material och har en gräns på 500 000 trianglar. MPD och modellhantering fungerar även när förhandsvisningen saknas. Ingen renderingsserver, extern JavaScript-tjänst eller ny databas krävs. Modellöversikten visar automatiska miniatyrbilder (320 × 200 PNG) av samma geometri i en fast 3D-vy. Bilder hämtas först när de behövs, är ägarisolerade och låsta till modellrevisionen. De genereras lokalt på servern och återanvänds i en begränsad minnescache (128 bilder); efter omstart byggs de upp igen vid behov utan databasändring. Tomma modeller har en platshållare; mycket komplex geometri kan sakna miniatyrbild utan att modellhanteringen påverkas.
 
 
+## Manuell byggning
+
+**Bygg manuellt** på en modells detaljsida (inte historiska revisioner)
+öppnar en byggvy. Sök fram en del, välj färg och klicka på den monterade
+del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
+verifierade placering. En tom modell får sin första del med **Montera
+första delen**.
+
+| Handling | Knapp | Tangent |
+| --- | --- | --- |
+| Nästa giltiga position | Vänster, Höger, Bort, Närmare | Piltangenter |
+| Ovanför eller under | Upp, Ner | Page Up, Page Down |
+| Nästa orientering (90° i taget, sedan tippade lägen) | Rotera | R |
+| Montera / avbryt | Montera, Avbryt | Enter, Esc |
+| Ångra senaste | Ångra senaste | Ctrl+Z |
+
+Riktningarna utgår från kamerans läge, snäppta till modellens axlar. Utan
+spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
+vrida, skift-dra för att flytta vyn och scrolla eller nyp för att zooma.
+
+Delistan visar en miniatyrbild av varje träff (högst 24) i den valda
+eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri som
+byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
+redan monterad del.
+
+Förslagen kommer från samma placeringssökning, inventory- och
+revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
+monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras
+manuellt heller. Sökningen täcker ett litet område kring klicket (högst 256
+förslag och 768 mekaniska kontroller); vyn säger till om allt inte hann
+prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
+
+**Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en
+ändring som gjorts via MCP. Dra-och-släpp, flytt eller borttagning av en
+valfri monterad del och montering av delmodeller ingår inte. Byggvyn hämtar
+geometri en gång per del och färg och har därför inte detaljsidans
+triangelgräns för hela modellen.
+
 ## Versionshistorik
 
 När PostgreSQL är konfigurerat visas **Versionshistorik** på modellens

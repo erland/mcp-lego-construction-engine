@@ -1,0 +1,512 @@
+/* Manual building: parts are drawn as instances of one mesh per part and colour. */
+(() => {
+  "use strict";
+  const root = document.querySelector("#builder");
+  if (!root) return;
+  const canvas = root.querySelector("#build-canvas");
+  const status = root.querySelector("#build-status");
+  const colourSelect = root.querySelector("#colour");
+  const partList = root.querySelector("#part-list");
+  const query = root.querySelector("#part-query");
+  const button = name => root.querySelector(`[data-action="${name}"]`);
+  const moveActions = ["left", "right", "away", "near", "up", "down", "rotate", "place", "cancel"];
+  const say = message => { status.textContent = message; };
+
+  const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
+  if (!gl) { say("3D-visning stöds inte i den här webbläsaren."); canvas.hidden = true; return; }
+
+  const vs = `
+    attribute vec3 position; attribute vec3 normal; attribute vec4 colour;
+    uniform mat3 turn; uniform vec3 offset, center, right, up, back, scale;
+    varying vec3 vNormal; varying vec3 vColor;
+    void main() {
+      vec3 p = turn * position + offset - center;
+      gl_Position = vec4(dot(p, right)*scale.x, dot(p, up)*scale.y, -dot(p, back)*scale.z, 1.0);
+      vNormal = turn * normal; vColor = colour.rgb;
+    }`;
+  const fs = `
+    precision mediump float;
+    uniform float ghost;
+    varying vec3 vNormal; varying vec3 vColor;
+    void main() {
+      vec3 n = normalize(vNormal);
+      if (!gl_FrontFacing) n = -n;
+      float light = 0.48 + 0.43 * max(0.0, dot(n, normalize(vec3(0.5, 1.0, 0.65))))
+                         + 0.09 * max(0.0, dot(n, normalize(vec3(-0.9, 0.25, -0.5))));
+      vec3 c = mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
+      gl_FragColor = vec4(c * light, 1.0 - 0.25 * ghost);
+    }`;
+  function shader(type, source) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader");
+    return s;
+  }
+  const program = gl.createProgram();
+  gl.attachShader(program, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { say("3D-visningen kunde inte starta."); return; }
+  gl.useProgram(program);
+  const uniforms = Object.fromEntries(["turn", "offset", "center", "right", "up", "back", "scale", "ghost"]
+    .map(name => [name, gl.getUniformLocation(program, name)]));
+  const attributes = ["position", "normal", "colour"].map(name => gl.getAttribLocation(program, name));
+  attributes.forEach(location => gl.enableVertexAttribArray(location));
+
+  const add = (a, b) => a.map((v, i) => v + b[i]);
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const mul = (a, k) => a.map(v => v * k);
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const length = a => Math.hypot(...a);
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  // The scene flips LDraw's Y and Z axes; the same flip converts back.
+  const flip = v => [v[0], -v[1], -v[2]];
+  const sceneTurn = r => { const s = [1, -1, -1]; return r.map((v, i) => v * s[Math.floor(i/3)] * s[i % 3]); };
+  const apply = (m, v) => [0, 1, 2].map(i => m[3*i]*v[0] + m[3*i+1]*v[1] + m[3*i+2]*v[2]);
+  const inverse = (m, v) => [0, 1, 2].map(i => m[i]*v[0] + m[3+i]*v[1] + m[6+i]*v[2]);
+
+  const HOME = {yaw: 0.55, pitch: 0.55, zoom: 1};
+  let {yaw, pitch, zoom} = HOME;
+  let center = [0, 0, 0], radius = 100, depth = 1000;
+  let pieces = [], revision = null, selected = null, ghost = null, busy = false;
+  let pool = new Map(), focus = null, complete = true;
+  const meshes = new Map();
+
+  function camera() {
+    const back = [Math.cos(pitch)*Math.sin(yaw), Math.sin(pitch), Math.cos(pitch)*Math.cos(yaw)];
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const rect = canvas.getBoundingClientRect();
+    const aspect = (rect.width || 1) / (rect.height || 1);
+    const span = 1.12 * radius / zoom;
+    return {back, right, up: cross(back, right), rect,
+      sx: 1/(span*Math.max(1, aspect)), sy: 1/(span*Math.max(1, 1/aspect))};
+  }
+  function draw(instance, isGhost) {
+    const mesh = instance.mesh, m = instance.turn;
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+    [[3, gl.FLOAT, false, 0], [3, gl.FLOAT, false, 12], [4, gl.UNSIGNED_BYTE, true, 24]].forEach(
+      ([n, type, normalized, offset], i) => gl.vertexAttribPointer(attributes[i], n, type, normalized, 28, offset));
+    gl.uniformMatrix3fv(uniforms.turn, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+    gl.uniform3fv(uniforms.offset, instance.offset);
+    gl.uniform1f(uniforms.ghost, isGhost ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+  function render() {
+    if (gl.isContextLost()) return;
+    const view = camera(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(view.rect.width * dpr)), h = Math.max(1, Math.round(view.rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.91, 0.94, 0.95, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.uniform3fv(uniforms.center, center);
+    gl.uniform3fv(uniforms.right, view.right);
+    gl.uniform3fv(uniforms.up, view.up);
+    gl.uniform3fv(uniforms.back, view.back);
+    gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
+    gl.disable(gl.BLEND);
+    pieces.forEach(piece => draw(piece, false));
+    if (ghost) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      draw(ghost, true);
+    }
+  }
+  // Draw one part into a corner of the view and copy it out before the next paint.
+  function thumbnail(mesh, target) {
+    const size = Math.min(target.width, canvas.width, canvas.height);
+    const view = {yaw: HOME.yaw, pitch: HOME.pitch};
+    const back = [Math.cos(view.pitch)*Math.sin(view.yaw), Math.sin(view.pitch), Math.cos(view.pitch)*Math.cos(view.yaw)];
+    const right = [Math.cos(view.yaw), 0, -Math.sin(view.yaw)];
+    const fit = Math.max(1, length(sub(mesh.hi, mesh.lo)) / 2);
+    gl.viewport(0, 0, size, size);
+    gl.clearColor(0.91, 0.94, 0.95, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.uniform3fv(uniforms.center, mul(add(mesh.lo, mesh.hi), 0.5));
+    gl.uniform3fv(uniforms.right, right);
+    gl.uniform3fv(uniforms.up, cross(back, right));
+    gl.uniform3fv(uniforms.back, back);
+    gl.uniform3f(uniforms.scale, 1/fit, 1/fit, 1/(2*fit));
+    draw({mesh, turn: [1, 0, 0, 0, 1, 0, 0, 0, 1], offset: [0, 0, 0]}, false);
+    target.getContext("2d").drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, target.width, target.height);
+    render();
+  }
+  function picture(part) {
+    const element = document.createElement("canvas");
+    element.width = element.height = 96;
+    element.className = "part-picture";
+    element.setAttribute("aria-hidden", "true");
+    element.dataset.part = part;
+    return element;
+  }
+  async function paint(element, colour) {
+    element.dataset.colour = colour;
+    try {
+      const geometry = await mesh(element.dataset.part, colour);
+      if (!element.isConnected || element.dataset.colour !== String(colour)) return;
+      thumbnail(geometry, element);
+      element.dataset.ready = "true";
+    } catch (_) { delete element.dataset.ready; }  // A part without geometry stays blank.
+  }
+  // One geometry request at a time; a newer list or colour replaces the queue.
+  let painting = 0;
+  async function paintList() {
+    const turn = ++painting;
+    for (const item of partList.querySelectorAll("button")) {
+      if (turn !== painting) return;
+      await paint(item.querySelector("canvas"), item.dataset.colour || colourSelect.value);
+    }
+  }
+  function mark() {
+    partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
+      item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
+    const chosen = root.querySelector("#chosen");
+    chosen.hidden = !selected;
+    if (!selected) return;
+    const image = picture(selected);
+    chosen.querySelector("canvas").replaceWith(image);
+    chosen.querySelector("span").textContent = `Vald del: ${selected}, ${colourSelect.selectedOptions[0].textContent}`;
+    paint(image, colourSelect.value);
+  }
+  function select(part, colour) {
+    cancel();
+    selected = part;
+    if (colour !== undefined) {
+      const value = String(colour);
+      if (![...colourSelect.options].some(option => option.value === value))
+        colourSelect.add(new Option(`Färg ${value}`, value));
+      if (colourSelect.value !== value) { colourSelect.value = value; paintList(); }
+    }
+    mark();
+    say(pieces.length ? "Klicka på den del du vill bygga på." : "Tryck på Montera första delen.");
+    canvas.focus({preventScroll: true});
+  }
+  function eyedropper(on) {
+    button("pick").setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("picking", on);
+  }
+  const picking = () => button("pick").getAttribute("aria-pressed") === "true";
+
+  function bounds() {
+    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const {mesh, turn, offset} of pieces) {
+      for (let corner = 0; corner < 8; corner++) {
+        const p = add(apply(turn, [0, 1, 2].map(i => corner >> i & 1 ? mesh.hi[i] : mesh.lo[i])), offset);
+        lo = lo.map((v, i) => Math.min(v, p[i])); hi = hi.map((v, i) => Math.max(v, p[i]));
+      }
+    }
+    return pieces.length ? {middle: mul(add(lo, hi), 0.5), size: Math.max(40, length(sub(hi, lo))/2)}
+                         : {middle: [0, 0, 0], size: 100};
+  }
+  function frame() {
+    const box = bounds();
+    center = box.middle; radius = box.size;
+    ({yaw, pitch, zoom} = HOME);
+  }
+  function updateDepth() {
+    const box = bounds();
+    depth = 2 * (box.size + length(sub(box.middle, center))) + 500;
+  }
+
+  async function call(path, fields) {
+    const options = {credentials: "same-origin", cache: "no-store"};
+    if (fields) {
+      options.method = "POST";
+      options.body = new URLSearchParams({csrf: root.dataset.csrf, revision, ...fields});
+    }
+    const response = await fetch(root.dataset.base + path, options);
+    if (!response.ok) {
+      let message = response.status === 401 ? "Logga in igen." : "Åtgärden kunde inte genomföras.";
+      try { message = (await response.json()).error || message; } catch (_) { /* plain text */ }
+      throw Object.assign(new Error(message), {status: response.status});
+    }
+    return response;
+  }
+  function mesh(part, colour) {
+    const key = `${part}:${colour}`;
+    if (!meshes.has(key)) meshes.set(key, (async () => {
+      const response = await call(`/geometry?${new URLSearchParams({part, color: colour})}`);
+      const bytes = await response.arrayBuffer(), data = new DataView(bytes);
+      const count = data.getUint32(4, true);
+      if (data.getUint32(0, false) !== 0x4c45474f || bytes.byteLength !== 32 + 28*count) throw new Error("Ogiltig geometri.");
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bytes, 32), gl.STATIC_DRAW);
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++)
+        for (let k = 0; k < 3; k++) positions[3*i+k] = data.getFloat32(32 + 28*i + 4*k, true);
+      return {buffer, count, positions,
+        lo: [8, 12, 16].map(i => data.getFloat32(i, true)), hi: [20, 24, 28].map(i => data.getFloat32(i, true))};
+    })().catch(error => { meshes.delete(key); throw error; }));
+    return meshes.get(key);
+  }
+  async function load() {
+    const state = await (await call("/state")).json();
+    pieces = await Promise.all(state.pieces.map(async piece => ({
+      id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.part_id, piece.color),
+      turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
+    revision = state.revision;
+    updateDepth();
+    button("seed").hidden = pieces.length > 0;
+    button("undo").disabled = !pieces.length;
+    canvas.dataset.pieces = pieces.length;
+  }
+
+  function cancel() {
+    ghost = null; pool = new Map(); focus = null; complete = true;
+    moveActions.forEach(name => { button(name).disabled = true; });
+    delete canvas.dataset.ghost;
+    render();
+  }
+  function show(candidate) {
+    ghost = {...ghost, candidate, turn: sceneTurn(candidate.rotation), offset: flip(candidate.position)};
+    moveActions.forEach(name => { button(name).disabled = false; });
+    canvas.dataset.ghost = candidate.id;
+    canvas.dataset.position = candidate.position.map(v => Math.round(v*100)/100).join(",");
+    canvas.dataset.turn = turnKey(candidate);
+    render();
+    say("Förslag visas. Flytta med pilarna, rotera med R, montera med Enter." +
+        (complete ? "" : " Alla positioner här har inte prövats."));
+  }
+  const middle = candidate => flip(candidate.center);
+  const turnKey = candidate => candidate.rotation.map(v => Math.round(v*1000)).join(",");
+  async function search(point) {
+    const [x, y, z] = flip(point);
+    const result = await (await call("/search", {part: selected, color: colourSelect.value, x, y, z})).json();
+    focus = point;
+    complete = result.complete;
+    for (const candidate of result.candidates) pool.set(candidate.id, candidate);
+    return result;
+  }
+  async function propose(hit) {
+    if (!selected) { say("Välj en del först."); return; }
+    cancel();
+    say("Söker…");
+    const geometry = await mesh(selected, colourSelect.value);
+    const result = await search(hit.point);
+    if (!pool.size) {
+      say(result.reason === "inventory" ? "Delen är slut i inventory." : "Ingen verifierad placering just där.");
+      return;
+    }
+    // Prefer the side of the surface that was clicked.
+    const score = c => length(sub(middle(c), hit.point)) + (dot(sub(middle(c), hit.point), hit.normal) < 0 ? 1000 : 0);
+    ghost = {mesh: geometry};
+    show([...pool.values()].sort((a, b) => score(a) - score(b))[0]);
+  }
+  function direction(name) {
+    if (name === "up" || name === "down") return [0, name === "up" ? 1 : -1, 0];
+    const {right} = camera();
+    const side = Math.abs(right[0]) >= Math.abs(right[2]) ? [Math.sign(right[0]), 0, 0] : [0, 0, Math.sign(right[2])];
+    const away = cross([0, 1, 0], side);
+    return {right: side, left: mul(side, -1), away, near: mul(away, -1)}[name];
+  }
+  function neighbour(way) {
+    const from = middle(ghost.candidate), key = turnKey(ghost.candidate);
+    let best = null, bestScore = Infinity;
+    for (const candidate of pool.values()) {
+      if (turnKey(candidate) !== key) continue;
+      const delta = sub(middle(candidate), from), along = dot(delta, way);
+      if (along < 1) continue;
+      const aside = sub(delta, mul(way, along));
+      // Sideways steps may climb or drop; vertical steps may shift a little.
+      const score = way[1] ? along + 4*Math.hypot(aside[0], aside[2])
+                           : along + 4*Math.hypot(aside[0], aside[2]) + 0.25*Math.abs(aside[1]);
+      if (Math.hypot(aside[0], aside[2]) <= Math.max(10, along) && score < bestScore) { best = candidate; bestScore = score; }
+    }
+    return best;
+  }
+  async function step(name) {
+    const way = direction(name), from = middle(ghost.candidate);
+    if (!focus || length(sub(from, focus)) > 10) await search(from);
+    let found = neighbour(way);
+    for (let reach = 1; !found && reach <= 3; reach++) {
+      await search(add(from, mul(way, reach * (way[1] ? 24 : 40))));
+      found = neighbour(way);
+    }
+    if (found) show(found); else say("Ingen giltig position åt det hållet.");
+  }
+  async function rotate() {
+    const from = middle(ghost.candidate);
+    if (!focus || length(sub(from, focus)) > 10) await search(from);
+    // Upright turns come in 90 degree order; tipped orientations follow them.
+    const order = c => Math.abs(c.rotation[4] - 1) < 1e-3
+      ? (Math.atan2(c.rotation[2], c.rotation[0]) + 2*Math.PI + 1e-3) % (2*Math.PI) : 10;
+    const keys = [...new Map([...pool.values()].map(c => [turnKey(c), order(c)]))]
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([key]) => key);
+    if (keys.length < 2) { say("Ingen annan giltig orientering här."); return; }
+    const next = keys[(keys.indexOf(turnKey(ghost.candidate)) + 1) % keys.length];
+    show([...pool.values()].filter(c => turnKey(c) === next)
+      .sort((a, b) => length(sub(middle(a), from)) - length(sub(middle(b), from)))[0]);
+  }
+  async function commit(path, fields, message) {
+    await call(path, fields);
+    cancel();
+    await load();
+    render();
+    say(message);
+  }
+  const actions = {
+    left: () => step("left"), right: () => step("right"), away: () => step("away"), near: () => step("near"),
+    up: () => step("up"), down: () => step("down"), rotate,
+    place: () => commit("/add", {placement: ghost.candidate.id}, "Delen är monterad. Klicka för nästa."),
+    cancel: async () => { cancel(); say("Avbrutet."); },
+    undo: () => commit("/undo", {}, "Senaste ändringen är ångrad."),
+    seed: async () => {
+      if (!selected) { say("Välj en del först."); return; }
+      await commit("/seed", {part: selected, color: colourSelect.value}, "Första delen är monterad.");
+      frame(); updateDepth(); render();
+    },
+    reset: async () => { frame(); updateDepth(); render(); },
+    pick: async () => {
+      eyedropper(!picking());
+      say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
+    },
+  };
+  async function run(work) {
+    if (busy) return;
+    busy = true;
+    try { await work(); }
+    catch (error) {
+      if (error.status === 409) {
+        cancel();
+        try { await load(); render(); say("Modellen har ändrats på annat håll och har laddats om."); }
+        catch (again) { say(again.message); }
+      } else say(error.message);
+    } finally { busy = false; }
+  }
+  root.querySelectorAll("[data-action]").forEach(element =>
+    element.addEventListener("click", e => {
+      // A pointer click must not leave the button swallowing the arrow keys.
+      if (e.detail > 0) canvas.focus({preventScroll: true});
+      run(actions[element.dataset.action]);
+    }));
+
+  function intersect(point) {
+    const view = camera();
+    const nx = (point[0] - view.rect.left) / view.rect.width * 2 - 1;
+    const ny = 1 - (point[1] - view.rect.top) / view.rect.height * 2;
+    const origin = add(add(center, add(mul(view.right, nx/view.sx), mul(view.up, ny/view.sy))), mul(view.back, depth));
+    const ray = mul(view.back, -1);
+    let best = null;
+    for (const instance of pieces) {
+      const {mesh, turn, offset} = instance;
+      const o = inverse(turn, sub(origin, offset)), d = inverse(turn, ray);
+      let near = -Infinity, far = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const a = (mesh.lo[k]-o[k]) / (d[k] || 1e-12), b = (mesh.hi[k]-o[k]) / (d[k] || 1e-12);
+        near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
+      }
+      if (near > far || (best && near > best.t)) continue;
+      const p = mesh.positions;
+      for (let i = 0; i < p.length; i += 9) {
+        const a = [p[i], p[i+1], p[i+2]];
+        const e = [p[i+3]-a[0], p[i+4]-a[1], p[i+5]-a[2]], f = [p[i+6]-a[0], p[i+7]-a[1], p[i+8]-a[2]];
+        const h = cross(d, f), det = dot(e, h);
+        if (Math.abs(det) < 1e-9) continue;
+        const s = sub(o, a), u = dot(s, h) / det;
+        if (u < 0 || u > 1) continue;
+        const q = cross(s, e), v = dot(d, q) / det;
+        if (v < 0 || u + v > 1) continue;
+        const t = dot(f, q) / det;
+        if (t <= 0 || (best && t >= best.t)) continue;
+        let normal = apply(turn, cross(e, f));
+        normal = mul(normal, (dot(normal, ray) > 0 ? -1 : 1) / length(normal));
+        best = {t, point: add(origin, mul(ray, t)), normal, part: instance.part, colour: instance.colour};
+      }
+    }
+    return best;
+  }
+
+  const points = new Map();
+  let pressed = null;
+  const distance = () => { const [a, b] = [...points.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
+  const magnify = ratio => { zoom = clamp(zoom * ratio, 0.35, 16); render(); };
+  function orbit(dx, dy) { yaw -= dx*0.008; pitch = clamp(pitch + dy*0.008, -1.5, 1.5); render(); }
+  function pan(dx, dy) {
+    const view = camera();
+    center = add(center, add(mul(view.right, -2*dx/view.rect.width/view.sx), mul(view.up, 2*dy/view.rect.height/view.sy)));
+    updateDepth(); render();
+  }
+  canvas.addEventListener("pointerdown", e => {
+    if (points.size >= 2 || (e.pointerType === "mouse" && e.button !== 0)) return;
+    canvas.setPointerCapture(e.pointerId);
+    points.set(e.pointerId, [e.clientX, e.clientY]);
+    pressed = points.size === 1 ? [e.clientX, e.clientY] : null;
+  });
+  canvas.addEventListener("pointermove", e => {
+    const old = points.get(e.pointerId);
+    if (!old) return;
+    if (pressed && Math.hypot(e.clientX-pressed[0], e.clientY-pressed[1]) < 6) return;
+    pressed = null;
+    const before = points.size === 2 ? distance() : 0;
+    points.set(e.pointerId, [e.clientX, e.clientY]);
+    if (points.size === 2) { if (before > 0) magnify(distance()/before); }
+    else (e.shiftKey ? pan : orbit)(e.clientX-old[0], e.clientY-old[1]);
+  });
+  canvas.addEventListener("pointerup", e => {
+    if (points.delete(e.pointerId) && pressed) {
+      const hit = intersect([e.clientX, e.clientY]);
+      if (!hit) say("Klicka på en monterad del.");
+      else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
+      else run(() => propose(hit));
+    }
+    pressed = null;
+  });
+  for (const event of ["pointercancel", "lostpointercapture"])
+    canvas.addEventListener(event, e => points.delete(e.pointerId));
+  canvas.addEventListener("wheel", e => { e.preventDefault(); magnify(Math.exp(-e.deltaY*0.001)); }, {passive: false});
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, a, button") || e.altKey || e.metaKey) return;
+    let name = null;
+    const arrows = {ArrowLeft: ["left", -24, 0], ArrowRight: ["right", 24, 0], ArrowUp: ["away", 0, -24], ArrowDown: ["near", 0, 24]};
+    if (e.ctrlKey) { if (e.key.toLowerCase() === "z") name = "undo"; }
+    else if (arrows[e.key] && (!ghost || e.shiftKey)) { e.preventDefault(); orbit(arrows[e.key][1], arrows[e.key][2]); return; }
+    else if (arrows[e.key]) name = arrows[e.key][0];
+    else if (e.key === "+" || e.key === "=") magnify(1.2);
+    else if (e.key === "-") magnify(1/1.2);
+    else if (e.key === "Escape" && picking()) name = "pick";
+    else name = {i: "pick", I: "pick", PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
+  });
+
+  async function listParts() {
+    const {parts} = await (await call(`/parts?${new URLSearchParams({q: query.value})}`)).json();
+    partList.replaceChildren(...parts.map(part => {
+      const item = document.createElement("button");
+      item.type = "button";
+      const label = document.createElement("span");
+      const colour = part.color === undefined ? "" : ` · färg ${part.color}`;
+      const left = part.quantity_remaining === undefined ? "" : ` · ${part.quantity_remaining} kvar`;
+      label.textContent = `${part.part_id} ${part.description}${colour}${left}`;
+      item.append(picture(part.part_id), label);
+      item.dataset.part = part.part_id;
+      if (part.color !== undefined) item.dataset.colour = part.color;
+      item.setAttribute("aria-pressed", "false");
+      item.addEventListener("click", () => select(part.part_id, part.color));
+      return item;
+    }));
+    if (!parts.length) partList.textContent = "Inga delar hittades.";
+    partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
+      item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
+    paintList();
+  }
+  root.querySelector("#part-search").addEventListener("click", () => run(listParts));
+  query.addEventListener("keydown", e => { if (e.key === "Enter") run(listParts); });
+  colourSelect.addEventListener("change", () => {
+    cancel(); mark(); paintList(); say("Klicka på den del du vill bygga på.");
+  });
+  new ResizeObserver(render).observe(canvas);
+  canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); say("3D-visningen avbröts. Ladda om sidan."); });
+  run(async () => {
+    await load();
+    frame(); updateDepth(); render();
+    await listParts();
+    say(pieces.length ? "Välj en del och klicka på den del du vill bygga på." : "Välj en del och montera den första.");
+    canvas.dataset.ready = "true";
+  });
+})();

@@ -66,7 +66,8 @@ select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf
 .metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
-[hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
+[hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}#part-list{max-height:260px;overflow:auto}#part-list button{display:flex;align-items:center;gap:8px;text-align:left}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}#chosen{display:flex;align-items:center;gap:10px}#chosen[hidden]{display:none}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}
+.viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
 .viewer canvas:active{cursor:grabbing}.viewer canvas:focus-visible{outline:3px solid #eaaa39;outline-offset:-3px}
 .viewer-bar{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .viewer-bar p{margin:0;color:#51616d;font-size:.88rem}.viewer-controls{display:flex;gap:8px;align-items:center}
@@ -509,7 +510,8 @@ class Portal:
         else:
             fields = self.fields(request, model['revision'])
             name = escape(model['name'] or '', quote=True)
-            actions = (f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
+            actions = (f'<a class="button" href="{base}/build">Bygg manuellt</a>'
+                       f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
                        f'<a class="danger-link" href="{base}/delete">Radera modell</a>' + history)
             edit = (f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
                     f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'

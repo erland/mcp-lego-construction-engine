@@ -1560,3 +1560,21 @@ steps:
       visual_part_mesh_not_collision_volume: true
       bounded_evidence_and_suggestion_search: true
       existing_text_and_transform_contracts_preserved: true
+  WEB-01:
+    title: Manuell byggning i webbportalen, första version
+    status: in_progress
+    verification:
+      local_full_suite: passed
+      local_browser_flow: passed
+      pull_request_ci: pending
+    limitations:
+      no_drag_and_drop: true
+      no_arbitrary_move_or_delete: true
+      single_parts_only: true
+  WEB-02:
+    title: Miniatyrbilder och pipett i byggvyn
+    status: in_progress
+    verification:
+      local_full_suite: passed
+      local_browser_flow: passed
+      pull_request_ci: pending
