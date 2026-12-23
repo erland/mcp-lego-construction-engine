@@ -31,7 +31,7 @@ ADDITIONAL_RIGID_CATEGORIES = frozenset({
     'cone', 'cylinder', 'dish', 'exhaust', 'fence', 'plane', 'plant', 'rock', 'support', 'tail',
 })
 CATALOG_CATEGORIES = ADDITIONAL_RIGID_CATEGORIES | frozenset({
-    'antenna', 'arch', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
+    'antenna', 'arch', 'arm', 'bar', 'baseplate', 'bracket', 'brick', 'car', 'container', 'door',
     'hinge', 'turntable', 'minifig accessory', 'minifig', 'minifig headwear', 'minifig upper', 'minifig lower', 'panel', 'plate', 'slope', 'tap', 'technic',
     'tile', 'tyre', 'vehicle', 'wedge', 'wheel', 'window', 'windscreen', 'wing',
 })
