@@ -9,7 +9,7 @@ from math import dist
 from . import joints
 
 SIDES = ('auto', 'first', 'second')
-TOUCH = 1e-6
+TOUCH = .002  # rounded connector positions at odd angles
 
 
 def plan(engine, model, instance_id, angle_deg, fixed_side):

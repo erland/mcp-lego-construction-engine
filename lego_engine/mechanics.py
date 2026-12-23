@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cached_property, lru_cache
 from itertools import permutations, product
-from math import atan2, degrees, ceil
+from math import ceil
 from re import fullmatch, search
 from pathlib import Path
 
@@ -107,22 +107,16 @@ def exact_connectors(placed):
         for world, local in zip(placed.model_connectors, placed.info.connectors)))
 
 
-def upright_rotations(anchors):
-    """World quarter turns, plus those aligned with turned anchors or joint halves."""
-    rotations = list(ROTATIONS)
-    offsets = set()
-    for anchor in anchors:
-        for _, pose in joints.bodies(anchor.info, anchor.pose):
-            r = pose.rotation
-            if abs(r[4] - 1) > 1e-8:
-                continue
-            offset = round(degrees(atan2(r[2], r[0])) % 90, 6)
-            if 1e-6 < offset < 90 - 1e-6 and offset not in offsets:
-                offsets.add(offset)
-                turned = joints.turn((0, 0, 0), degrees(atan2(r[2], r[0])))
-                rotations.extend(tuple(round(v, 12) + 0.0 for v in turned.compose(Pose(q)).rotation)
-                                 for q in ROTATIONS)
-    return tuple(rotations)
+def turned_frames(anchor):
+    """Grid orientations of an anchor (or its joint halves) that are not square to the world."""
+    frames = []
+    for _, pose in joints.bodies(anchor.info, anchor.pose):
+        rotation = pose.rotation
+        if any(max(abs(a - b) for a, b in zip(rotation, square)) <= 1e-8
+               for square in ORTHOGONAL_ROTATIONS):
+            continue
+        frames.append(rotation)
+    return tuple(frames)
 
 
 def placement_probes(shaft, connector, family):
@@ -352,6 +346,24 @@ class Mechanics:
     def bodies_overlap(self, a, a_pose, b, b_pose):
         return mechanical_collision.bodies_overlap(self, a, a_pose, b, b_pose)
 
+    def turned_stud_proposals(self, connectors, anchors):
+        """Stud and socket seats square to a turned anchor, in any direction."""
+        for anchor in anchors:
+            for frame in turned_frames(anchor):
+                turned = tuple(tuple(round(v, 12) + 0.0 for v in Pose(frame).compose(Pose(q)).rotation)
+                               for q in ORTHOGONAL_ROTATIONS)
+                for fixed in anchor.model_connectors:
+                    if fixed.kind not in STUD_MATES:
+                        continue
+                    kind = ProposalKind.TOP_STUD if fixed.kind == 'stud' else ProposalKind.REVERSE_STUD
+                    for moving in connectors:
+                        if moving.kind != STUD_MATES[fixed.kind]:
+                            continue
+                        for rotation in turned:
+                            if dot(apply(rotation, moving.axis), fixed.axis) <= -1 + 1e-8:
+                                pose = Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
+                                yield PlacementProposal(pose, kind)
+
     def side_stud_proposals(self, connectors, anchors):
         studs = [c for c in connectors if c.kind in STUD_MATES]
         if not studs:
@@ -378,11 +390,9 @@ class Mechanics:
     def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True):
         """Yield deduplicated poses in the original order with their first generation path."""
         anchors = tuple(anchors)
-        upright = upright_rotations(anchors)
-        if len(upright) > len(ROTATIONS):
-            # Placed connectors are rounded to .001 LDU, which would be baked
-            # into poses at odd angles. Propose from the exact positions.
-            anchors = tuple(map(exact_connectors, anchors))
+        # Placed connectors are rounded to .001 LDU, which would be baked into
+        # poses at odd angles. Propose from the exact positions there.
+        anchors = tuple(exact_connectors(a) if turned_frames(a) else a for a in anchors)
         connectors = self.info(part_id).connectors
         seen = set()
         if not side_studs_only:
@@ -391,12 +401,19 @@ class Mechanics:
                 for stud in anchor.model_connectors:
                     if not top_stud(stud):
                         continue
-                    for rotation in upright:
+                    for rotation in ROTATIONS:
                         for connector in underside:
                             pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
                             if pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.TOP_STUD)
+
+        # Anchors turned or tilted by a joint have their own stud grid.
+        for proposal in self.turned_stud_proposals(connectors, anchors):
+            if (proposal.pose not in seen and not side_studs_only
+                    and (include_reverse or proposal.kind is not ProposalKind.REVERSE_STUD)):
+                seen.add(proposal.pose)
+                yield proposal
 
         for pose in self.side_stud_proposals(connectors, anchors):
             if pose not in seen:
@@ -458,7 +475,7 @@ class Mechanics:
                 for socket in anchor.model_connectors:
                     if not underside_stud_socket(socket):
                         continue
-                    for rotation in upright:
+                    for rotation in ROTATIONS:
                         for connector in tops:
                             pose = Pose(rotation, sub(socket.position, apply(rotation, connector.position)))
                             if pose not in seen:
