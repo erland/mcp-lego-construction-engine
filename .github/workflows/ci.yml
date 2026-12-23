@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its unfinished run; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   wall:
     runs-on: ubuntu-24.04
@@ -62,7 +67,7 @@ jobs:
             HOLLOW_PINS_MPD="$RUNNER_TEMP/hollow-pins.mpd" WIDE_WHEELS_MPD="$RUNNER_TEMP/wide-wheels.mpd" BRACKET_MPD="$RUNNER_TEMP/bracket.mpd" \
             WING_MPD="$RUNNER_TEMP/wing.mpd" ARCH_MPD="$RUNNER_TEMP/arch.mpd" ACCESSORY_MPD="$RUNNER_TEMP/accessory.mpd" \
             CURVED_TILE_MPD="$RUNNER_TEMP/curved-tile.mpd" CURVED_SLOPE_MPD="$RUNNER_TEMP/curved-slope.mpd" CLAW_MPD="$RUNNER_TEMP/claw.mpd" DOOR_WINDOW_MPD="$RUNNER_TEMP/door-window.mpd" VEHICLE_BODY_MPD="$RUNNER_TEMP/vehicle-body.mpd" PART_IDS_MPD="$RUNNER_TEMP/part-ids.mpd" HEAVY_WHEELS_MPD="$RUNNER_TEMP/heavy-wheels.mpd" SUBMODEL_MPD="$RUNNER_TEMP/submodel.mpd" NESTED_SUBMODEL_MPD="$RUNNER_TEMP/nested-submodel.mpd" \
-            python -m unittest discover -s tests -v
+            python scripts/run-tests.py
       - name: Verify persistent models and OAuth on PostgreSQL
         env:
           LEGO_TEST_POSTGRES: '1'
@@ -118,89 +123,5 @@ jobs:
           bash scripts/smoke-container.sh construction-engine:ci
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: wall-mpd
-          path: ${{ runner.temp }}/wall.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: car-mpd
-          path: ${{ runner.temp }}/car.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: frame-mpd
-          path: ${{ runner.temp }}/frame.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: clips-mpd
-          path: ${{ runner.temp }}/clips.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: hatch-mpd
-          path: ${{ runner.temp }}/hatch.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: bodywork-mpd
-          path: ${{ runner.temp }}/bodywork.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: city-wheels-mpd
-          path: ${{ runner.temp }}/city-wheels.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: side-studs-mpd
-          path: ${{ runner.temp }}/side-studs.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: wheel-arches-mpd
-          path: ${{ runner.temp }}/wheel-arches.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tyre-profiles-mpd
-          path: ${{ runner.temp }}/tyre-profiles.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: hollow-pins-mpd
-          path: ${{ runner.temp }}/hollow-pins.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: wide-wheels-mpd
-          path: ${{ runner.temp }}/wide-wheels.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: bracket-mpd
-          path: ${{ runner.temp }}/bracket.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: wing-arch-mpd
-          path: |
-            ${{ runner.temp }}/wing.mpd
-            ${{ runner.temp }}/arch.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: accessory-mpd
-          path: ${{ runner.temp }}/accessory.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: curved-sockets-mpd
-          path: |
-            ${{ runner.temp }}/curved-tile.mpd
-            ${{ runner.temp }}/curved-slope.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: claw-mpd
-          path: ${{ runner.temp }}/claw.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: door-window-mpd
-          path: ${{ runner.temp }}/door-window.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: vehicle-body-mpd
-          path: ${{ runner.temp }}/vehicle-body.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: part-ids-mpd
-          path: ${{ runner.temp }}/part-ids.mpd
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: heavy-wheels-mpd
-          path: ${{ runner.temp }}/heavy-wheels.mpd
+          name: construction-mpd
+          path: ${{ runner.temp }}/*.mpd
