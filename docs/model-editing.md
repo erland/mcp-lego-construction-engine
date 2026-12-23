@@ -144,9 +144,9 @@ monteringsväg.
 
 `set_joint_angle` vrider andra halvan i en sammansatt del (LDraw Shortcut med
 två delar och ett FormBlocks-gångjärn eller en vridskiva) kring en **lodrät**
-axel. I dagens katalog gäller det gångjärnsplattan `73983`. Lutande gångjärn
-(till exempel `3937c01`) avvisas, och vridskivornas sammansatta delar finns
-ännu inte i katalogen.
+axel: gångjärnsplattan `73983` och de hopmonterade vridskivorna `3680c01` och
+`3403c01`. Hopmonterade lutande gångjärn (till exempel `3937c01`) avvisas;
+bygg dem av lösa delar och använd `swing_parts`.
 
 - Vinkeln är absolut i grader från delens källäge, positiv kring LDraw +Y.
   Delen är fortfarande en lagerpost; MPD-exporten skriver de två halvorna.
@@ -166,3 +166,22 @@ axel. I dagens katalog gäller det gångjärnsplattan `73983`. Lutande gångjär
 Knoppkontakt kontrolleras och föreslås i delens egen riktning, även när den
 lutar (till exempel på ett klickgångjärn vid 112,5°) eller är vänd upp och ned.
 Förslagen ligger rakt i underlagets knopprutnät; utelämna `quarter_turns`.
+
+## Vrida delar kring en led
+
+`swing_parts(model_id, expected_revision, instance_id, on_instance_id, rotate_deg)`
+vrider delen `instance_id`, och allt som sitter på den, kring leden mot
+`on_instance_id` (som står still). De två delarna måste röra varandra.
+
+En regel gäller alla typer: en grupp kan vridas när alla kontakter till andra
+sidan ligger på en och samma linje. Det täcker stång i klo, klickgångjärn,
+sväng- och tippgångjärn, vridskivor, en del på en enda knopp och flera leder på
+samma axel.
+
+- `rotate_deg` är relativ, positiv kring svarets `axis_ldraw` genom `pivot_ldu`.
+- `joint_locked`: delarna möts inte på en linje. `joint_bridged`: något annat
+  håller ihop sidorna. Kollision eller tappad kontakt (till exempel ett
+  klickgångjärn mellan två tandlägen) avvisar hela ändringen.
+- Endast slutläget kontrolleras, inte rörelsen dit.
+
+Kulleder, 3830/3831 och 30383/30553 stöds inte ännu.

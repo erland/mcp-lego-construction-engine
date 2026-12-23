@@ -35,6 +35,13 @@ def side_stud_pair(moving, anchor):
             and side_axis(anchor.axis) and dot(moving.axis, anchor.axis) <= -1 + 1e-8)
 
 
+PIVOT_PAIRS = frozenset(map(frozenset, (
+    ('hinge_swivel_base', 'hinge_swivel_top'), ('hinge_brick_base', 'hinge_brick_top'),
+    ('hinge_plate_2', 'hinge_plate_3'), ('turntable_2_base', 'turntable_2_top'),
+    ('turntable_4_base', 'turntable_4_top'), ('turntable_flat_4_base', 'turntable_flat_4_top'),
+)))
+
+
 def oblique_stud_pair(moving, anchor):
     """Opposed stud and socket in any direction, for turned or tilted assemblies.
 

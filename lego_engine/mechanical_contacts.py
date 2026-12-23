@@ -7,7 +7,7 @@ from app.connect.snap import candidates, choose
 from app.connect.vec import dot
 
 from . import bar_sockets, brick_sockets, city_wheels, click_hinges, curved_sockets, minifig_body, stud_clearance
-from .connector_profiles import top_stud, underside_stud_socket, side_axis, side_stud_pair, oblique_stud_pair, linear_connection
+from .connector_profiles import top_stud, underside_stud_socket, side_axis, side_stud_pair, oblique_stud_pair, linear_connection, PIVOT_PAIRS
 
 SNAP = SnapSettings(reach=0.1, ground=False)
 # Connector positions are rounded to .001 LDU, so two exactly seated parts
@@ -124,6 +124,12 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
                 continue
             kinds.add(seated_family)
             pair_kind = seated_family
+        elif frozenset({moving.kind, anchor.kind}) in PIVOT_PAIRS:
+            mate = mechanics.service.registry.mate(moving, anchor)
+            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON:
+                continue
+            kinds.add('hinge')
+            pair_kind = 'hinge'
         elif kind := linear_connection(moving, anchor):
             if kind == bar_sockets.SOCKET:
                 mate = mechanics.service.registry.mate(moving, anchor)

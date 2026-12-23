@@ -79,13 +79,23 @@ def seated_stud_overlap(mechanics, a, a_pose, b, b_pose):
     return solid.meet(a_clear,a_pose,b_clear,b_pose).depth > OVERLAP.tolerance
 
 
+def turntable_seated(mechanics, a, a_pose, b, b_pose):
+    """Mated turntable halves turn freely; their snap fit overlaps at some angles."""
+    registry = mechanics.service.registry
+    return any(mate is not None and mate.residual < .002
+               for first in a.connectors if first.kind.startswith('turntable_')
+               for second in b.connectors if second.kind.startswith('turntable_')
+               for mate in (registry.mate(first.placed(a_pose), second.placed(b_pose)),))
+
+
 def bodies_overlap(mechanics, a, a_pose, b, b_pose):
     with _SOLID_LOCK:
         previous = solid.current()
         solid.use(mechanics.solids)
         try:
             found = measure(a, a_pose, b, b_pose, OVERLAP)
-            return found is not None and found.kind == 'overlap'
+            return (found is not None and found.kind == 'overlap'
+                    and not turntable_seated(mechanics, a, a_pose, b, b_pose))
         finally:
             solid.use(previous)
 
@@ -116,7 +126,8 @@ def scan_collisions(mechanics, info, pose, near, evidence, record, *, extra_chec
                 overlap = measure(moving, moving_pose, fixed, fixed_pose, OVERLAP)
                 if overlap is not None and overlap.kind == 'overlap':
                     # Preserve the exact existing refinement order and short-circuit.
-                    reason = ('tyre_bore' if not mechanics.tyre_overlap(moving, moving_pose, fixed, fixed_pose)
+                    reason = ('turntable_seat' if turntable_seated(mechanics, moving, moving_pose, fixed, fixed_pose)
+                              else 'tyre_bore' if not mechanics.tyre_overlap(moving, moving_pose, fixed, fixed_pose)
                               else 'bracket_cavity' if not mechanics.bracket_overlap(moving, moving_pose, fixed, fixed_pose)
                               else 'seated_stud_cavity' if not mechanics.seated_stud_overlap(moving, moving_pose, fixed, fixed_pose)
                               else None)
