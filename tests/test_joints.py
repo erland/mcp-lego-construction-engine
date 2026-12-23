@@ -92,7 +92,8 @@ class Joints(unittest.TestCase):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
         table = engine.seed_part(model, 0, '3680c01')['instance_id']
-        self.assertTrue(engine.set_joint_angle(model, 1, table, -100)['applied'])
+        for revision, angle in enumerate((-100, -10, 10, 100), 1):
+            self.assertTrue(engine.set_joint_angle(model, revision, table, angle)['applied'], angle)
 
     def test_second_half_can_be_the_fixed_one(self):
         engine, model, hinge = self.hinge()

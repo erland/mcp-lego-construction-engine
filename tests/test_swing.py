@@ -62,6 +62,13 @@ class Swing(unittest.TestCase):
                     for value, old in zip(rotation, before[key][1]):
                         self.assertAlmostEqual(value, old, places=8)
 
+    def test_turntables_turn_at_every_angle(self):
+        for base, top in (('3680', '3679'), ('3403', '3404')):
+            with self.subTest(base=base):
+                engine, model, first, second = self.pair(base, top, 'hinge')
+                for angle in range(-170, 180, 20):
+                    self.assertTrue(self.valid(engine, model, 2, second, first, angle), angle)
+
     def test_two_hinges_on_one_axis_turn_together_and_bridges_lock(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
