@@ -309,11 +309,11 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             if part == '98835' and (out := os.environ.get('VEHICLE_BODY_MPD')):
                 Path(out).write_bytes(export['mpd'].encode())
 
-        # A stud-only trailer base can be an anchor even without wheel pins.
+        # A trailer base without wheel pins can be an anchor through its studs.
         ref = {'model_id': (await call('create_model', allowed_parts=['510', '3024']))['model_id']}
         seed = await call('seed_part', expected_revision=0, part_id='510', **ref)
         rows = (await call('list_parts', category='Vehicle', query='510', **ref))['result']
-        self.assertEqual(rows[0]['connections'], ['top_stud'])
+        self.assertEqual(rows[0]['connections'], ['top_stud', 'underside_stud_socket'])
         choices = await call('find_placements', expected_revision=1, part_id='3024',
                              anchor_id=seed['instance_id'], limit=64, **ref)
         choice = choices['candidates'][0]

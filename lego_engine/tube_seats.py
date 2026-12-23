@@ -42,6 +42,12 @@ def tube_rims(root, reference, pose=Pose(), stack=()):
             yield from tube_rims(root, name, transformed, (*stack, reference))
 
 
+def clean(value):
+    """Snap the roundoff of composed source transforms to the half-LDU lattice."""
+    nearest = round(value * 2) / 2
+    return nearest if abs(value - nearest) <= .05 else round(value, 3)
+
+
 def held(mesh, x, y, z):
     """A stud enters from below, rises its full height and is held all round."""
     probes = [*cardinal_probes(x, z, GRID['probe_radius']),
@@ -64,7 +70,7 @@ def augment(root, service, info):
         return info
     half = GRID['pitch'] / 2
     existing = [c.position for c in info.connectors if c.kind == 'anti_stud' and c.axis[1] > .99]
-    candidates = {(round(x+dx, 3), round(y, 3), round(z+dz, 3))
+    candidates = {(clean(x+dx), clean(y), clean(z+dz))
                   for x, y, z in rims for dx, dz in product((-half, half), repeat=2)}
     missing = sorted(p for p in candidates
                      if not any(max(abs(a-b) for a, b in zip(p, q)) < .1 for q in existing))
