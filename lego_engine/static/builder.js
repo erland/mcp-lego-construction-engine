@@ -401,6 +401,7 @@
     cancel();
     await load();
     render();
+    if (!onlyRemaining.hidden) await listParts(pages);  // Stock counts have changed.
     say(message);
   }
   const actions = {
@@ -561,15 +562,32 @@
     if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
   });
 
-  async function listParts() {
-    const {parts} = await (await call(`/parts?${new URLSearchParams({q: query.value})}`)).json();
+  const category = root.querySelector("#part-category");
+  const onlyRemaining = root.querySelector("#only-remaining");
+  const more = root.querySelector("#part-more");
+  let pages = 1;  // How many pages of parts are shown.
+  const colourName = code => [...colourSelect.options].find(option => option.value === String(code))
+    ?.textContent.replace(/ \(\d+\)$/, "").replace(/_/g, " ") ?? `färg ${code}`;
+  async function listParts(wanted = 1) {
+    const parts = [];
+    let next = true;
+    for (let page = 0; page < wanted && next; page++) {
+      const found = await (await call(`/parts?${new URLSearchParams({q: query.value, category: category.value,
+        remaining: !onlyRemaining.hidden && onlyRemaining.querySelector("input").checked ? 1 : 0,
+        offset: parts.length})}`)).json();
+      parts.push(...found.parts);
+      next = found.more;
+    }
+    pages = wanted;
+    more.hidden = !next;
+    const scrolled = partList.scrollTop;
     partList.replaceChildren(...parts.map(part => {
       const item = document.createElement("button");
       item.type = "button";
       const label = document.createElement("span");
-      const colour = part.color === undefined ? "" : ` · färg ${part.color}`;
+      const colour = part.color === undefined ? "" : ` · ${colourName(part.color)}`;
       const left = part.quantity_remaining === undefined ? "" : ` · ${part.quantity_remaining} kvar`;
-      label.textContent = `${part.part_id} ${part.description}${colour}${left}`;
+      label.textContent = `${part.part_id.replace(/^rebrickable:/, "")} ${part.description}${colour}${left}`;
       item.append(picture(part.part_id), label);
       item.dataset.part = part.part_id;
       if (part.color !== undefined) item.dataset.colour = part.color;
@@ -578,12 +596,22 @@
       return item;
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
+    partList.scrollTop = scrolled;
     partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
       item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
     paintList();
   }
-  root.querySelector("#part-search").addEventListener("click", () => run(listParts));
-  query.addEventListener("keydown", e => { if (e.key === "Enter") run(listParts); });
+  // A new text search looks in every category; a chosen category then narrows it.
+  const searchParts = () => {
+    if (query.value) category.value = "";
+    partList.scrollTop = 0;
+    return listParts();
+  };
+  root.querySelector("#part-search").addEventListener("click", () => run(searchParts));
+  query.addEventListener("keydown", e => { if (e.key === "Enter") run(searchParts); });
+  category.addEventListener("change", () => { partList.scrollTop = 0; run(() => listParts()); });
+  onlyRemaining.addEventListener("change", () => run(() => listParts()));
+  more.addEventListener("click", () => run(() => listParts(pages + 1)));
   colourSelect.addEventListener("change", () => {
     cancel(); mark(); paintList(); say("Klicka på den del du vill bygga på.");
   });
@@ -592,6 +620,11 @@
   run(async () => {
     await load();
     frame(); updateDepth(); render();
+    const choices = await (await call("/categories")).json();
+    category.append(...choices.categories.map(name => new Option(name, name)));
+    onlyRemaining.hidden = !choices.finite;
+    // The whole catalog is too much to browse, so start among the bricks.
+    if (!choices.finite && choices.categories.includes("Brick")) category.value = "Brick";
     await listParts();
     say(pieces.length ? "Välj en del och klicka på den del du vill bygga på." : "Välj en del och montera den första.");
     canvas.dataset.ready = "true";

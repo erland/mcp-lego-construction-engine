@@ -69,8 +69,12 @@ class ManualBuilder:
             '<section class="panel"><label for="part-query">Del</label>'
             '<div class="actions"><input id="part-query" type="text" maxlength="80" placeholder="Sök delnummer eller namn">'
             '<button type="button" id="part-search">Sök</button></div>'
+            '<div class="actions"><label for="part-category">Kategori</label>'
+            '<select id="part-category"><option value="">Alla kategorier</option></select>'
+            '<label id="only-remaining" hidden><input type="checkbox" checked> Bara delar kvar</label></div>'
             '<p id="chosen" hidden><canvas></canvas><span></span></p>'
-            '<div id="part-list" class="actions"></div>'
+            '<div id="part-list"></div>'
+            '<p><button type="button" id="part-more" hidden>Visa fler</button></p>'
             f'<label for="colour">Färg</label><select id="colour">{options}</select></section>'
             '<section class="panel viewer" aria-label="Byggvy">'
             '<canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
@@ -109,12 +113,23 @@ class ManualBuilder:
 
     async def parts(self, request: Request):
         query = request.query_params.get('q', '')[:80]
+        category = request.query_params.get('category', '')[:80]
+        remaining = request.query_params.get('remaining') == '1'
+        offset = request.query_params.get('offset', '0')
 
         def work(model_id, owner):
-            rows = self.engine.list_parts(model_id, query, limit=PART_PAGE, owner=owner)
-            return {'parts': [{key: row[key] for key in ('part_id', 'description', 'color', 'quantity_remaining')
-                               if key in row} for row in rows]}
+            # One row more than a page tells whether there is a next page.
+            rows = self.engine.list_parts(model_id, query, category or None, limit=PART_PAGE + 1,
+                                          offset=self.number(offset), simple_first=True,
+                                          minimum_quantity=1 if remaining else None, owner=owner)
+            return {'more': len(rows) > PART_PAGE, 'parts': [
+                {key: row[key] for key in ('part_id', 'description', 'color', 'quantity_remaining') if key in row}
+                for row in rows[:PART_PAGE]]}
         return await self.respond(request, work)
+
+    async def categories(self, request: Request):
+        return await self.respond(request, lambda model_id, owner:
+                                  manual_build.categories(self.engine, model_id, owner=owner))
 
     async def geometry(self, request: Request):
         part_id = request.query_params.get('part', '')

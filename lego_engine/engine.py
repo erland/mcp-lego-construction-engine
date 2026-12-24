@@ -178,13 +178,14 @@ class Engine:
 
     def list_parts(self, model_id, query='', category=None, limit=32, offset=0, *,
                    required_connections=None, min_size_ldu=None, max_size_ldu=None,
-                   allow_horizontal_rotation=True, minimum_quantity=None, color=None, owner=None):
+                   allow_horizontal_rotation=True, minimum_quantity=None, color=None, simple_first=False,
+                   owner=None):
         with self.lock:
             model = self._model(model_id, owner=owner)
             return self._inventory_rules.list_parts(model, query, category, limit, offset,
                 required_connections=required_connections, min_size_ldu=min_size_ldu,
                 max_size_ldu=max_size_ldu, allow_horizontal_rotation=allow_horizontal_rotation,
-                minimum_quantity=minimum_quantity, color=color)
+                minimum_quantity=minimum_quantity, color=color, simple_first=simple_first)
 
     def _append(self, model_id, model, part_id, color, pose, contacts=(), connection_types=(), hinge_angles=(), *, include_change_summary=False):
         if failure := construction_space.check(self,model,part_id,pose):
