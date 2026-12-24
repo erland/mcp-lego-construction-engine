@@ -53,6 +53,15 @@ första delen**.
 | Nästa orientering (90° i taget, sedan tippade lägen) | Rotera | R |
 | Montera / avbryt | Montera, Avbryt | Enter, Esc |
 | Ångra senaste | Ångra senaste | Ctrl+Z |
+| Markera en monterad del | Ändra del | E |
+| Ta bort markerad del | Ta bort | Delete |
+| Lyfta markerad del och sätta den på ny plats | Lyft och flytta | M |
+| Byta till vald färg | Byt till vald färg | F |
+
+En del kan bara tas bort när allt annat fortfarande sitter ihop; annars säger
+vyn vilken del som skulle hamna i luften. Delar i en monterad delmodell lossas
+via MCP. **Lyft och flytta** tar bort delen och väljer samma del och färg, så
+att du klickar dit den ska. Ångra återställer borttagning och färgbyte.
 
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. Utan
 spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
@@ -71,8 +80,8 @@ förslag och 768 mekaniska kontroller); vyn säger till om allt inte hann
 prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
 
 **Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en
-ändring som gjorts via MCP. Dra-och-släpp, flytt eller borttagning av en
-valfri monterad del och montering av delmodeller ingår inte. Byggvyn hämtar
+ändring som gjorts via MCP. Dra-och-släpp och montering av delmodeller ingår
+inte. Byggvyn hämtar
 geometri en gång per del och färg och har därför inte detaljsidans
 triangelgräns för hela modellen.
 

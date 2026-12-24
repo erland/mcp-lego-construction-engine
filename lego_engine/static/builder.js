@@ -33,8 +33,10 @@
       if (!gl_FrontFacing) n = -n;
       float light = 0.48 + 0.43 * max(0.0, dot(n, normalize(vec3(0.5, 1.0, 0.65))))
                          + 0.09 * max(0.0, dot(n, normalize(vec3(-0.9, 0.25, -0.5))));
-      vec3 c = mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
-      gl_FragColor = vec4(c * light, 1.0 - 0.25 * ghost);
+      // 1 is a proposed or moving part (cyan), 2 the marked part (orange, opaque).
+      bool marked = ghost > 1.5;
+      vec3 c = marked ? mix(vColor, vec3(1.0, 0.62, 0.0), 0.8) : mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
+      gl_FragColor = vec4(c * light, marked ? 1.0 : 1.0 - 0.25 * ghost);
     }`;
   function shader(type, source) {
     const s = gl.createShader(type);
@@ -73,6 +75,7 @@
   let pieces = [], revision = null, selected = null, ghost = null, busy = false;
   let pool = new Map(), focus = null, complete = true;
   let joint = {moving: null, on: null};
+  let marked = null;  // The mounted part that "Ändra del" acts on.
   const jointAxis = root.querySelector("#joint-axis");
   const meshes = new Map();
 
@@ -85,14 +88,14 @@
     return {back, right, up: cross(back, right), rect,
       sx: 1/(span*Math.max(1, aspect)), sy: 1/(span*Math.max(1, 1/aspect))};
   }
-  function draw(instance, isGhost) {
+  function draw(instance, style) {
     const mesh = instance.mesh, m = instance.turn;
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
     [[3, gl.FLOAT, false, 0], [3, gl.FLOAT, false, 12], [4, gl.UNSIGNED_BYTE, true, 24]].forEach(
       ([n, type, normalized, offset], i) => gl.vertexAttribPointer(attributes[i], n, type, normalized, 28, offset));
     gl.uniformMatrix3fv(uniforms.turn, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
     gl.uniform3fv(uniforms.offset, instance.offset);
-    gl.uniform1f(uniforms.ghost, isGhost ? 1 : 0);
+    gl.uniform1f(uniforms.ghost, Number(style || 0));
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
   function render() {
@@ -110,7 +113,7 @@
     gl.uniform3fv(uniforms.back, view.back);
     gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
     gl.disable(gl.BLEND);
-    pieces.forEach(piece => draw(piece, piece.id === joint.moving));
+    pieces.forEach(piece => draw(piece, piece.id === marked ? 2 : piece.id === joint.moving));
     if (ghost) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -178,6 +181,7 @@
   function select(part, colour) {
     cancel();
     if (jointing()) jointMode(false);
+    if (editing()) editMode(false);
     selected = part;
     if (colour !== undefined) {
       const value = String(colour);
@@ -195,6 +199,23 @@
   }
   const picking = () => button("pick").getAttribute("aria-pressed") === "true";
   const jointing = () => button("joint").getAttribute("aria-pressed") === "true";
+  const editing = () => button("edit").getAttribute("aria-pressed") === "true";
+  function mark_piece(id) {
+    marked = id;
+    ["remove", "lift", "recolour"].forEach(name => { button(name).disabled = !marked; });
+    canvas.dataset.marked = marked || "";
+    render();
+  }
+  function editMode(on) {
+    button("edit").setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("picking", on);
+    mark_piece(null);
+  }
+  function choosePiece(id) {
+    mark_piece(id);
+    const piece = pieces.find(each => each.id === id);
+    say(`Markerad del: ${piece.part}. Ta bort, lyft eller byt färg.`);
+  }
   function jointMode(on) {
     joint = {moving: null, on: null};
     button("joint").setAttribute("aria-pressed", String(on));
@@ -282,6 +303,7 @@
     button("undo").disabled = !pieces.length;
     const ids = new Set(pieces.map(piece => piece.id));
     canvas.dataset.pieces = ids.size;
+    if (marked && !ids.has(marked)) mark_piece(null);
     if (joint.moving && !ids.has(joint.moving) || joint.on && !ids.has(joint.on)) {
       joint = {moving: null, on: null};
       updateJoint();
@@ -393,13 +415,36 @@
       frame(); updateDepth(); render();
     },
     reset: async () => { frame(); updateDepth(); render(); },
+    edit: async () => {
+      cancel(); eyedropper(false);
+      if (jointing()) jointMode(false);
+      editMode(!editing());
+      say(editing() ? "Klicka på den del du vill ändra." : "Ändringsläget är avstängt.");
+    },
+    remove: async () => {
+      await commit("/remove", {piece: marked}, "Delen är borttagen.");
+      mark_piece(null);
+    },
+    lift: async () => {
+      const piece = pieces.find(each => each.id === marked);
+      await commit("/remove", {piece: marked}, "");
+      select(piece.part, piece.colour);
+      say("Delen är lyft. Klicka där den ska sitta, eller ångra.");
+    },
+    recolour: async () => {
+      await commit("/colour", {piece: marked, color: colourSelect.value}, "Färgen är bytt.");
+      mark_piece(null);
+    },
     joint: async () => {
-      cancel(); eyedropper(false); jointMode(!jointing());
+      cancel(); eyedropper(false);
+      if (editing()) editMode(false);
+      jointMode(!jointing());
       say(jointing() ? "Klicka på delen som ska röra sig." : "Ledvridningen är avstängd.");
     },
     turnback: () => turnJoint(-22.5), turnforward: () => turnJoint(22.5),
     pick: async () => {
       if (jointing()) jointMode(false);
+      if (editing()) editMode(false);
       eyedropper(!picking());
       say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
     },
@@ -491,6 +536,7 @@
       const hit = intersect([e.clientX, e.clientY]);
       if (!hit) say("Klicka på en monterad del.");
       else if (jointing()) chooseJoint(hit.id);
+      else if (editing()) choosePiece(hit.id);
       else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
       else run(() => propose(hit));
     }
@@ -510,7 +556,8 @@
     else if (e.key === "-") magnify(1/1.2);
     else if (e.key === "Escape" && picking()) name = "pick";
     else if (e.key === "Escape" && jointing()) name = "joint";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else if (e.key === "Escape" && editing()) name = "edit";
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", f: "recolour", F: "recolour", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
   });
 

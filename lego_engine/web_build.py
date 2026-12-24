@@ -80,6 +80,10 @@ class ManualBuilder:
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button>'
+            '<button type="button" data-action="edit" aria-pressed="false" title="E">Ändra del</button>'
+            '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
+            '<button type="button" data-action="lift" title="M" disabled>Lyft och flytta</button>'
+            '<button type="button" data-action="recolour" title="F" disabled>Byt till vald färg</button>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L">Vrid led</button>'
             '<button type="button" data-action="turnback" title="," disabled>↺ −22,5°</button>'
             '<button type="button" data-action="turnforward" title="." disabled>↻ +22,5°</button>'
@@ -157,6 +161,11 @@ class ManualBuilder:
             elif action == 'turn':
                 result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
                                            float(field('degrees')), field('axis'), owner=owner)
+            elif action == 'remove':
+                result = manual_build.remove(self.engine, model_id, revision, field('piece'), owner=owner)
+            elif action == 'colour':
+                result = manual_build.recolour(self.engine, model_id, revision, field('piece'),
+                                               self.number(field('color')), owner=owner)
             elif action == 'undo':
                 result = self.engine.undo(model_id, revision, owner=owner)
             else:
