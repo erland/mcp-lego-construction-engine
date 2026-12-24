@@ -8,6 +8,7 @@ from math import isfinite
 from app.connect.spatial import placed_box
 
 from . import placement_search
+from .part_transform import PartReplacement
 from .placement_search import SearchOptions
 from .placement_validation import PlacementFilter
 from .preview import preview_snapshot, rigid_rows
@@ -77,6 +78,29 @@ def turn(engine, model_id, expected_revision, moving, on, degrees, axis, *, owne
     if not result['valid']:
         reason = result['diagnostic'].get('reason')
         raise ValueError(REFUSALS.get(reason, f'Leden kan inte vridas så ({reason}).'))
+    return result
+
+
+def remove(engine, model_id, expected_revision, instance_id, *, owner):
+    with engine.lock:
+        result = engine.remove_parts(model_id, expected_revision, [instance_id], owner=owner)
+        if not result['valid']:
+            diagnostic = result['diagnostic']
+            if diagnostic['reason'] != 'no_free_contact':
+                raise ValueError(REFUSALS.get(diagnostic['reason'], 'Delen kan inte tas bort.'))
+            model = engine._registry.get(model_id, expected_revision, owner=owner)
+            held = next(p.part_id for p in model.pieces if p.id == diagnostic['instance_id'])
+            raise ValueError(f'Delen håller fast annat: {held} skulle hamna i luften. Ta bort den först.')
+    return result
+
+
+def recolour(engine, model_id, expected_revision, instance_id, color, *, owner):
+    result = engine.replace_parts(model_id, expected_revision,
+                                  [PartReplacement(instance_id=instance_id, color=color)], owner=owner)
+    if not result['valid']:
+        if result['diagnostic'].get('reason') == 'insufficient_inventory':
+            raise ValueError('Delen finns inte kvar i den färgen.')
+        raise ValueError('Delen kan inte byta till den färgen.')
     return result
 
 

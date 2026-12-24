@@ -28,40 +28,52 @@ def evaluate_edits(engine, model, edits, *, replacement=False, removed=frozenset
     trial = SpatialHash()
     rebuilt = []
     recheck = False
-    for piece in model.pieces:
-        if piece.id in removed:
-            recheck = True
-            continue
-        order = len(rebuilt)
-        updated = edits.get(piece.id, piece)
-        pose = updated.pose
-        if piece.id in edits and (failure := construction_space.check(engine,model,updated.part_id,pose)):
-            return {**result,'valid':False,'diagnostic':{'instance_id':piece.id,'selected':True,**failure}},None,None
-        if updated.part_id != piece.part_id:
-            updated = replace(updated, joint_angle=None)
-        recheck |= ((updated.part_id, pose, updated.joint_angle)
-                    != (piece.part_id, piece.pose, piece.joint_angle))
-        if recheck and order != 0:
-            contacts, collision, kinds, hinges = engine.mechanics.check(engine._inventory_rules.piece_geometry(model, updated), pose, trial)
-            if collision != 'verified' or (not contacts and updated.submodel_id is None):
-                reason = ('collision' if collision == 'rejected' else 'collision_unknown'
-                          if collision != 'verified' else 'no_free_contact')
-                return {**result, 'valid':False, 'diagnostic':{
-                    'instance_id':piece.id, 'reason':reason, 'selected':piece.id in edits}}, None, None
-            updated = replace(updated, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
-        trial.put(engine.mechanics.placed(updated.id, order, engine._inventory_rules.piece_geometry(model, updated), pose))
-        rebuilt.append(updated)
-        if piece.id in edits:
-            row = {'instance_id':piece.id,
-                'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
-                'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
-                **({'joint_angle_deg':updated.joint_angle} if updated.joint_angle else {}),
-                **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
-                'contacts':updated.contacts, 'checks':checks(updated.connection_types)}
-            if replacement:
-                row.update(previous_part_id=piece.part_id, part_id=updated.part_id,
-                           previous_color=piece.color, color=updated.color)
-            result['changes'].append(row)
+    # A pure removal changes no poses, so a part that loses its support may
+    # still hang on one that comes later: try it again after the others.
+    queue = list(model.pieces)
+    while queue:
+        waiting = []
+        for piece in queue:
+            if piece.id in removed:
+                recheck = True
+                continue
+            order = len(rebuilt)
+            updated = edits.get(piece.id, piece)
+            pose = updated.pose
+            if piece.id in edits and (failure := construction_space.check(engine,model,updated.part_id,pose)):
+                return {**result,'valid':False,'diagnostic':{'instance_id':piece.id,'selected':True,**failure}},None,None
+            if updated.part_id != piece.part_id:
+                updated = replace(updated, joint_angle=None)
+            recheck |= ((updated.part_id, pose, updated.joint_angle)
+                        != (piece.part_id, piece.pose, piece.joint_angle))
+            if recheck and order != 0:
+                contacts, collision, kinds, hinges = engine.mechanics.check(engine._inventory_rules.piece_geometry(model, updated), pose, trial)
+                if collision != 'verified' or (not contacts and updated.submodel_id is None):
+                    reason = ('collision' if collision == 'rejected' else 'collision_unknown'
+                              if collision != 'verified' else 'no_free_contact')
+                    if reason == 'no_free_contact' and removed and not edits:
+                        waiting.append(piece)
+                        continue
+                    return {**result, 'valid':False, 'diagnostic':{
+                        'instance_id':piece.id, 'reason':reason, 'selected':piece.id in edits}}, None, None
+                updated = replace(updated, contacts=contacts, connection_types=kinds, hinge_angles=hinges)
+            trial.put(engine.mechanics.placed(updated.id, order, engine._inventory_rules.piece_geometry(model, updated), pose))
+            rebuilt.append(updated)
+            if piece.id in edits:
+                row = {'instance_id':piece.id,
+                    'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
+                    'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
+                    **({'joint_angle_deg':updated.joint_angle} if updated.joint_angle else {}),
+                    **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
+                    'contacts':updated.contacts, 'checks':checks(updated.connection_types)}
+                if replacement:
+                    row.update(previous_part_id=piece.part_id, part_id=updated.part_id,
+                               previous_color=piece.color, color=updated.color)
+                result['changes'].append(row)
+        if waiting and len(waiting) == len([p for p in queue if p.id not in removed]):
+            return {**result, 'valid':False, 'diagnostic':{'instance_id':waiting[0].id,
+                    'reason':'no_free_contact', 'selected':False}}, None, None
+        queue = waiting
     if model.submodels and (failure := submodels.group_contact_failure(rebuilt, model.submodels)):
         instance, reason = failure
         return {**result, 'valid':False, 'diagnostic':{'instance_id':instance, 'reason':reason,

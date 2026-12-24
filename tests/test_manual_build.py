@@ -74,18 +74,24 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(len(http.get(base+'/state').json()['pieces']), 1)
 
                     self.assertEqual(post('search', 3, part='3001', color=1, x='nan', y=0, z=0).status_code, 400)
+                    self.assertIn('data-action="edit"', page.text)
+                    piece = http.get(base+'/state').json()['pieces'][0]['id']
+                    self.assertEqual(post('colour', 3, piece=piece, color=1).json(), {'revision': 4})
+                    self.assertEqual(post('remove', 4, piece=piece).json(), {'revision': 5})
+                    self.assertEqual(http.get(base+'/state').json()['pieces'], [])
+                    self.assertEqual(post('undo', 5).json(), {'revision': 6})
                     self.assertEqual(post('explode', 3).status_code, 400)
                     self.assertIn('data-action="joint"', page.text)
-                    bad = http.post(base+'/undo', data={'csrf': 'wrong', 'revision': 3})
+                    bad = http.post(base+'/undo', data={'csrf': 'wrong', 'revision': 6})
                     self.assertEqual(bad.status_code, 403)
                     identity.return_value = ('bob', 'bob@example.org')
                     self.assertEqual(http.get(base).status_code, 404)
                     self.assertEqual(http.get(base+'/state').status_code, 404)
-                    self.assertEqual(post('undo', 3).status_code, 404)
+                    self.assertEqual(post('undo', 6).status_code, 404)
                     identity.return_value = None
                     self.assertEqual(http.get(base+'/state').status_code, 401)
-                    self.assertEqual(post('undo', 3).status_code, 401)
-                    self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], 3)
+                    self.assertEqual(post('undo', 6).status_code, 401)
+                    self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], 6)
 
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:

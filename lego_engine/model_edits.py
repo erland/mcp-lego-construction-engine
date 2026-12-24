@@ -108,6 +108,31 @@ def replace_parts(engine, model_id, expected_revision, changes, *, dry_run=False
         return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
 
+def remove_parts(engine, model_id, expected_revision, instance_ids, *, dry_run=False, owner=None):
+    """Remove pieces only when everything that remains still holds together."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        ids = list(instance_ids)
+        if not 1 <= len(ids) <= MAX_CHANGES or len(set(ids)) != len(ids):
+            raise ValueError(f'Provide one to {MAX_CHANGES} distinct instance IDs')
+        by_id = {p.id:p for p in model.pieces}
+        if any(instance not in by_id for instance in ids):
+            raise ValueError('Unknown removal instance')
+        mounted = next((i for i in ids if by_id[i].submodel_id), None)
+        if mounted:
+            return {'revision':model.revision, 'valid':False, 'applied':False,
+                    'diagnostic':{'instance_id':mounted, 'reason':'detach_from_submodel_first'}}
+        result, rebuilt, trial = evaluate_edits(engine, model, {}, removed=frozenset(ids))
+        result.update(instance_ids=ids)
+        if not result['valid'] or dry_run:
+            return result
+        model.transform_undo = {'kind':'removal', 'submodel_id':None, 'instance_ids':ids,
+                                'pieces':engine._registry.piece_rows(model.pieces),
+                                'submodels':{key: dict(value) for key,value in model.submodels.items()}}
+        model.pieces, model.index = rebuilt, trial
+        return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
 def group_members(model, group_id):
     if group_id not in model.submodels:
         raise ValueError('Unknown mounted submodel')

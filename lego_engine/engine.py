@@ -492,6 +492,7 @@ class Engine:
     # Atomic changes to mounted pieces and submodels, and undoing them.
     transform_parts = model_edits.transform_parts
     replace_parts = model_edits.replace_parts
+    remove_parts = model_edits.remove_parts
     transform_submodel = model_edits.transform_submodel
     detach_submodel = model_edits.detach_submodel
     submodel_transform_preview_snapshot = model_edits.submodel_transform_preview_snapshot
