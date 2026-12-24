@@ -113,12 +113,49 @@ def clear_bracket_cavity(shape, path, service, info):
                 grid[tuple(cell)] = False
     return replace(shape, grid=grid)
 
+SHEET_CELLS = 2
+
+
+def _clear_seam_sheet(grid, shape, mesh, plane, probes, outside, inset):
+    """Drop filled cells that are clearly voxel artefacts under a mounting plane.
+
+    All three must hold: within two cells below the plane, at most two cells
+    thick along X or Z, and no mesh surface anywhere between cell and outside.
+    """
+    filled = shape.grid
+    cells = np.argwhere(filled)
+    points = shape.origin+(cells+.5)*shape.step
+    top = points[:,1]-shape.step/2
+    for cell,(px,py,pz) in zip(cells[(top >= plane-1e-8) & (top < plane+SHEET_CELLS*shape.step-1e-8)],
+                               points[(top >= plane-1e-8) & (top < plane+SHEET_CELLS*shape.step-1e-8)]):
+        if not any(_run(filled, cell, axis) <= SHEET_CELLS for axis in (0,2)):
+            continue
+        if not any(mesh.crosses_vertical(px+dx,pz+dz,py-inset,outside) for dx,dz in probes):
+            grid[tuple(cell)] = False
+
+
+def _run(grid, cell, axis):
+    """Length of the filled run through a cell, counted up to one past a sheet."""
+    length = 1
+    for direction in (-1,1):
+        index = list(cell)
+        while length <= SHEET_CELLS:
+            index[axis] += direction
+            if not 0 <= index[axis] < grid.shape[axis] or not grid[tuple(index)]:
+                break
+            length += 1
+    return length
+
+
 def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose):
     """Refine false voxel fill inside source-proven, exactly mated stud cavities.
 
     Only modify a private copy for this pair, and only cells inside a standard
     stud entry cylinder at an identified downward-facing socket. Require an
     unobstructed ray to the exterior at the centre and four inset cell corners.
+    Also drop the thin voxel sheet that an LDraw seam can leave across an
+    open underside, just below the mounting plane.
+
     This is not a general exemption for overlap at mating connectors.
     """
     if shape is None or shape.step > 1.0:
@@ -174,4 +211,5 @@ def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose
             if not any(mesh.crosses_vertical(px+dx,pz+dz,py-inset,outside)
                        for dx,dz in probes):
                 grid[tuple(cell)] = False
+    _clear_seam_sheet(grid, shape, mesh, min(y for _,y,_ in seats), probes, bottom+step, inset)
     return shape if np.array_equal(grid,shape.grid) else replace(shape,grid=grid)
