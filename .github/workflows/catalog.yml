@@ -1,0 +1,56 @@
+name: Catalog connectors
+
+# Shows every connector a change adds to or removes from the whole catalog.
+on:
+  pull_request:
+    paths:
+      - 'lego_engine/**'
+      - 'requirements.txt'
+      - 'scripts/catalog-connectors.py'
+      - 'scripts/fetch-test-ldraw.sh'
+      - 'tests/fixtures/catalog-connectors.txt'
+      - '.github/workflows/catalog.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      # Every shard reports its differences, also when another one already failed.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Fetch pinned FormBlocks and LDraw inputs
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            https://codeload.github.com/nodemode-dev/formblocks/tar.gz/792ae9e274b6dd62220626e7ab301c2a181bffb2 \
+            -o formblocks.tar.gz
+          sha256sum --check <<'HASHES'
+          c3013781866220a1a491c59f5c5eb9273be86c0c98b67910a702517d43e1907c  formblocks.tar.gz
+          HASHES
+          mkdir formblocks
+          tar -xzf formblocks.tar.gz --strip-components=1 -C formblocks
+      - run: bash scripts/fetch-test-ldraw.sh "$RUNNER_TEMP"
+      - name: Compare a quarter of the catalog with the record
+        shell: bash
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
+            python scripts/catalog-connectors.py check --mount --shard ${{ matrix.shard }}/4

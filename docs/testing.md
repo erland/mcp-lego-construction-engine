@@ -1,5 +1,9 @@
 # Testning och exempelmodeller
 
+## Kontroll av hela katalogen
+
+`tests/fixtures/catalog-connectors.txt` innehåller alla katalogdelars fästen. Arbetsflödet `catalog.yml` jämför koden med den, i fyra parallella jobb, vid PR:er som rör motorn och visar vad som lagts till eller försvunnit; nya undersidesfästen provmonteras med en 1×1-platta (resultatet redovisas men fäller inte bygget i sig). Är skillnaden avsedd, kör `python scripts/catalog-connectors.py update --mount` med testmiljön (cirka 5 minuter på fyra kärnor) och checka in filen. Ändringar i kollisionskontrollen syns bara på de nya fästena.
+
 ## Verifiera exempelmodellerna
 
 Hela sviten körs med `scripts/run-tests.py`, som CI gör: varje testfil körs i
