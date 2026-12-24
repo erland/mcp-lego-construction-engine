@@ -5,7 +5,7 @@ from pathlib import Path
 
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
-from lego_engine.tube_seats import SOURCE, augment
+from lego_engine.tube_seats import PIN_SOURCE, SOURCE, augment
 
 
 class TubeSeatTests(unittest.TestCase):
@@ -38,6 +38,25 @@ class TubeSeatTests(unittest.TestCase):
                 shifted = (position[0] + 4, position[1], position[2])
                 self.assertFalse(engine.diagnose_placement(
                     model, revision, plate, position_ldu=shifted)['valid'])
+
+    def test_pins_give_seats_under_the_studs_and_in_the_front_corners(self):
+        found = {c.position for c in self.mechanics.info('52031').connectors if c.source == PIN_SOURCE}
+        self.assertEqual(found, {(x, 8, 0) for x in (-30, -10, 10, 30)}
+                                | {(-50, 16, -60), (50, 16, -60)})
+
+    def test_plates_mount_on_pin_seats(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model(['52031', '3710', '3024'])['model_id']
+        revision = engine.seed_part(model, 0, '52031')['revision']
+        for plate, position, contacts in (('3710', (0, 8, 0), 4), ('3024', (50, 16, -60), 1),
+                                          ('3024', (-50, 16, -60), 1)):
+            with self.subTest(position=position):
+                found = engine.diagnose_placement(model, revision, plate, position_ldu=position)
+                self.assertTrue(found['valid'], found.get('reasons'))
+                self.assertEqual(len(found['evidence']['matched_connections']), contacts)
+        # One rib alone does not grip a stud in the row without pins.
+        self.assertFalse(engine.diagnose_placement(
+            model, revision, '3024', position_ldu=(10, 8, -20))['valid'])
 
     def test_part_without_tubes_is_unchanged(self):
         info = self.mechanics.info('3070b')

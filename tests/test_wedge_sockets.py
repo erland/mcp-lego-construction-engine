@@ -44,7 +44,13 @@ class WedgeSockets(unittest.TestCase):
                     '41747': {(0, 24, -50), (0, 24, -30)},
                     '41748': {(0, 24, -50), (0, 24, -30)},
                 }.get(part, set()))
-                self.assertEqual(after, before | added | tube)
+                pin = {c.position for c in info.connectors if c.source == 'cavity:pin_grid'}
+                self.assertEqual(pin, {
+                    '45677': {(-10, 8, 0), (10, 8, 0)},
+                    '43712': {(-10, 16, -50), (10, 16, -50)},
+                    '47757': {(x, y, z) for x in (-10, 10) for y, z in ((8, 0), (16, -20))},
+                }.get(part, set()))
+                self.assertEqual(after, before | added | tube | pin)
                 self.assertTrue(before.isdisjoint(added))
                 self.assertEqual({c.position for c in info.connectors
                                   if c.source == 'cavity:curved_grid'},added)
