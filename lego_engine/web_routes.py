@@ -1,6 +1,7 @@
 """HTTP routes of the OAuth flow and the web portal."""
 from .auth import CALLBACK, START
 from .web_build import ManualBuilder
+from .web_new_model import NewModel
 
 
 def register(server, oauth, portal):
@@ -33,6 +34,9 @@ def register(server, oauth, portal):
     server.custom_route('/static/inventory.js', methods=['GET'])(portal.inventory_script)
     server.custom_route('/parts/{part_id}/image', methods=['GET'])(portal.part_image)
     server.custom_route('/models/{model_id}/delete', methods=['GET'])(portal.confirm_delete)
+    new_model = NewModel(portal)
+    server.custom_route('/new', methods=['GET'])(new_model.form)
+    server.custom_route('/new', methods=['POST'])(new_model.create)
     builder = ManualBuilder(portal)
     server.custom_route('/static/builder.js', methods=['GET'])(builder.script)
     server.custom_route('/models/{model_id}/build', methods=['GET'])(builder.builder)
