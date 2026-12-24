@@ -2,7 +2,7 @@
 
 ## Privat webbportal
 
-Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer, dellista och inventory.
+Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer och inventory.
 
 Webbinloggningen har en separat, säker HttpOnly-cookie; den kan inte användas som MCP-bearer-token. Med PostgreSQL lagras webbsessionen som en hash, med högst sju dagars giltighet, och överlever omdeployment. Allowlistan kontrolleras även för befintliga webbsessioner. Utloggning återkallar webbsessionen men ändrar inte MCP-inloggningen. Pågående Google-inloggningar behöver startas om om processen avbryts. Utan PostgreSQL är webbsessioner tillfälliga.
 
@@ -10,6 +10,24 @@ På detaljsidan kan du spara namn, duplicera modellen, ladda ned aktuell MPD och
 
 Detaljsidan för en byggd modell har en interaktiv 3D-förhandsvisning med verklig LDraw-geometri från FormBlocks. Dra för att rotera, använd scroll, nypgest eller knappar för att zooma och återställ vyn vid behov. Piltangenter, +/− och Home fungerar också. Geometrin hämtas från samma tjänst, ägarisolerad och låst till aktuell revision. WebGL krävs; visningen använder opaka material och har en gräns på 500 000 trianglar. MPD och modellhantering fungerar även när förhandsvisningen saknas. Ingen renderingsserver, extern JavaScript-tjänst eller ny databas krävs. Modellöversikten visar automatiska miniatyrbilder (320 × 200 PNG) av samma geometri i en fast 3D-vy. Bilder hämtas först när de behövs, är ägarisolerade och låsta till modellrevisionen. De genereras lokalt på servern och återanvänds i en begränsad minnescache (128 bilder); efter omstart byggs de upp igen vid behov utan databasändring. Tomma modeller har en platshållare; mycket komplex geometri kan sakna miniatyrbild utan att modellhanteringen påverkas.
 
+
+## Inventory
+
+Modellsidan har en enda tabell med en rad per del och färg: bild, delnummer och
+namn, färg, antal **I modellen** och, när lagret är ändligt, antal **Kvar**.
+LDraw-färgkod, totalt antal och eventuell referensgeometri visas under **Mer**.
+≈ markerar approximativ gjutformsgeometri. Med obegränsat lager listas bara
+monterade delar, och ett lager utan färg ger en rad per del med **Valfri
+färg**. Sidor för delmodeller och historiska revisioner använder samma tabell.
+
+Sökfältet filtrerar på delnummer, namn och färg, och valen **Alla**, **I
+modellen** och **Kvar** begränsar raderna. Filtret kräver JavaScript; utan det
+visas hela tabellen. Del- och färgnamn kommer från LDraw och är på engelska.
+
+Delbilderna ritas av servern ur samma LDraw-geometri som 3D-vyn
+(`/parts/{del}/image?color={kod}`, inloggning krävs). Webbläsaren hämtar en
+bild först när raden närmar sig skärmen och sparar den i ett dygn; servern har
+de senaste 1024 i minnet.
 
 ## Manuell byggning
 
@@ -54,7 +72,7 @@ triangelgräns för hela modellen.
 När PostgreSQL är konfigurerat visas **Versionshistorik** på modellens
 detaljsida. Listan visar sparade revisioner från nyast till äldst,
 modellnamnet vid revisionen, delantal och sparad tid. Klicka på en
-revision för att se dess 3D-modell, dellista och inventory eller ladda ned
+revision för att se dess 3D-modell och inventory eller ladda ned
 en MPD med revisionsnummer i filnamnet. Äldre revisioner är skrivskyddade
 och kan inte ändras eller raderas separat. De kan däremot användas som
 källa för två uttryckliga åtgärder:
@@ -102,7 +120,7 @@ och ändringar i källan sprids inte till andra huvudmodeller.
 Öppna **Monterade delmodeller** på en huvudmodell eller en sparad
 revision och klicka på gruppens namn. Sidan visar en separat 3D-vy
 med endast gruppens faktiska delar inklusive undergrupper, en
-dellista och länkar till nästlade grupper. Visningen hämtas från
+deltabell och länkar till nästlade grupper. Visningen hämtas från
 huvudmodellens aktuella eller historiska revision, aldrig från
 källmodellen. Källans ID och revision vid montering visas som
 proveniens, inte som en aktuell revisionsangivelse för gruppen.

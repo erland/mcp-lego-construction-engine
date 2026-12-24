@@ -24,6 +24,7 @@ from .coverage_portal import CoverageJobs, MAX_FORM_BYTES, parse_job, filter_par
 from .coverage_views import form as coverage_form, render_result, status_page
 from .coverage_support import SUPPORT_FILTERS
 from .part_preview import catalog_comparison
+from . import web_inventory
 
 SESSION_COOKIE = '__Host-lego-web'
 LOGIN_COOKIE = '__Secure-lego-web-login'
@@ -40,7 +41,9 @@ HEADERS = {
 }
 THUMBNAIL_HEADERS = {**HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'] + "; img-src 'self'"}
 VIEWER_HEADERS = {**HEADERS, 'Content-Security-Policy': HEADERS['Content-Security-Policy'] +
-                  "; script-src 'self'; connect-src 'self'"}
+                  "; script-src 'self'; connect-src 'self'; img-src 'self'"}
+# A catalog part's picture holds nothing private and does not change while the library is installed.
+IMAGE_HEADERS = {**HEADERS, 'Cache-Control': 'private, max-age=86400'}
 CSS = """
 *{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#202b35;font:16px/1.5 system-ui,sans-serif}
 header{background:#152c3a;color:white;padding:16px max(20px,calc((100vw - 1060px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -78,19 +81,25 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #e1e4e6;white-spa
 dl{margin:18px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 dt{font-size:.84rem;color:#546475}dd{margin:0;font-size:1.35rem;font-weight:700}
 nav{display:flex;align-items:center;gap:20px;margin-top:24px}
+table.lots td{vertical-align:middle;white-space:normal}.lot-picture{display:block;width:64px;height:48px;border-radius:6px;background:#e8f0f3}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #aeb8bf;margin-right:6px;vertical-align:-2px}
+details{font-size:.85rem;color:#546475}summary{cursor:pointer}.lot-filter label{display:inline;font-weight:400;margin:0}
+@media(max-width:480px){table.lots{font-size:.85rem}table.lots th,table.lots td{padding:8px 3px;white-space:normal}.lot-picture{width:48px;height:36px}.panel:has(table.lots){padding:12px}}
 @media(max-width:480px){main{padding-top:24px}.account{width:100%;justify-content:space-between}}
 """
 
 
-def page(title, content, account='', status=200, *, viewer=False, thumbnails=False):
+def page(title, content, account='', status=200, *, viewer=False, thumbnails=False, lots=False):
     return HTMLResponse(
         '<!doctype html><html lang="sv"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{escape(title)} – LEGO Construction Engine</title><style>{CSS}</style></head>'
         '<body><header><a class="brand" href="/">LEGO Construction Engine</a>'
         f'{account}</header><main><h1>{escape(title)}</h1>{content}</main>'
-        + ('<script src="/static/viewer.js" defer></script>' if viewer else '') + '</body></html>',
-        status_code=status, headers=VIEWER_HEADERS if viewer else THUMBNAIL_HEADERS if thumbnails else HEADERS)
+        + ('<script src="/static/viewer.js" defer></script>' if viewer else '')
+        + ('<script src="/static/inventory.js" defer></script>' if lots else '') + '</body></html>',
+        status_code=status,
+        headers=VIEWER_HEADERS if viewer or lots else THUMBNAIL_HEADERS if thumbnails else HEADERS)
 
 
 @dataclass(frozen=True)
@@ -153,6 +162,7 @@ class Portal:
         self.sessions = WebSessions(engine.storage, self.config.origin)
         self.logins = {}
         self.thumbnails = thumbnails if thumbnails is not None else ThumbnailCache()
+        self.part_images = web_inventory.PartImages()
         self.catalog_refresh = catalog_refresh if catalog_refresh is not None else CatalogRefresh()
         self.coverage_jobs = (coverage_jobs if coverage_jobs is not None else
                               CoverageJobs(engine.mechanics.root, self.catalog_refresh.database))
@@ -494,6 +504,8 @@ class Portal:
             revision = self.revision(revision_arg) if historical else None
             model = await to_thread.run_sync(lambda: self.engine.model_details(
                 model_id, owner=subject, historical_revision=revision))
+            rows = await to_thread.run_sync(lambda: web_inventory.lots(
+                self.engine, model_id, owner=subject, historical_revision=revision))
         except ValueError as error:
             return self.model_error(error)
         base = '/models/' + escape(model_id)
@@ -518,25 +530,16 @@ class Portal:
                     '<button type="submit">Spara namn</button></div></form></section>')
         if model['piece_count']:
             actions = f'<a class="button" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
-        bom = (self.table(('Delnummer', 'LDraw-färgkod', 'Antal'), model['bom'],
-                          ('part_id', 'color', 'quantity')) if model['bom'] else '<p>Inga monterade delar.</p>')
         stock = model['inventory']
-        columns = ('Delnummer', 'Totalt', 'Monterat', 'Återstår')
-        keys = ('part_id', 'total', 'used', 'remaining')
-        if model['inventory_mode'] == 'color':
-            columns = ('Delnummer', 'LDraw-färgkod', *columns[1:])
-            keys = ('part_id', 'color', *keys[1:])
-        inventory = ('<p>Obegränsat antal.</p>' if stock is None else
-                     self.table(columns, stock, keys) if stock else '<p>Tomt inventory.</p>')
+        if stock is not None and not stock and not rows:
+            inventory = '<p>Tomt inventory.</p>'
+        else:
+            inventory = (('<p>Obegränsat antal.</p>' if stock is None else '')
+                         + web_inventory.table(rows, stock=stock is not None))
         allowed = model['allowed_parts']
         if allowed is not None:
-            inventory += '<p>Tillåtna delar: ' + (', '.join(escape(part) for part in allowed) or 'inga') + '</p>'
-        if model.get('mold_references'):
-            rows = [{'part_id': part, 'ldraw_id': evidence['ldraw_id']}
-                    for part, evidence in sorted(model['mold_references'].items())]
-            inventory += ('<p>Approximativ gjutformsgeometri. Fysisk passform är inte verifierad. '
-                          'MPD använder referensgeometrin, dellistan behåller original-ID.</p>'
-                          + self.table(('Originaldel', 'LDraw-referens'), rows, ('part_id','ldraw_id')))
+            listed = ', '.join(escape(part) for part in allowed) or 'inga'
+            inventory += f'<details><summary>Tillåtna delar ({len(allowed)})</summary><p>{listed}</p></details>'
         groups = self.mounted_groups(model.get('submodels',[]),revision_base,query)
         viewer = self.model_viewer(f'{revision_base}/preview{query}') if model['piece_count'] else ''
         draft = ''
@@ -547,9 +550,8 @@ class Portal:
                    f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
                    f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
                    f'{viewer}<div class="actions">{actions}</div>{edit}'
-                   f'{groups}<section class="panel"><h2>Dellista</h2>{bom}</section>'
-                   f'<section class="panel"><h2>Inventory</h2>{inventory}</section>')
-        return page(self.title(model), content, self.account(request, email), viewer=bool(viewer))
+                   f'{groups}<section class="panel"><h2>Inventory</h2>{inventory}</section>')
+        return page(self.title(model), content, self.account(request, email), viewer=bool(viewer), lots=True)
 
     @staticmethod
     def model_viewer(mesh_url):
@@ -619,12 +621,16 @@ class Portal:
                        f'<p>Källmodell vid montering: <code>{source}</code>, revision {group["source_revision"]}. '
                        'Källmodellen är ett separat original och ändras inte automatiskt.</p>')
         viewer = self.model_viewer(f'{group_base}/preview{query}') if view['pieces'] else ''
-        bom = self.table(('Delnummer','LDraw-färgkod','Antal'),view['bom'],('part_id','color','quantity'))
+        ids = {p['instance_id'] for p in view['pieces']}
+        rows = await to_thread.run_sync(lambda: web_inventory.lots(
+            self.engine, model_id, owner=identity[0], instance_ids=ids,
+            historical_revision=revision if historical else None))
         content = (f'<p><a href="{base}">← Huvudmodell</a></p>'
                    f'{parent_link}{description}<dl><div><dt>Delar</dt><dd>{len(view["pieces"])}</dd></div></dl>'
                    f'{viewer}{self.mounted_groups(view["submodels"],base,query,group)}'
-                   f'<section class="panel"><h2>Dellista för delmodellen</h2>{bom}</section>')
-        return page(group['name'],content,self.account(request,identity[1]),viewer=bool(viewer))
+                   '<section class="panel"><h2>Delar i delmodellen</h2>'
+                   f'{web_inventory.table(rows, stock=False)}</section>')
+        return page(group['name'],content,self.account(request,identity[1]),viewer=bool(viewer),lots=True)
 
     async def mounted_group_preview(self, request: Request):
         identity = await self.identity(request)
@@ -667,6 +673,25 @@ class Portal:
         except ValueError as error:
             return self.model_error(error)
         return Response(data, media_type='image/png', headers=HEADERS)
+
+    async def inventory_script(self, request: Request):
+        return Response((Path(__file__).parent / 'static' / 'inventory.js').read_bytes(),
+                        media_type='application/javascript', headers=HEADERS)
+
+    async def part_image(self, request: Request):
+        if await self.identity(request) is None:
+            return PlainTextResponse('Authentication required', status_code=401, headers=HEADERS)
+        part_id = request.path_params['part_id']
+        color = request.query_params.get('color', '')
+        try:
+            if not (1 <= len(part_id) <= 80 and 1 <= len(color) <= 10 and color.isascii() and color.isdecimal()):
+                raise ValueError('Unknown part or color')
+            data = await to_thread.run_sync(self.part_images.get, self.engine, part_id, int(color))
+        except PreviewUnavailable as error:
+            return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
+        except ValueError as error:
+            return PlainTextResponse(str(error), status_code=404, headers=HEADERS)
+        return Response(data, media_type='image/png', headers=IMAGE_HEADERS)
 
     async def preview_mesh(self, request: Request):
         identity = await self.identity(request)
