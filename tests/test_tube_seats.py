@@ -58,6 +58,19 @@ class TubeSeatTests(unittest.TestCase):
         self.assertFalse(engine.diagnose_placement(
             model, revision, '3024', position_ldu=(10, 8, -20))['valid'])
 
+    def test_voxel_seam_does_not_block_parts_under_the_studs(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model(['61484', '3710', '3020', '3795'])['model_id']
+        revision = engine.seed_part(model, 0, '61484')['revision']
+        for plate, position in (('3710', (0, 8, 0)), ('3020', (0, 8, -10))):
+            with self.subTest(plate=plate):
+                found = engine.diagnose_placement(model, revision, plate, position_ldu=position)
+                self.assertTrue(found['valid'], found.get('reasons'))
+                self.assertEqual(len(found['evidence']['matched_connections']), 4)
+        # Six studs wide does not fit between the side walls.
+        self.assertFalse(engine.diagnose_placement(
+            model, revision, '3795', position_ldu=(0, 8, -10))['valid'])
+
     def test_part_without_tubes_is_unchanged(self):
         info = self.mechanics.info('3070b')
         self.assertIs(augment(self.mechanics.root, self.mechanics.service, info), info)
