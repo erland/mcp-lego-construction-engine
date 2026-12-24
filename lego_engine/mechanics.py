@@ -257,7 +257,8 @@ class Mechanics:
         lower, upper = self.info(part_id).shape.bounds
         return tuple(hi - lo for lo, hi in zip(lower, upper))
 
-    @lru_cache(maxsize=32)
+    # A set holds a few hundred distinct parts; recovering heavy ones takes over a second.
+    @lru_cache(maxsize=512)
     def info(self, part_id):
         if joints.SEPARATOR in part_id:
             base, angle = part_id.split(joints.SEPARATOR)
