@@ -22,7 +22,12 @@ concurrency:
 jobs:
   catalog:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      # Every shard reports its differences, also when another one already failed.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -44,8 +49,8 @@ jobs:
           mkdir formblocks
           tar -xzf formblocks.tar.gz --strip-components=1 -C formblocks
       - run: bash scripts/fetch-test-ldraw.sh "$RUNNER_TEMP"
-      - name: Compare every catalog part with the record
+      - name: Compare a quarter of the catalog with the record
         shell: bash
         run: |
           PYTHONPATH="$RUNNER_TEMP/formblocks/backend" LDRAW_ROOT="$RUNNER_TEMP/ldraw" \
-            python scripts/catalog-connectors.py check --mount
+            python scripts/catalog-connectors.py check --mount --shard ${{ matrix.shard }}/4

@@ -3,8 +3,10 @@
 
 ``check`` compares the current code with tests/fixtures/catalog-connectors.txt
 and fails on any difference; ``update`` accepts the differences. With
-``--mount`` a 1x1 plate is also tried on every added underside seat. Takes the
-same environment as the tests; a full run needs about five minutes on four cores.
+``--mount`` a 1x1 plate is also tried on every added underside seat. ``check
+--shard 2/4`` compares one quarter, so that CI can run the parts side by side.
+Takes the same environment as the tests; a full run needs about six minutes on
+four cores.
 """
 import argparse
 from collections import Counter
@@ -13,6 +15,7 @@ import os
 from pathlib import Path
 import sys
 from tempfile import mkdtemp
+from zlib import crc32
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -77,6 +80,19 @@ def compare(before, after):
     return changes
 
 
+def in_shard(part_id, shard):
+    """Whether shard (number, count) covers a part; hashing spreads heavy families."""
+    number, count = shard
+    return crc32(part_id.encode()) % count == number - 1
+
+
+def parse_shard(text):
+    number, count = (int(value) for value in text.split('/'))
+    if not 1 <= number <= count:
+        raise argparse.ArgumentTypeError('expected NUMBER/COUNT, such as 2/4')
+    return number, count
+
+
 def mount(job):
     """Try the probe plate on each added upward-opening seat of one part."""
     part_id, positions = job
@@ -121,11 +137,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('command', choices=('check', 'update'))
     parser.add_argument('--mount', action='store_true')
+    parser.add_argument('--shard', type=parse_shard, default=(1, 1), metavar='NUMBER/COUNT')
     arguments = parser.parse_args()
+    if arguments.command == 'update' and arguments.shard != (1, 1):
+        parser.error('update rewrites the whole record and takes no --shard')
     catalog = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(mkdtemp())).catalog
+    wanted = [p.part_id for p in catalog if in_shard(p.part_id, arguments.shard)]
     with Pool(os.cpu_count(), start) as pool:
-        after = dict(pool.imap_unordered(describe, [p.part_id for p in catalog], chunksize=8))
+        after = dict(pool.imap_unordered(describe, wanted, chunksize=8))
         before = read(BASELINE.read_text()) if BASELINE.exists() else {}
+        before = {part: entries for part, entries in before.items() if in_shard(part, arguments.shard)}
         changes = compare(before, after)
         if before and changes:
             report(changes, before, after)

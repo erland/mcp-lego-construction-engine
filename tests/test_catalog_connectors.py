@@ -23,6 +23,11 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertEqual(set(changes), {'3024', '2', 'new'})
         self.assertEqual(catalog.compare(self.rows, self.rows), {})
 
+    def test_shards_cover_every_part_once(self):
+        for part in ('3024', '98835', '52031', 'x'):
+            with self.subTest(part=part):
+                self.assertEqual(sum(catalog.in_shard(part, (n, 4)) for n in range(1, 5)), 1)
+
     @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
     def test_added_seats_are_tried_with_a_plate(self):
         catalog.start()
