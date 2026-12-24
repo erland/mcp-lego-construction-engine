@@ -26,6 +26,7 @@ Python 3.12 MCP construction service using pinned FormBlocks and LDraw; PostgreS
 | Edits, symmetry, submodels | `model_edits.py` (mutations), `edit_validation.py` (replay without mutating), `part_transform.py`, `symmetry.py`, `submodels.py`, `submodel_transform.py`, `model_state.py` | `test_part_replacement.py`, `test_rotation_pivots.py`, `test_submodel*.py` |
 | Preview / visual feedback | `preview.py`, `visual_feedback.py`, `diagnostic_preview.py`, `part_preview.py`, `thumbnail.py`, MCP response | `test_preview_response.py`, `test_visual_feedback.py`, `test_diagnostic_preview.py`, `test_thumbnail.py` |
 | Parts table and part pictures in the portal | `web_inventory.py`, `static/inventory.js` | `test_web_inventory.py`, `test_auth.py` |
+| New model page in the portal | `web_new_model.py` | `test_web_new_model.py` |
 | Manual building in the portal | `manual_build.py`, `web_build.py`, `static/builder.js` | `test_manual_build.py` |
 | Persistence, auth, portal | `postgres.py`, `migrate.py`, `oauth_store.py`, `auth.py`, `web.py`, `static/viewer.js` | `test_postgres.py`, `test_model_history.py`, `test_mcp_model_history.py`, `test_submodel_portal.py`, `test_auth.py`, `test_coverage_portal.py` |
 | CI, deployment, release | `.github/workflows/ci.yml`, `release-image.yml` in same directory, `Dockerfile`, `compose.yaml`, `scripts/` | CI and container smoke test |

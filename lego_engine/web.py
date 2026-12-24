@@ -260,7 +260,7 @@ class Portal:
                          f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
             '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
-            else '<div class="empty">Du har inga modeller ännu. Skapa en modell via MCP så visas den här.</div>')
+            else '<div class="empty">Du har inga modeller ännu. Skapa en här eller via MCP.</div>')
         links = []
         if number > 1:
             links.append(f'<a href="/?page={number - 1}">Föregående</a>')
@@ -268,6 +268,7 @@ class Portal:
             links.append(f'<a href="/?page={number + 1}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
+        content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + content
         content = '<p><a href="/coverage">Täckningsanalys</a> · <a href="/catalog">Rebrickable-katalog</a></p>' + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
