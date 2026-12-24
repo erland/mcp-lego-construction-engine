@@ -77,7 +77,7 @@ class SubmodelPortalTest(unittest.TestCase):
                     self.assertIn(path+'?revision=3',detail.text)
                     view = http.get(path+'?revision=3')
                     self.assertEqual(view.status_code,200)
-                    self.assertIn('Dellista för delmodellen',view.text)
+                    self.assertIn('Delar i delmodellen',view.text)
                     self.assertIn(base+f'/submodels/{nested}?revision=3',view.text)
                     old = http.get(historical)
                     self.assertEqual(old.status_code,200)

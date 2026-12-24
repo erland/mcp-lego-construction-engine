@@ -30,6 +30,8 @@ def register(server, oauth, portal):
     server.custom_route('/models/{model_id}/thumbnail', methods=['GET'])(portal.thumbnail)
     server.custom_route('/models/{model_id}/preview', methods=['GET'])(portal.preview_mesh)
     server.custom_route('/static/viewer.js', methods=['GET'])(portal.viewer_script)
+    server.custom_route('/static/inventory.js', methods=['GET'])(portal.inventory_script)
+    server.custom_route('/parts/{part_id}/image', methods=['GET'])(portal.part_image)
     server.custom_route('/models/{model_id}/delete', methods=['GET'])(portal.confirm_delete)
     builder = ManualBuilder(portal)
     server.custom_route('/static/builder.js', methods=['GET'])(builder.script)
