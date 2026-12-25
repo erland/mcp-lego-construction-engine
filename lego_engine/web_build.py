@@ -82,11 +82,11 @@ class ManualBuilder:
             '<button type="button" data-action="undo" aria-label="Ångra senaste" title="Ångra senaste (Ctrl+Z)" '
             'disabled>↶</button>'
             '<details class="menu help"><summary aria-label="Hjälp" title="Hjälp">?</summary>'
-            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget monteras när du går vidare. '
+            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
             'har verifierat mekaniskt kan monteras.</p></details></div>'
-            '<div class="pad tools" data-mode="build">'
+            '<div class="pad tools">'
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="place" title="Enter" disabled>✓ Montera</button>'
             '<button type="button" data-action="cancel" title="Esc" disabled>✕ Avbryt</button></div>'
@@ -222,7 +222,7 @@ class ManualBuilder:
                 result = manual_build.move(self.engine, model_id, revision, field('piece'),
                     [float(v) for v in field('position').split(',')],
                     [float(v) for v in field('rotation').split(',')],
-                    alone=field('alone') == '1', owner=owner)
+                    alone=field('alone') == '1', dry_run=form.get('dry_run') == ['1'], owner=owner)
             elif action == 'remove':
                 result = manual_build.remove(self.engine, model_id, revision, field('piece'), owner=owner)
             elif action == 'colour':

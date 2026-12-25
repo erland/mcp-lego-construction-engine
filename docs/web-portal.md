@@ -73,7 +73,7 @@ studs ligger delen kvar.
 | Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
-| Lämna ändringsläget | Bygg | Esc |
+| Lämna ändringsläget | Bygg | Esc (när inget är ändrat) |
 
 Byggvyn har två lägen, **Bygg** och **Ändra del**, och visar bara det valda
 lägets verktyg; dellistan syns i byggläget.
@@ -85,8 +85,13 @@ tar pipetten eller går tillbaka till modellen. Ett klick på förslaget självt
 bort förslaget utan att montera. Stängs fliken går förslaget förlorat.
 
 I ändringsläget klickar du på en monterad del. Samma knappar och tangenter som
-när du bygger flyttar, vrider och tippar den, och varje steg sparas direkt. Ett
-annat färgval byter färg direkt. **Vrid led** går att välja när delen har en
+när du bygger flyttar, vrider och tippar den. Flytt och färgbyte visas först
+bara som förhandsvisning: **Montera** (eller Enter) sparar, **Avbryt** (Esc
+eller ångra) går tillbaka till hur delen var. Går du vidare, till en annan del,
+till **Bygg**, till **Vrid led** eller till modellen, sparas ändringen.
+**Ta bort** och ledvridning sparas direkt.
+
+**Vrid led** går att välja när delen har en
 egen led eller själv kan vridas mot en annan del utan att modellens första del
 följer med; kan den vridas mot flera klickar du på den andra delen.
 
@@ -104,7 +109,7 @@ ihop efteråt. Lägen där något krockar eller hamnar i luften hoppas över.
 En del kan bara tas bort när allt annat fortfarande sitter ihop utan den;
 annars säger vyn vilken del som skulle hamna i luften. Delar i en monterad
 delmodell lossas via MCP, och en del med egen vinklad led vrids tillbaka före
-flytt. Ångra återställer borttagning, flytt och färgbyte.
+flytt. Ångra återställer en sparad borttagning, flytt eller färgbyte.
 
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
 vridning eller tippning går till ett halvt varv om ett kvarts varv inte går

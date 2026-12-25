@@ -165,7 +165,8 @@ def carried_by(model, instance_id):
     return [key for key in others if key not in stays]
 
 
-def move_part(engine, model_id, expected_revision, instance_id, pose, *, alone=False, owner=None):
+def move_part(engine, model_id, expected_revision, instance_id, pose, *, alone=False, dry_run=False,
+              owner=None):
     """Put a mounted part somewhere else, as if lifted off and mounted again.
 
     Parts that only hang on it follow unless it is moved alone. Everything must
@@ -194,6 +195,8 @@ def move_part(engine, model_id, expected_revision, instance_id, pose, *, alone=F
         result, rebuilt, trial = evaluate_edits(engine, lifted, {}, removed=frozenset((marker.id,)))
         if not result['valid']:
             return refused
+        if dry_run:
+            return {**refused, 'valid': True}
         model.transform_undo = {'kind': 'move', 'submodel_id': None, 'instance_ids': list(moved),
                                 'pieces': engine._registry.piece_rows(model.pieces),
                                 'submodels': {key: dict(value) for key, value in model.submodels.items()}}
