@@ -131,7 +131,9 @@ Menyn **Vy ▾** har **Framifrån**, **Bakifrån**, **Från vänster**, **Från
 höger**, **Uppifrån** och **Underifrån** (tangent 1–6), som visar hela modellen
 rakt från det hållet. Framsidan är modellens `forward` om en referensram är
 satt, annars LDraws −Z. **Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
-eller ändring pågår visas **Arbetar…** över byggvyn.
+eller ändring pågår visas **Arbetar…** över byggvyn. Byggvyn ritar LDraws
+kantlinjer, mörkare än en ljus del och ljusare än en mörk, så att knoppar och
+rör syns även rakt uppifrån och underifrån.
 
 Förslagen kommer från samma placeringssökning, inventory- och
 revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
