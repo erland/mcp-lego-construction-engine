@@ -48,7 +48,7 @@ första delen**.
 
 Byggsidan fyller skärmen. Dellistan ligger till höger om vyn, eller under den
 på en stående mobil eller smal platta, där **Delar** fäller ihop den. Verktygen
-ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med statusraden under,
+ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med **Vy ▾** och statusraden under,
 uppe till höger **Pipett**, ångra (↶) och hjälp (?), och därunder **Montera**/
 **Avbryt** för ett förslag. Flyttknapparna ligger nere till höger, vrid (⟲ ⟳) och
 tippa (⤴ ⤵) nere till vänster, och de visas bara när de går att använda. I
@@ -122,17 +122,17 @@ valda eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri
 som byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
 redan monterad del.
 
-**Framifrån**, **Bakifrån**, **Från vänster**, **Från höger** och
-**Uppifrån** (tangent 1–5) visar hela modellen rakt från det hållet. Framsidan
-är modellens `forward` om en referensram är satt, annars LDraws −Z.
-**Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
+Menyn **Vy ▾** har **Framifrån**, **Bakifrån**, **Från vänster**, **Från
+höger**, **Uppifrån** och **Underifrån** (tangent 1–6), som visar hela modellen
+rakt från det hållet. Framsidan är modellens `forward` om en referensram är
+satt, annars LDraws −Z. **Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
 eller ändring pågår visas **Arbetar…** över byggvyn.
 
 Förslagen kommer från samma placeringssökning, inventory- och
 revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
 monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras
 manuellt heller. Sökningen täcker ett litet område kring klicket (högst 256
-förslag och 768 mekaniska kontroller); vyn säger till om allt inte hann
+förslag och 384 mekaniska kontroller); vyn säger till om allt inte hann
 prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
 
 **Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en

@@ -650,13 +650,19 @@
     }));
 
   // Straight views of the whole model, from the front, a side or above.
-  const VIEWS = {front: [0, 0], back: [Math.PI, 0], left: [-Math.PI/2, 0], right: [Math.PI/2, 0], top: [0, Math.PI/2]};
+  const VIEWS = {front: [0, 0], back: [Math.PI, 0], left: [-Math.PI/2, 0], right: [Math.PI/2, 0],
+                 top: [0, Math.PI/2], bottom: [0, -Math.PI/2]};
   function look(name) {
     const [turn, tilt] = VIEWS[name];
     center = bounds().middle; radius = bounds().size; zoom = 1;
     yaw = Math.atan2(front[0], front[2]) + turn; pitch = tilt;
     updateDepth(); render();
   }
+  // A menu closes when something is chosen in it or somewhere else is pressed.
+  const menus = root.querySelectorAll("details.menu");
+  document.addEventListener("pointerdown", e => menus.forEach(menu => { if (!menu.contains(e.target)) menu.open = false; }));
+  root.querySelectorAll(".choices button").forEach(element => element.addEventListener("click",
+    () => { element.closest("details").open = false; }));
   root.querySelectorAll("[data-view]").forEach(element => element.addEventListener("click", e => {
     if (e.detail > 0) canvas.focus({preventScroll: true});
     look(element.dataset.view);
@@ -790,7 +796,9 @@
     canvas.addEventListener(event, e => { if (points.delete(e.pointerId) && grab) release(); });
   canvas.addEventListener("wheel", e => { e.preventDefault(); magnify(Math.exp(-e.deltaY*0.001)); }, {passive: false});
   document.addEventListener("keydown", e => {
-    if (e.target.closest("input, select, textarea, a, button") || e.altKey || e.metaKey) return;
+    const open = root.querySelector("details.menu[open]");
+    if (e.key === "Escape" && open) { e.preventDefault(); open.open = false; return; }
+    if (e.target.closest("input, select, textarea, a, button, summary") || e.altKey || e.metaKey) return;
     let name = null;
     const arrows = {ArrowLeft: ["left", -24, 0], ArrowRight: ["right", 24, 0], ArrowUp: ["away", 0, -24], ArrowDown: ["near", 0, 24]};
     if (e.ctrlKey) { if (e.key.toLowerCase() === "z") name = "undo"; }
@@ -798,7 +806,7 @@
     else if (arrows[e.key]) name = arrows[e.key][0];
     else if (e.key === "+" || e.key === "=") magnify(1.2);
     else if (e.key === "-") magnify(1/1.2);
-    else if (/^[1-5]$/.test(e.key)) look(Object.keys(VIEWS)[e.key - 1]);
+    else if (/^[1-6]$/.test(e.key)) look(Object.keys(VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
     else if (e.key === "Escape" && jointing()) name = "joint";
     else if (e.key === "Escape" && editing()) name = "build";
