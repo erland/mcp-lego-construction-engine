@@ -71,6 +71,18 @@ input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-r
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
 [hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}.busy-note{display:flex;align-items:center;gap:8px;font-weight:600}.busy-note[hidden]{display:none}.spinner{width:18px;height:18px;flex:none;border:3px solid #c5d5db;border-top-color:#235c72;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.stage{position:relative}.stage .working{display:none;position:absolute;top:10px;left:10px;margin:0;padding:8px 12px;border-radius:8px;background:#fffffff0;pointer-events:none}.is-working .stage .working{display:flex}.is-working #build-canvas{cursor:progress}#builder [hidden]{display:none!important}.modes button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer #edited canvas{width:48px;height:48px;flex:none}#edited{display:flex;align-items:center;gap:8px;width:100%;margin:0;font-weight:600}#part-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;max-height:340px;overflow:auto;margin:12px 0}#part-list button{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;overflow-wrap:anywhere}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}#chosen{display:flex;align-items:center;gap:10px}#chosen[hidden]{display:none}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}#alone,#only-remaining{font-weight:400;margin:0}
 .viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
+.pad{position:absolute;display:grid;gap:4px;pointer-events:none}
+.pad button{pointer-events:auto;min-width:38px;height:38px;padding:0 8px;border:1px solid #c9d1d6;border-radius:8px;background:rgba(255,255,255,.88);color:#235c72;font-weight:600}
+.pad button:disabled{display:none}.pad button[aria-pressed=true]{background:#235c72;color:#fff}
+.pad.turn{left:8px;bottom:8px;grid-template-columns:repeat(2,38px);font-size:1.15rem}
+.pad.move{right:8px;bottom:8px;grid-template-columns:repeat(4,38px)}
+.pad.turn button,.pad.move button{padding:0}
+#build-canvas{height:clamp(400px,52vw,520px)}
+.pad.move [data-action=away]{grid-area:1/2}.pad.move [data-action=left]{grid-area:2/1}.pad.move [data-action=right]{grid-area:2/3}
+.pad.move [data-action=near]{grid-area:3/2}.pad.move [data-action=up]{grid-area:1/4}.pad.move [data-action=down]{grid-area:3/4}
+.pad.tools{right:8px;top:8px;grid-auto-flow:column}
+.pad.joint{right:8px;bottom:8px;left:8px;grid-auto-flow:column;justify-content:end;align-items:center}
+.pad.joint label{display:inline;margin:0;font-size:.85rem}.pad.joint select{width:auto;pointer-events:auto}
 .viewer canvas:active{cursor:grabbing}.viewer canvas:focus-visible{outline:3px solid #eaaa39;outline-offset:-3px}
 .viewer-bar{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .viewer-bar p{margin:0;color:#51616d;font-size:.88rem}.viewer-controls{display:flex;gap:8px;align-items:center}

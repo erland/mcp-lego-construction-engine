@@ -55,14 +55,30 @@ class ManualBuilder:
                           f'data-hex="{escape(c["hex"])}">{escape(c["name"])} ({c["code"]})</option>'
                           for c in colours)
         base = '/models/' + escape(model_id, quote=True)
-        moves = ''.join(
-            f'<button type="button" data-action="{action}" title="{escape(key)}" disabled>{label}</button>'
-            for action, label, key in (
-                ('left', '← Vänster', 'Vänsterpil'), ('right', 'Höger →', 'Högerpil'),
-                ('away', '↑ Bort', 'Uppil'), ('near', '↓ Närmare', 'Nedpil'),
-                ('up', 'Upp', 'Page Up'), ('down', 'Ner', 'Page Down'),
-                ('rotateleft', '⟲ Vrid vänster', 'Skift+R'), ('rotateright', 'Vrid höger ⟳', 'R'),
-                ('tipup', 'Tippa upp', 'T'), ('tipdown', 'Tippa ner', 'Skift+T')))
+        def keys(*rows):
+            # Small buttons on top of the view; the label is what a screen reader says.
+            return ''.join(
+                f'<button type="button" data-action="{action}" aria-label="{escape(name)}" '
+                f'title="{escape(name)} ({escape(key)})" disabled>{label}</button>'
+                for action, label, name, key in rows)
+        turns = keys(('rotateleft', '⟲', 'Vrid vänster', 'Skift+R'), ('rotateright', '⟳', 'Vrid höger', 'R'),
+                     ('tipup', '⤴', 'Tippa upp', 'T'), ('tipdown', '⤵', 'Tippa ner', 'Skift+T'))
+        moves = keys(('away', '↑', 'Bort', 'Uppil'), ('left', '←', 'Vänster', 'Vänsterpil'),
+                     ('right', '→', 'Höger', 'Högerpil'), ('near', '↓', 'Närmare', 'Nedpil'),
+                     ('up', 'Upp', 'Upp', 'Page Up'), ('down', 'Ner', 'Ner', 'Page Down'))
+        overlay = (
+            f'<div id="move-bar"><div class="pad turn">{turns}</div><div class="pad move">{moves}</div></div>'
+            '<div class="pad tools" data-mode="build">'
+            '<button type="button" data-action="place" title="Enter" disabled>✓ Montera</button>'
+            '<button type="button" data-action="cancel" title="Esc" disabled>✕ Avbryt</button></div>'
+            '<div class="pad tools" data-mode="edit" hidden>'
+            '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
+            '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button></div>'
+            '<div class="pad joint" id="joint-bar" hidden>'
+            '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
+            '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
+            '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
+            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>')
         views = ''.join(
             f'<button type="button" data-view="{view}" title="{key}">{label}</button>'
             for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
@@ -84,6 +100,7 @@ class ManualBuilder:
             f'<label for="colour">Färg</label><select id="colour">{options}</select></section>'
             '<section class="panel viewer" aria-label="Byggvy">'
             '<div class="stage"><canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
+            f'{overlay}'
             '<p class="busy-note working" aria-hidden="true"><span class="spinner"></span>Arbetar…</p></div>'
             f'<div class="viewer-bar"><div class="viewer-controls">{views}'
             '<button type="button" data-action="reset" title="Home">Återställ vy</button></div></div>'
@@ -91,24 +108,14 @@ class ManualBuilder:
             '<div class="viewer-bar"><div class="viewer-controls modes" role="group" aria-label="Läge">'
             '<button type="button" data-action="build" aria-pressed="true" title="B">Bygg</button>'
             '<button type="button" data-action="edit" aria-pressed="false" title="E">Ändra del</button></div></div>'
-            f'<div class="viewer-bar" id="move-bar"><div class="viewer-controls">{moves}</div></div>'
             '<div class="viewer-bar" data-mode="build"><div class="viewer-controls">'
-            '<button type="button" data-action="place" title="Enter" disabled>Montera</button>'
-            '<button type="button" data-action="cancel" title="Esc" disabled>Avbryt</button>'
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button></div></div>'
             '<div class="viewer-bar" data-mode="edit" hidden><div class="viewer-controls">'
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
             '<label for="piece-colour">Färg</label><select id="piece-colour" disabled></select>'
-            '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
-            '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label>'
             '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
-            '<div class="viewer-bar" id="joint-bar" hidden><div class="viewer-controls">'
-            '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
-            '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
-            '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
-            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div></div>'
             '<div class="viewer-bar"><div class="viewer-controls">'
             '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '</div></div></section>'

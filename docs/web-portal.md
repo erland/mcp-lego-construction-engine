@@ -46,6 +46,11 @@ del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
 verifierade placering. En tom modell får sin första del med **Montera
 första delen**.
 
+Knapparna för att flytta, vrida och montera ligger ovanpå byggvyn och visas
+bara när de går att använda: nere till höger flyttknapparna, nere till vänster
+vrid (⟲ ⟳) och tippa (⤴ ⤵), uppe till höger **Montera**/**Avbryt** för ett
+förslag eller **Vrid led**/**Ta bort** för en markerad del.
+
 | Handling | Knapp | Tangent |
 | --- | --- | --- |
 | Nästa giltiga position | Vänster, Höger, Bort, Närmare | Piltangenter |
