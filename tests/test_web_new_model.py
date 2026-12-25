@@ -48,6 +48,11 @@ class WebNewModelTest(FixtureMixin, unittest.TestCase):
                 state = parse_qs(urlparse(http.get('/login').headers['location']).query)['state'][0]
                 http.get(CALLBACK, params={'code': email, 'state': state})
                 self.assertIn('href="/new"', http.get('/').text)
+                # The form tells that it is working while a set is fetched.
+                page = http.get('/new')
+                self.assertIn('data-busy', page.text)
+                self.assertIn("script-src 'self'", page.headers['content-security-policy'])
+                self.assertIn('busy-note', http.get('/static/forms.js').text)
                 csrf = re.search(r'name="csrf" value="([^"]+)"', http.get('/new').text).group(1)
 
                 def post(**data):

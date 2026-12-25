@@ -1,5 +1,7 @@
 """Find stud sockets at explicit recessed mounting faces in LDraw."""
+from collections import OrderedDict
 from dataclasses import replace
+from functools import lru_cache
 from itertools import product
 
 import numpy as np
@@ -114,6 +116,8 @@ def clear_bracket_cavity(shape, path, service, info):
     return replace(shape, grid=grid)
 
 SHEET_CELLS = 2
+CACHED_REFINEMENTS = 256
+_refined = OrderedDict()
 
 
 def _clear_seam_sheet(grid, shape, mesh, plane, probes, outside, inset):
@@ -160,14 +164,38 @@ def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose
     """
     if shape is None or shape.step > 1.0:
         return shape
-    inverse = pose.inverse()
-    studs = [c.placed(other_pose) for c in other.connectors if c.kind == 'stud']
+    sockets = [c for c in receiver.connectors
+               if c.kind == 'anti_stud' and all(abs(a-b)<=1e-8 for a,b in zip(c.axis,(0,1,0)))]
+    if not sockets:
+        return shape
+    seats = _seats(service, sockets, pose, other, other_pose)
+    if not seats or not shape.grid.any():
+        return shape
+    # A search tries many poses that seat the same sockets; refine each set once.
+    key = (id(shape), tuple(seats))
+    if key in _refined:
+        _refined.move_to_end(key)
+        return _refined[key][1]
+    result = _clear_seats(shape, service, receiver.name, seats)
+    _refined[key] = shape, result  # Holding the shape keeps its id from being reused.
+    if len(_refined) > CACHED_REFINEMENTS:
+        _refined.popitem(last=False)
+    return result
+
+
+def _seats(service, sockets, pose, other, other_pose):
+    """Positions of the sockets that a stud of the other part is exactly seated in."""
+    studs = [c for c in other.connectors if c.kind == 'stud']
+    if not studs:
+        return []
+    local = np.array([c.position for c in studs])
+    inverse, other_inverse = pose.inverse(), other_pose.inverse()
     seats = []
-    for socket in receiver.connectors:
-        if socket.kind != 'anti_stud' or any(abs(a-b)>1e-8 for a,b in zip(socket.axis,(0,1,0))):
-            continue
+    for socket in sockets:
         fixed = socket.placed(pose)
-        for stud in studs:
+        # Place only the studs that could coincide; a baseplate has over a thousand.
+        near = np.flatnonzero(np.abs(local - other_inverse.point(fixed.position)).max(axis=1) < .01)
+        for stud in (studs[i].placed(other_pose) for i in near):
             if any(abs(a-b)>1e-6 for a,b in zip(stud.position,fixed.position)):
                 continue
             if any(abs(a-b)>1e-8 for a,b in zip(inverse.direction(stud.axis),(0,-1,0))):
@@ -176,10 +204,17 @@ def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose
             if mate is not None and mate.residual < 1e-6:
                 seats.append(socket.position)
                 break
-    if not seats or not shape.grid.any():
-        return shape
+    return seats
+
+
+@lru_cache(maxsize=64)
+def _part_walk(service, name):
     walker, _ = service.walker()
-    walk = walker.walk(receiver.name)
+    return walker.walk(name)
+
+
+def _clear_seats(shape, service, name, seats):
+    walk = _part_walk(service, name)
     if not walk.found or walk.missing or walk.cycles:
         return shape
     mesh = walk.mesh

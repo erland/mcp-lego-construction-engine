@@ -123,6 +123,7 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(listed(''), ['3001', '3024'])
                     self.assertEqual(listed('remaining=1'), ['3024'])
                     self.assertEqual(listed('category=Brick'), ['3001'])
+                    self.assertEqual(get(stocked, 'state').json()['front'], [0, 0, -1])
 
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:

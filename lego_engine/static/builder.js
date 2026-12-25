@@ -9,7 +9,8 @@
   const partList = root.querySelector("#part-list");
   const query = root.querySelector("#part-query");
   const button = name => root.querySelector(`[data-action="${name}"]`);
-  const moveActions = ["left", "right", "away", "near", "up", "down", "rotate", "place", "cancel"];
+  const moveActions = ["left", "right", "away", "near", "up", "down",
+    "rotateleft", "rotateright", "tipup", "tipdown", "place", "cancel"];
   const say = message => { status.textContent = message; };
 
   const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
@@ -72,6 +73,7 @@
   const HOME = {yaw: 0.55, pitch: 0.55, zoom: 1};
   let {yaw, pitch, zoom} = HOME;
   let center = [0, 0, 0], radius = 100, depth = 1000;
+  let front = [0, 0, 1];  // Towards the model's front, in the scene.
   let pieces = [], revision = null, selected = null, ghost = null, busy = false;
   let pool = new Map(), focus = null, complete = true;
   let joint = {moving: null, on: null};
@@ -298,6 +300,7 @@
       id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     revision = state.revision;
+    front = flip(state.front);
     updateDepth();
     button("seed").hidden = pieces.length > 0;
     button("undo").disabled = !pieces.length;
@@ -323,7 +326,7 @@
     canvas.dataset.position = candidate.position.map(v => Math.round(v*100)/100).join(",");
     canvas.dataset.turn = turnKey(candidate);
     render();
-    say("Förslag visas. Flytta med pilarna, rotera med R, montera med Enter." +
+    say("Förslag visas. Flytta med pilarna, vrid med R, tippa med T, montera med Enter." +
         (complete ? "" : " Alla positioner här har inte prövats."));
   }
   const middle = candidate => flip(candidate.center);
@@ -339,7 +342,7 @@
   async function propose(hit) {
     if (!selected) { say("Välj en del först."); return; }
     cancel();
-    say("Söker…");
+    say("Söker placeringar…");
     const geometry = await mesh(selected, colourSelect.value);
     const result = await search(hit.point);
     if (!pool.size) {
@@ -383,18 +386,37 @@
     }
     if (found) show(found); else say("Ingen giltig position åt det hållet.");
   }
-  async function rotate() {
+  // A quarter turn of an orientation about a unit axis of the scene.
+  function quarterTurn(m, axis, sign) {
+    const columns = [0, 1, 2].map(column => {
+      const v = [m[column], m[3 + column], m[6 + column]];
+      return add(mul(cross(axis, v), sign), mul(axis, dot(axis, v)));
+    });
+    return [0, 1, 2].flatMap(row => columns.map(column => column[row]));
+  }
+  // Turn about the vertical, or tip about the axis that runs across the screen.
+  // A quarter turn that does not fit is passed over to the half turn; three
+  // quarters would be a turn the other way, so it is not tried.
+  async function rotate(tip, sign) {
     const from = middle(ghost.candidate);
     if (!focus || length(sub(from, focus)) > 10) await search(from);
-    // Upright turns come in 90 degree order; tipped orientations follow them.
-    const order = c => Math.abs(c.rotation[4] - 1) < 1e-3
-      ? (Math.atan2(c.rotation[2], c.rotation[0]) + 2*Math.PI + 1e-3) % (2*Math.PI) : 10;
-    const keys = [...new Map([...pool.values()].map(c => [turnKey(c), order(c)]))]
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([key]) => key);
-    if (keys.length < 2) { say("Ingen annan giltig orientering här."); return; }
-    const next = keys[(keys.indexOf(turnKey(ghost.candidate)) + 1) % keys.length];
-    show([...pool.values()].filter(c => turnKey(c) === next)
-      .sort((a, b) => length(sub(middle(a), from)) - length(sub(middle(b), from)))[0]);
+    const axis = tip ? direction("right") : [0, 1, 0];
+    const current = sceneTurn(ghost.candidate.rotation);
+    const nearest = list => list.sort((a, b) => length(sub(middle(a), from)) - length(sub(middle(b), from)))[0];
+    let target = current;
+    for (let quarter = 1; quarter <= 2; quarter++) {
+      target = quarterTurn(target, axis, sign);
+      const fits = [...pool.values()].filter(c => sceneTurn(c.rotation).every((v, i) => Math.abs(v - target[i]) < 1e-3));
+      if (fits.length) { show(nearest(fits)); return; }
+    }
+    // A part on a tilted surface has no upright quarter turns; step through what fits.
+    if (!tip && current.some(v => Math.abs(v - Math.round(v)) > 1e-3)) {
+      const keys = [...new Set([...pool.values()].map(turnKey))].sort();
+      const next = keys[(keys.indexOf(turnKey(ghost.candidate)) + sign + keys.length) % keys.length];
+      if (keys.length > 1) { show(nearest([...pool.values()].filter(c => turnKey(c) === next))); return; }
+    }
+    say(tip ? "Delen går inte att tippa åt det hållet. Det krävs knoppar på sidan att fästa mot."
+            : "Delen går inte att vrida åt det hållet här.");
   }
   async function commit(path, fields, message) {
     await call(path, fields);
@@ -406,7 +428,9 @@
   }
   const actions = {
     left: () => step("left"), right: () => step("right"), away: () => step("away"), near: () => step("near"),
-    up: () => step("up"), down: () => step("down"), rotate,
+    up: () => step("up"), down: () => step("down"),
+    rotateleft: () => rotate(false, -1), rotateright: () => rotate(false, 1),
+    tipup: () => rotate(true, -1), tipdown: () => rotate(true, 1),
     place: () => commit("/add", {placement: ghost.candidate.id}, "Delen är monterad. Klicka för nästa."),
     cancel: async () => { cancel(); say("Avbrutet."); },
     undo: () => commit("/undo", {}, "Senaste ändringen är ångrad."),
@@ -453,6 +477,8 @@
   async function run(work) {
     if (busy) return;
     busy = true;
+    // Quick work shows nothing, so the view does not flicker.
+    const slow = setTimeout(() => root.classList.add("is-working"), 150);
     try { await work(); }
     catch (error) {
       if (error.status === 409) {
@@ -460,7 +486,11 @@
         try { await load(); render(); say("Modellen har ändrats på annat håll och har laddats om."); }
         catch (again) { say(again.message); }
       } else say(error.message);
-    } finally { busy = false; }
+    } finally {
+      clearTimeout(slow);
+      root.classList.remove("is-working");
+      busy = false;
+    }
   }
   root.querySelectorAll("[data-action]").forEach(element =>
     element.addEventListener("click", e => {
@@ -468,6 +498,19 @@
       if (e.detail > 0) canvas.focus({preventScroll: true});
       run(actions[element.dataset.action]);
     }));
+
+  // Straight views of the whole model, from the front, a side or above.
+  const VIEWS = {front: [0, 0], back: [Math.PI, 0], left: [-Math.PI/2, 0], right: [Math.PI/2, 0], top: [0, Math.PI/2]};
+  function look(name) {
+    const [turn, tilt] = VIEWS[name];
+    center = bounds().middle; radius = bounds().size; zoom = 1;
+    yaw = Math.atan2(front[0], front[2]) + turn; pitch = tilt;
+    updateDepth(); render();
+  }
+  root.querySelectorAll("[data-view]").forEach(element => element.addEventListener("click", e => {
+    if (e.detail > 0) canvas.focus({preventScroll: true});
+    look(element.dataset.view);
+  }));
 
   function intersect(point) {
     const view = camera();
@@ -555,22 +598,25 @@
     else if (arrows[e.key]) name = arrows[e.key][0];
     else if (e.key === "+" || e.key === "=") magnify(1.2);
     else if (e.key === "-") magnify(1/1.2);
+    else if (/^[1-5]$/.test(e.key)) look(Object.keys(VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
     else if (e.key === "Escape" && jointing()) name = "joint";
     else if (e.key === "Escape" && editing()) name = "edit";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", f: "recolour", F: "recolour", r: "rotate", R: "rotate", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", f: "recolour", F: "recolour", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
   });
 
   const category = root.querySelector("#part-category");
   const onlyRemaining = root.querySelector("#only-remaining");
   const more = root.querySelector("#part-more");
+  const searching = root.querySelector("#part-busy");
   let pages = 1;  // How many pages of parts are shown.
   const colourName = code => [...colourSelect.options].find(option => option.value === String(code))
     ?.textContent.replace(/ \(\d+\)$/, "").replace(/_/g, " ") ?? `färg ${code}`;
   async function listParts(wanted = 1) {
     const parts = [];
     let next = true;
+    const slow = setTimeout(() => { searching.hidden = false; }, 150);
     for (let page = 0; page < wanted && next; page++) {
       const found = await (await call(`/parts?${new URLSearchParams({q: query.value, category: category.value,
         remaining: !onlyRemaining.hidden && onlyRemaining.querySelector("input").checked ? 1 : 0,
@@ -578,6 +624,8 @@
       parts.push(...found.parts);
       next = found.more;
     }
+    clearTimeout(slow);
+    searching.hidden = true;
     pages = wanted;
     more.hidden = !next;
     const scrolled = partList.scrollTop;
@@ -601,15 +649,24 @@
       item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
     paintList();
   }
-  // A new text search looks in every category; a chosen category then narrows it.
+  // A text search looks in every category; a chosen category then narrows it,
+  // and emptying the text returns to the category that was browsed.
+  let browsed = "", typing = null;
   const searchParts = () => {
-    if (query.value) category.value = "";
+    clearTimeout(typing);
+    category.value = query.value ? "" : browsed;
     partList.scrollTop = 0;
     return listParts();
   };
+  // Search by itself once the typing pauses, after any work that is running.
+  const searchSoon = delay => {
+    clearTimeout(typing);
+    typing = setTimeout(() => busy ? searchSoon(200) : run(searchParts), delay);
+  };
+  query.addEventListener("input", () => searchSoon(1000));
   root.querySelector("#part-search").addEventListener("click", () => run(searchParts));
   query.addEventListener("keydown", e => { if (e.key === "Enter") run(searchParts); });
-  category.addEventListener("change", () => { partList.scrollTop = 0; run(() => listParts()); });
+  category.addEventListener("change", () => { browsed = category.value; partList.scrollTop = 0; run(() => listParts()); });
   onlyRemaining.addEventListener("change", () => run(() => listParts()));
   more.addEventListener("click", () => run(() => listParts(pages + 1)));
   colourSelect.addEventListener("change", () => {
@@ -624,7 +681,7 @@
     category.append(...choices.categories.map(name => new Option(name, name)));
     onlyRemaining.hidden = !choices.finite;
     // The whole catalog is too much to browse, so start among the bricks.
-    if (!choices.finite && choices.categories.includes("Brick")) category.value = "Brick";
+    if (!choices.finite && choices.categories.includes("Brick")) category.value = browsed = "Brick";
     await listParts();
     say(pieces.length ? "Välj en del och klicka på den del du vill bygga på." : "Välj en del och montera den första.");
     canvas.dataset.ready = "true";

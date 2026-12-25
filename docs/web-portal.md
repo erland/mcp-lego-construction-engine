@@ -50,7 +50,8 @@ första delen**.
 | --- | --- | --- |
 | Nästa giltiga position | Vänster, Höger, Bort, Närmare | Piltangenter |
 | Ovanför eller under | Upp, Ner | Page Up, Page Down |
-| Nästa orientering (90° i taget, sedan tippade lägen) | Rotera | R |
+| Vrid 90° runt lodaxeln | Vrid höger, Vrid vänster | R, Skift+R |
+| Tippa framsidan upp eller ner | Tippa upp, Tippa ner | T, Skift+T |
 | Montera / avbryt | Montera, Avbryt | Enter, Esc |
 | Ångra senaste | Ångra senaste | Ctrl+Z |
 | Markera en monterad del | Ändra del | E |
@@ -63,18 +64,27 @@ vyn vilken del som skulle hamna i luften. Delar i en monterad delmodell lossas
 via MCP. **Lyft och flytta** tar bort delen och väljer samma del och färg, så
 att du klickar dit den ska. Ångra återställer borttagning och färgbyte.
 
-Riktningarna utgår från kamerans läge, snäppta till modellens axlar. Utan
+Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
+vridning eller tippning går till ett halvt varv om ett kvarts varv inte går
+att montera där; att
+tippa en del kräver knoppar på sidan att fästa mot. Utan
 spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
 vrida, skift-dra för att flytta vyn och scrolla eller nyp för att zooma.
 
-Delistan visar 24 träffar i taget, **Visa fler** hämtar nästa. Välj
-**Kategori** för att bläddra; med obegränsat lager visas klossar först. En ny
-textsökning söker i alla kategorier. Med ändligt lager visas som standard bara
-**delar kvar**. Enkla delar kommer före delar med tillbehör eller tryck.
-Varje träff har en miniatyrbild i den valda
-eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri som
-byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
+Delistan söker av sig själv när du slutat skriva. Den visar 24 träffar i
+taget, **Visa fler** hämtar nästa, och **Kategori** låter dig bläddra; med
+obegränsat lager visas klossar först. En textsökning söker i alla kategorier.
+Med ändligt lager visas som standard bara **delar kvar**. Enkla delar kommer
+före delar med tillbehör eller tryck. Varje träff har en miniatyrbild i den
+valda eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri
+som byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
 redan monterad del.
+
+**Framifrån**, **Bakifrån**, **Från vänster**, **Från höger** och
+**Uppifrån** (tangent 1–5) visar hela modellen rakt från det hållet. Framsidan
+är modellens `forward` om en referensram är satt, annars LDraws −Z.
+**Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
+eller ändring pågår visas **Arbetar…** över byggvyn.
 
 Förslagen kommer från samma placeringssökning, inventory- och
 revisionskontroll som MCP använder, och bara motorns kandidat-ID kan

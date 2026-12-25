@@ -21,6 +21,11 @@ REASONS = {
 }
 
 
+def busy_note(text):
+    """Shown by forms.js while the form's request is running."""
+    return f'<p class="busy-note" role="status" hidden><span class="spinner"></span>{text}</p>'
+
+
 class NewModel:
     def __init__(self, portal):
         self.portal = portal
@@ -36,7 +41,7 @@ class NewModel:
                     f'{" checked" if chosen == value else ""}> {text}</label>')
 
         content = (
-            f'{notice}<section class="panel"><form method="post" action="/new">'
+            f'{notice}<section class="panel"><form method="post" action="/new" data-busy>'
             f'<input type="hidden" name="csrf" value="{csrf}">'
             '<label for="name">Modellnamn</label>'
             f'<input id="name" name="name" type="text" maxlength="100" value="{escape(values.get("name", ""), quote=True)}">'
@@ -47,9 +52,10 @@ class NewModel:
             '<label><input type="checkbox" name="spares" value="1"'
             f'{" checked" if values.get("spares") else ""}> Ta med reservdelar</label>'
             f'{radio("unlimited", "Alla delar, obegränsat antal")}'
-            '<p><button type="submit">Skapa modell</button></p></form></section>'
+            '<p><button type="submit">Skapa modell</button></p>'
+            f'{busy_note("Arbetar… Att hämta ett sets delar kan ta en stund.")}</form></section>'
             '<p><a href="/">Till modellöversikten</a></p>')
-        return page('Ny modell', content, self.portal.account(request, email), status=status)
+        return page('Ny modell', content, self.portal.account(request, email), status=status, forms=True)
 
     async def form(self, request: Request):
         identity = await self.portal.identity(request)
@@ -116,6 +122,7 @@ class NewModel:
                      f'<th>Antal</th></tr></thead><tbody>{rows}</tbody></table></div></details>')
         hidden = ''.join(f'<input type="hidden" name="{key}" value="{escape(value, quote=True)}">'
                          for key, value in {**values, 'confirm': '1'}.items())
-        return (f'<section class="panel">{text}<form method="post" action="/new">'
+        return (f'<section class="panel">{text}<form method="post" action="/new" data-busy>'
                 f'<input type="hidden" name="csrf" value="{self.portal.csrf(request.cookies[SESSION_COOKIE])}">'
-                f'{hidden}<button type="submit">Skapa modellen med dessa delar</button></form></section>')
+                f'{hidden}<button type="submit">Skapa modellen med dessa delar</button>'
+                f'{busy_note("Skapar modellen…")}</form></section>')
