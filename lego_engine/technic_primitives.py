@@ -17,6 +17,10 @@ END_COLLARS = 'connectcollar'
 STOP_COLLAR = '3-16cylo.dat'
 FRICTION_RIB = 'confricrib'
 SOURCE = 'technic'
+# Pin halves drawn without any pin primitive or end collar: tip, inward axis, length.
+RECORDED_PINS = {
+    '61184.dat': (((-20, 0, 0), (1, 0, 0), 20),),
+}
 
 
 @lru_cache(maxsize=4096)
@@ -139,5 +143,7 @@ def augment(root, info):
         return info
     identity = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
     found = tuple(_placed(root, path, identity, (0, 0, 0)))
-    added = (*_axle_holes(found, info.connectors), *_pins(found, info.connectors))
+    recorded = (make('pin', tip, axis, length=length, source=SOURCE)
+                for tip, axis, length in RECORDED_PINS.get(info.name, ()))
+    added = (*_axle_holes(found, info.connectors), *_pins(found, info.connectors), *recorded)
     return replace(info, connectors=(*info.connectors, *added)) if added else info

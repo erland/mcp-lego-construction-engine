@@ -284,6 +284,8 @@ class Mechanics:
             source = self.root / 'parts' / f'{part_id}.dat'
             is_tyre = part.category.casefold() == 'tyre'
             profile = city_wheels.radial_seat(source, is_tyre=is_tyre)
+            if profile is None and is_tyre:
+                profile = city_wheels.assembled_tyre_seat(part_id, self.wheel_assembly_seats, self._own_rim_seat)
             if profile is None and not is_tyre:
                 walker, _ = self.service.walker()
                 walk = walker.walk(f'{part_id}.dat')
@@ -297,6 +299,17 @@ class Mechanics:
                             profile = alternatives.pop()
             return profile
         return None
+
+    def _own_rim_seat(self, part_id):
+        """A rim's seat read from the rim alone, without looking at its tyres."""
+        source = self.root / 'parts' / f'{part_id}.dat'
+        seat = city_wheels.radial_seat(source, is_tyre=False)
+        if seat is None:
+            walker, _ = self.service.walker()
+            walk = walker.walk(f'{part_id}.dat')
+            if walk.found and not walk.missing and not walk.cycles:
+                seat = city_wheels.mesh_rim_seat(walk.mesh)
+        return seat
 
     def placed(self, key, order, part_id, pose):
         return Placed.of(key, order, pose, self.info(part_id))

@@ -43,6 +43,12 @@ class TechnicPrimitivesTest(unittest.TestCase):
                            ('3705', '32013'), ('32524', '61332'), ('32524', '42924')):
             self.assertTrue(self.places(base, part), f'{part} on {base}')
 
+    def test_half_pin_and_sand_tyre_mount(self):
+        # 61184 has no pin primitive; the tyre takes its seat from the rim it is assembled with.
+        for base, part in (('32524', '61184'), ('56145', '61481'), ('61481', '56145')):
+            self.assertTrue(self.places(base, part), f'{part} on {base}')
+        self.assertEqual(self.kinds('61481'), Counter(tyre_bore=1))
+
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
