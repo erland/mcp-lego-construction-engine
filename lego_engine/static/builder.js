@@ -80,6 +80,8 @@
   let pieces = [], revision = null, selected = null, ghost = null, busy = false;
   let pool = new Map(), focus = null, complete = true;
   let joints = [], jointOn = null;  // What the marked part can turn about.
+  let carried = [];  // The parts that would follow the marked one.
+  const alone = root.querySelector("#alone input");
   let marked = null;  // The mounted part that "Ändra del" acts on.
   const jointAxis = root.querySelector("#joint-axis");
   const meshes = new Map();
@@ -118,7 +120,8 @@
     gl.uniform3fv(uniforms.back, view.back);
     gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
     gl.disable(gl.BLEND);
-    pieces.forEach(piece => draw(piece, piece.id === marked ? 2 : piece.id === jointOn));
+    pieces.forEach(piece => draw(piece, piece.id === marked ? 2
+      : piece.id === jointOn || !jointOn && !alone.checked && carried.includes(piece.id)));
     if (ghost) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -262,14 +265,17 @@
     render();
   }
   async function findJoints(piece) {
-    const found = piece ? (await (await call(`/joints?${new URLSearchParams({piece})}`)).json()).joints : [];
+    const found = await (await call(`/joints?${new URLSearchParams({piece})}`)).json();
     if (piece !== marked) return;
-    joints = found;
+    joints = found.joints;
+    carried = found.carried;
+    tellCarried();
     button("joint").disabled = !joints.length;
     if (jointOn) turning(joints.some(each => each.id === jointOn) ? jointOn : null);
+    render();
   }
   function mark_piece(id) {
-    if (id !== marked) { joints = []; turning(null); button("joint").disabled = true; }
+    if (id !== marked) { joints = []; carried = []; turning(null); button("joint").disabled = true; }
     marked = id;
     button("remove").disabled = !marked;
     canvas.dataset.marked = marked || "";
@@ -287,6 +293,14 @@
     enableMoves();
     render();
   }
+  function tellCarried() {
+    if (carried.length && !alone.checked && !jointOn)
+      say(`${carried.length === 1 ? "En del" : `${carried.length} delar`} hänger på den markerade och följer med.`);
+  }
+  alone.addEventListener("change", () => {
+    pool = new Map(); focus = null;  // The places differ with and without followers.
+    render(); tellCarried();
+  });
   function choosePiece(id) {
     if (jointOn && id !== marked && joints.some(each => each.id === id)) {
       turning(id);
@@ -394,7 +408,7 @@
   async function search(point) {
     const [x, y, z] = flip(point);
     const result = await (await (editing()
-      ? call("/move-search", {piece: marked, x, y, z})
+      ? call("/move-search", {piece: marked, alone: alone.checked ? 1 : 0, x, y, z})
       : call("/search", {part: selected, color: colourSelect.value, x, y, z}))).json();
     focus = point;
     complete = result.complete;
@@ -433,8 +447,23 @@
   }
   async function take(candidate) {
     if (!editing()) { show(candidate); return; }
-    await commit("/move", {piece: marked, position: candidate.position.join(","),
+    await commit("/move", {piece: marked, alone: alone.checked ? 1 : 0, position: candidate.position.join(","),
                            rotation: candidate.rotation.join(",")}, "Delen är flyttad.");
+  }
+  // Take the best place; one that the followers do not fit is passed over.
+  async function takeFirst(choose, none) {
+    let refusal = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const candidate = choose();
+      if (!candidate) break;
+      try { await take(candidate); return; }
+      catch (error) {
+        if (!editing() || error.status !== 400) throw error;
+        refusal = error;
+        pool.delete(candidate.id);
+      }
+    }
+    say(refusal ? refusal.message : none);
   }
   function neighbour(here, way) {
     const from = middle(here), key = turnKey(here);
@@ -459,7 +488,7 @@
       await search(add(from, mul(way, reach * (way[1] ? 24 : 40))));
       found = neighbour(here, way);
     }
-    if (found) await take(found); else say("Ingen giltig position åt det hållet.");
+    await takeFirst(() => neighbour(here, way), "Ingen giltig position åt det hållet.");
   }
   // A quarter turn of an orientation about a unit axis of the scene.
   function quarterTurn(m, axis, sign) {
@@ -478,20 +507,22 @@
     const axis = tip ? direction("right") : [0, 1, 0];
     const facing = sceneTurn(here.rotation);
     const nearest = list => list.sort((a, b) => length(sub(middle(a), from)) - length(sub(middle(b), from)))[0];
-    let target = facing;
-    for (let quarter = 1; quarter <= 2; quarter++) {
-      target = quarterTurn(target, axis, sign);
-      const fits = [...pool.values()].filter(c => sceneTurn(c.rotation).every((v, i) => Math.abs(v - target[i]) < 1e-3));
-      if (fits.length) { await take(nearest(fits)); return; }
-    }
-    // A part on a tilted surface has no upright quarter turns; step through what fits.
-    if (!tip && facing.some(v => Math.abs(v - Math.round(v)) > 1e-3)) {
+    const fitting = () => {
+      let target = facing;
+      for (let quarter = 1; quarter <= 2; quarter++) {
+        target = quarterTurn(target, axis, sign);
+        const fits = [...pool.values()].filter(c => sceneTurn(c.rotation).every((v, i) => Math.abs(v - target[i]) < 1e-3));
+        if (fits.length) return nearest(fits);
+      }
+      // A part on a tilted surface has no upright quarter turns; step through what fits.
+      if (tip || !facing.some(v => Math.abs(v - Math.round(v)) > 1e-3)) return null;
       const keys = [...new Set([...pool.values()].map(turnKey))].sort();
       const next = keys[(keys.indexOf(turnKey(here)) + sign + keys.length) % keys.length];
-      if (keys.length > 1) { await take(nearest([...pool.values()].filter(c => turnKey(c) === next))); return; }
-    }
-    say(tip ? "Delen går inte att tippa åt det hållet. Det krävs knoppar på sidan att fästa mot."
-            : "Delen går inte att vrida åt det hållet här.");
+      return keys.length > 1 ? nearest([...pool.values()].filter(c => turnKey(c) === next)) : null;
+    };
+    await takeFirst(fitting, tip
+      ? "Delen går inte att tippa åt det hållet. Det krävs knoppar på sidan att fästa mot."
+      : "Delen går inte att vrida åt det hållet här.");
   }
   async function commit(path, fields, message) {
     await call(path, fields);

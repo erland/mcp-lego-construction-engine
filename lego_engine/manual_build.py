@@ -6,11 +6,10 @@ ordinary add_part, so this module adds no mechanical rules of its own.
 from dataclasses import replace
 from math import isfinite
 
-from app.connect import Pose
+from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import placement_search, swing
-from .edit_validation import evaluate_edits
+from . import model_edits, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -192,34 +191,37 @@ def _around(engine, model_id, model, part_id, color, point):
         return response
 
 
-def _without(engine, model, instance_id):
-    """The piece and the model as it holds together without it."""
+def _lifted(model, instance_id, alone):
+    """The part, what follows it and the model that stays put."""
     piece = next((p for p in model.pieces if p.id == instance_id), None)
     if piece is None:
         raise ValueError('Unknown instance')
-    if piece.submodel_id:
+    carried = [] if alone else model_edits.carried_by(model, instance_id)
+    if any(p.submodel_id for p in model.pieces if p.id == instance_id or p.id in carried):
         raise ValueError(REFUSALS['detach_from_submodel_first'])
     if piece.joint_angle:
         raise ValueError('Vrid tillbaka leden till rakt läge innan delen flyttas.')
-    result, rebuilt, trial = evaluate_edits(engine, model, {}, removed=frozenset((instance_id,)))
-    if not result['valid']:
-        held = next(p.part_id for p in model.pieces if p.id == result['diagnostic']['instance_id'])
-        raise ValueError(f'Delen håller fast annat: {held} skulle hamna i luften. Flytta den först.')
-    if not rebuilt:
-        raise ValueError('Det finns ingen annan del att fästa den mot.')
-    return piece, replace(model, pieces=rebuilt, index=trial, candidates={})
+    staying = [p for p in model.pieces if p.id != instance_id and p.id not in carried]
+    return piece, carried, staying
 
 
-def move_placements(engine, model_id, expected_revision, instance_id, point, *, owner):
+def move_placements(engine, model_id, expected_revision, instance_id, point, *, alone=False, owner):
     """Where a mounted part could go instead, near an LDraw point."""
     _finite(point, 3)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
-        piece, without = _without(engine, model, instance_id)
+        piece, _, staying = _lifted(model, instance_id, alone)
+        if not staying:
+            raise ValueError('Det finns ingen annan del att fästa den mot.')
+        index = SpatialHash()
+        for order, other in enumerate(staying):
+            index.put(engine.mechanics.placed(
+                other.id, order, engine._inventory_rules.piece_geometry(model, other), other.pose))
+        without = replace(model, pieces=staying, index=index, candidates={})
         return _around(engine, model_id, without, piece.part_id, piece.color, point)
 
 
-def move(engine, model_id, expected_revision, instance_id, position, rotation, *, owner):
+def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False, owner):
     _finite(position, 3)
     _finite(rotation, 9)
     rows = [rotation[i:i + 3] for i in (0, 3, 6)]
@@ -232,11 +234,11 @@ def move(engine, model_id, expected_revision, instance_id, position, rotation, *
         raise ValueError('Invalid rotation')
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
-        _, without = _without(engine, model, instance_id)
+        _lifted(model, instance_id, alone)
         result = engine.move_part(model_id, expected_revision, instance_id,
-                                  Pose.from_ldraw(position, rotation), without, owner=owner)
+                                  Pose.from_ldraw(position, rotation), alone=alone, owner=owner)
     if not result['valid']:
-        raise ValueError('Delen kan inte sitta så.')
+        raise ValueError('Delarna kan inte sitta så: något krockar eller skulle hamna i luften.')
     return result
 
 
@@ -248,11 +250,16 @@ def joint_partners(engine, model_id, instance_id, *, owner):
         if instance_id not in graph.pieces:
             raise ValueError('Unknown instance')
         found = [{'id': instance_id, 'ball': False}] if graph.joint(instance_id) else []
+        first = model.pieces[0].id
         for other in sorted(graph.links[instance_id]):
-            reason = swing.plan(engine, model, instance_id, other, 0).get('reason')
-            if reason in (None, 'ball_joint_needs_axis'):
+            plan = swing.plan(engine, model, instance_id, other, 0)
+            reason = plan.get('reason')
+            # The marked part turns; a joint that would instead swing the part
+            # first mounted, and with it the model, is not offered.
+            if (reason in (None, 'ball_joint_needs_axis')
+                    and first not in (instance_id, *plan.get('carried', ()))):
                 found.append({'id': other, 'ball': reason is not None})
-        return {'joints': found}
+        return {'joints': found, 'carried': model_edits.carried_by(model, instance_id)}
 
 
 def colours(engine):

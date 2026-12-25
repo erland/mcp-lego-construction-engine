@@ -71,18 +71,24 @@ bort förslaget utan att montera. Stängs fliken går förslaget förlorat.
 I ändringsläget klickar du på en monterad del. Samma knappar och tangenter som
 när du bygger flyttar, vrider och tippar den, och varje steg sparas direkt. Ett
 annat färgval byter färg direkt. **Vrid led** går att välja när delen har en
-egen led eller sitter så att den kan vridas mot en annan del; sitter den mot
-flera klickar du på den andra delen.
+egen led eller själv kan vridas mot en annan del utan att modellens första del
+följer med; kan den vridas mot flera klickar du på den andra delen.
 
 Färglistorna visar för ett lager med färger bara de färger av delen som finns
 kvar, med antal; en monterad dels nuvarande färg står alltid med. Utan sådant
 lager kan alla färger väljas.
 
-En del kan bara tas bort eller flyttas när allt annat fortfarande sitter ihop
-utan den; annars säger vyn vilken del som skulle hamna i luften. En flyttad del
-räknas som den senast monterade. Delar i en monterad delmodell lossas via MCP,
-och en del med egen vinklad led vrids tillbaka före flytt. Ångra återställer
-borttagning, flytt och färgbyte.
+När du flyttar, vrider eller tippar en del följer det som bara hänger på den
+med, som när du lyfter av en kloss med det som sitter på den. De delarna visas i
+cyan. Det som stannar är det som sitter ihop med modellens första del (flyttar
+du den: den största sammanhängande resten). Kryssa i **Flytta bara den här
+delen** för att lämna de andra kvar; det går så länge allt fortfarande sitter
+ihop efteråt. Lägen där något krockar eller hamnar i luften hoppas över.
+
+En del kan bara tas bort när allt annat fortfarande sitter ihop utan den;
+annars säger vyn vilken del som skulle hamna i luften. Delar i en monterad
+delmodell lossas via MCP, och en del med egen vinklad led vrids tillbaka före
+flytt. Ångra återställer borttagning, flytt och färgbyte.
 
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
 vridning eller tippning går till ett halvt varv om ett kvarts varv inte går

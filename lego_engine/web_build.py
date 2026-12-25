@@ -102,6 +102,7 @@ class ManualBuilder:
             '<label for="piece-colour">Färg</label><select id="piece-colour" disabled></select>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
+            '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label>'
             '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
             '<div class="viewer-bar" id="joint-bar" hidden><div class="viewer-controls">'
             '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
@@ -198,7 +199,7 @@ class ManualBuilder:
                     [float(field(axis)) for axis in 'xyz'], owner=owner)
             if action == 'move-search':
                 return manual_build.move_placements(self.engine, model_id, revision, field('piece'),
-                    [float(field(axis)) for axis in 'xyz'], owner=owner)
+                    [float(field(axis)) for axis in 'xyz'], alone=field('alone') == '1', owner=owner)
             if action == 'add':
                 result = self.engine.add_part(model_id, revision, field('placement'), owner=owner)
             elif action == 'seed':
@@ -210,7 +211,8 @@ class ManualBuilder:
             elif action == 'move':
                 result = manual_build.move(self.engine, model_id, revision, field('piece'),
                     [float(v) for v in field('position').split(',')],
-                    [float(v) for v in field('rotation').split(',')], owner=owner)
+                    [float(v) for v in field('rotation').split(',')],
+                    alone=field('alone') == '1', owner=owner)
             elif action == 'remove':
                 result = manual_build.remove(self.engine, model_id, revision, field('piece'), owner=owner)
             elif action == 'colour':

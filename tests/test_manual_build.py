@@ -164,6 +164,47 @@ class ManualBuildTest(unittest.TestCase):
             pieces = manual_build.state(engine, model, owner='alice')['pieces']
             self.assertNotEqual(tuple(pieces[1]['position']), (30.0, -8.0, 10.0))
 
+    def test_what_hangs_on_a_part_follows_it(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            revision = engine.seed_part(model, 0, '3001', color=4, owner='alice')['revision']
+            for part, point in (('3001', (0, -24, 0)), ('3024', (-10, -32, -10))):
+                found = manual_build.placements(engine, model, revision, part, 1, point, owner='alice')
+                # Unturned, so that a move to another unturned place is a pure shift.
+                choice = min((c for c in found['candidates'] if c['rotation'][0] == 1),
+                             key=lambda c: sum(abs(a - b) for a, b in zip(c['position'], point)))
+                revision = engine.add_part(model, revision, choice['id'], owner='alice')['revision']
+            positions = lambda: {p['id']: tuple(p['position'])
+                                 for p in manual_build.state(engine, model, owner='alice')['pieces']}
+            base, brick, plate = positions()
+            start = positions()
+            self.assertNotEqual(start[brick][0], 20)
+            self.assertEqual(manual_build.joint_partners(engine, model, brick, owner='alice')['carried'], [plate])
+
+            def shift(alone):
+                places = manual_build.move_placements(engine, model, revision, brick, (20, -24, 0),
+                                                      alone=alone, owner='alice')
+                spot = next(c for c in places['candidates']
+                            if tuple(c['position']) == (20.0, -24.0, 0.0) and c['rotation'][0] == 1)
+                return manual_build.move(engine, model, revision, brick, list(spot['position']),
+                                         list(spot['rotation']), alone=alone, owner='alice')
+
+            for alone in (False, True):
+                revision = shift(alone)['revision']
+                self.assertEqual(positions()[brick][0], 20)
+                follows = 0 if alone else 20 - start[brick][0]
+                self.assertEqual(positions()[plate][0], start[plate][0] + follows)
+                revision = engine.undo(model, revision, owner='alice')['revision']
+                self.assertEqual(positions(), start)
+
+            # Alone, the brick may not leave the plate in the air.
+            rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            with self.assertRaises(ValueError):
+                manual_build.move(engine, model, revision, brick, [60, -24, 0], rotation,
+                                  alone=True, owner='alice')
+            self.assertEqual(positions(), start)
+
     def test_parts_that_can_turn(self):
         with TemporaryDirectory() as cache:
             engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
@@ -177,8 +218,11 @@ class ManualBuildTest(unittest.TestCase):
             base, single, double = (p['id'] for p in manual_build.state(engine, model, owner='alice')['pieces'])
             # A plate on one stud turns about it; a plate on four studs does not.
             self.assertEqual(manual_build.joint_partners(engine, model, single, owner='alice'),
-                             {'joints': [{'id': base, 'ball': False}]})
-            self.assertEqual(manual_build.joint_partners(engine, model, double, owner='alice'), {'joints': []})
+                             {'joints': [{'id': base, 'ball': False}], 'carried': []})
+            self.assertEqual(manual_build.joint_partners(engine, model, double, owner='alice'),
+                             {'joints': [], 'carried': []})
+            # Turning the base instead would swing the model around the small plate.
+            self.assertEqual(manual_build.joint_partners(engine, model, base, owner='alice')['joints'], [])
 
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:

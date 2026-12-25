@@ -6,6 +6,7 @@ from app.connect import Pose
 from . import joint_edit, submodels, submodel_transform, swing
 from .part_transform import MAX_CHANGES, SnapTransform
 from . import construction_space
+from .joint_graph import snapped
 from .edit_validation import evaluate_edits, evaluate_transform, snap_transform
 
 
@@ -134,28 +135,71 @@ def remove_parts(engine, model_id, expected_revision, instance_ids, *, dry_run=F
         return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
 
 
-def move_part(engine, model_id, expected_revision, instance_id, pose, without, *, owner=None):
-    """Put one part somewhere else, as if lifted off and mounted again.
+def carried_by(model, instance_id):
+    """The parts that follow when a part is lifted: those that only hang on it.
 
-    without is the model as it holds together without the part. The part keeps
-    its instance ID and becomes the last one mounted.
+    What stays is what still holds on to the first part mounted. When the first
+    part itself is lifted, the largest remaining piece of the model stays.
+    """
+    others = [p.id for p in model.pieces if p.id != instance_id]
+    links = {key: set() for key in others}
+    for piece in model.pieces:
+        for other in piece.contacts:
+            if piece.id in links and other in links:
+                links[piece.id].add(other)
+                links[other].add(piece.id)
+    groups, seen = [], set()
+    for start in others:
+        if start in seen:
+            continue
+        group, queue = {start}, [start]
+        while queue:
+            for key in links[queue.pop()] - group:
+                group.add(key)
+                queue.append(key)
+        seen |= group
+        groups.append(group)
+    if not groups:
+        return []
+    stays = max(groups, key=len) if model.pieces[0].id == instance_id else groups[0]
+    return [key for key in others if key not in stays]
+
+
+def move_part(engine, model_id, expected_revision, instance_id, pose, *, alone=False, owner=None):
+    """Put a mounted part somewhere else, as if lifted off and mounted again.
+
+    Parts that only hang on it follow unless it is moved alone. Everything must
+    hold together without collisions afterwards. Moved parts keep their
+    instance IDs and count as mounted when their new support is.
     """
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         piece = next(p for p in model.pieces if p.id == instance_id)
-        geometry = engine._inventory_rules.piece_geometry(model, piece)
-        contacts, collision, kinds, hinges = engine.mechanics.check(geometry, pose, without.index)
-        if construction_space.check(engine, model, piece.part_id, pose) or collision != 'verified' or not contacts:
-            return {'revision': model.revision, 'valid': False, 'applied': False}
-        moved = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges,
-                        connector_guard=None, build_step_id=None)
-        without.index.put(engine.mechanics.placed(moved.id, len(without.pieces), geometry, pose))
-        model.transform_undo = {'kind': 'move', 'submodel_id': None, 'instance_ids': [instance_id],
+        carried = [] if alone else carried_by(model, instance_id)
+        delta = pose.compose(piece.pose.inverse())
+        moved = {instance_id: pose}
+        moved.update((p.id, snapped(delta.compose(p.pose))) for p in model.pieces if p.id in carried)
+        refused = {'revision': model.revision, 'valid': False, 'applied': False}
+        rows = [replace(p, pose=moved[p.id], connector_guard=None, build_step_id=None) if p.id in moved else p
+                for p in model.pieces]
+        if any(construction_space.check(engine, model, p.part_id, p.pose) for p in rows if p.id in moved):
+            return refused
+        # Replay with the moved parts last. Parts mounted before all of them keep
+        # their support; a marker for the lifted part makes the rest prove it.
+        first = next(i for i, p in enumerate(rows) if p.id in moved)
+        marker = replace(piece, id='lifted')
+        lifted = replace(model, candidates={}, pieces=[
+            *rows[:first], marker, *(p for p in rows[first:] if p.id not in moved),
+            *(p for p in rows if p.id in moved)])
+        result, rebuilt, trial = evaluate_edits(engine, lifted, {}, removed=frozenset((marker.id,)))
+        if not result['valid']:
+            return refused
+        model.transform_undo = {'kind': 'move', 'submodel_id': None, 'instance_ids': list(moved),
                                 'pieces': engine._registry.piece_rows(model.pieces),
                                 'submodels': {key: dict(value) for key, value in model.submodels.items()}}
-        model.pieces, model.index = [*without.pieces, moved], without.index
+        model.pieces, model.index = rebuilt, trial
         return {**engine._registry.changed(model_id, model, keep_transform_undo=True),
-                'valid': True, 'applied': True}
+                'valid': True, 'applied': True, 'carried_instance_ids': carried}
 
 
 def group_members(model, group_id):
