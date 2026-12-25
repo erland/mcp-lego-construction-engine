@@ -8,7 +8,7 @@ from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats)
+               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -280,6 +280,7 @@ def augment_info(mechanics, part_id, part, info):
         # Figure and rigid-assembly profiles replace a part's contacts on purpose.
         if not category.startswith('minifig'):
             info = tube_seats.augment(mechanics.root, mechanics.service, info)
+            info = technic_primitives.augment(mechanics.root, info)
         if final:
             return info
     # Wheel profiles are identified by the part itself, not by its category.

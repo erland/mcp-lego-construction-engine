@@ -1,0 +1,60 @@
+import os
+import tempfile
+import unittest
+from collections import Counter
+from pathlib import Path
+
+from lego_engine.engine import Engine
+from lego_engine.mechanics import Mechanics
+
+
+@unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'LDRAW_ROOT is not set')
+class TechnicPrimitivesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = tempfile.TemporaryDirectory()
+        cls.mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cls.data.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.data.cleanup()
+
+    def kinds(self, part):
+        return Counter(c.kind for c in self.mechanics.info(part).connectors)
+
+    def places(self, base, part):
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        engine.seed_part(model, 0, base, 4)
+        return len(engine.find_placements(model, 1, part, 1)['candidates'])
+
+    def test_holes_and_pins_drawn_from_other_primitives(self):
+        for part, holes in (('32013', 1), ('32016', 2), ('32034', 2), ('4019', 1), ('6589', 1)):
+            self.assertEqual(self.kinds(part)['axle_hole'], holes, part)
+        for part, lengths in (('61332', [20, 20]), ('42924', [20, 40])):
+            pins = [c for c in self.mechanics.info(part).connectors if c.kind == 'pin_friction']
+            self.assertEqual(sorted(c.length for c in pins), lengths, part)
+        # A part FormBlocks already reads gets nothing added.
+        self.assertEqual(self.kinds('3705'), Counter(axle=1))
+        self.assertEqual(self.kinds('2780'), Counter(pin_friction=2))
+
+    def test_gears_connectors_and_pins_mount(self):
+        for base, part in (('3705', '3647'), ('3705', '10928'), ('3705', '32270'), ('3705', '4019'),
+                           ('3705', '32013'), ('32524', '61332'), ('32524', '42924')):
+            self.assertTrue(self.places(base, part), f'{part} on {base}')
+
+    def test_axle_hole_does_not_excuse_an_offset_axle(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        engine.seed_part(model, 0, '3705', 4)
+        turned = [0, 0, 1, 0, 1, 0, -1, 0, 0]  # The gear's hole along the axle.
+        def valid(position):
+            return engine.diagnose_placement(model, 1, '3647', 1, position_ldu=position,
+                                             rotation_ldraw=turned)['valid']
+        self.assertTrue(valid([0, 0, 0]))
+        self.assertFalse(valid([0, 4, 0]))
+        self.assertFalse(valid([0, 0, 4]))
+
+
+if __name__ == '__main__':
+    unittest.main()
