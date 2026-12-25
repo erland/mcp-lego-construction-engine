@@ -3,6 +3,12 @@
   "use strict";
   const root = document.querySelector("#builder");
   if (!root) return;
+  const fold = root.querySelector("#part-fold");  // Makes room for the view on a narrow screen.
+  fold.addEventListener("click", () => {
+    const folded = fold.parentElement.classList.toggle("folded");
+    fold.setAttribute("aria-expanded", String(!folded));
+    fold.textContent = folded ? "Delar ▴" : "Delar ▾";
+  });
   const canvas = root.querySelector("#build-canvas");
   const status = root.querySelector("#build-status");
   const colourSelect = root.querySelector("#colour");

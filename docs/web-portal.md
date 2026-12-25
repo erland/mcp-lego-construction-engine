@@ -46,10 +46,14 @@ del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
 verifierade placering. En tom modell får sin första del med **Montera
 första delen**.
 
-Knapparna för att flytta, vrida och montera ligger ovanpå byggvyn och visas
-bara när de går att använda: nere till höger flyttknapparna, nere till vänster
-vrid (⟲ ⟳) och tippa (⤴ ⤵), uppe till höger **Montera**/**Avbryt** för ett
-förslag eller **Vrid led**/**Ta bort** för en markerad del.
+Byggsidan fyller skärmen. Dellistan ligger till höger om vyn, eller under den
+på en stående mobil eller smal platta, där **Delar** fäller ihop den. Verktygen
+ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med statusraden under,
+uppe till höger **Pipett**, ångra (↶) och hjälp (?), och därunder **Montera**/
+**Avbryt** för ett förslag. Flyttknapparna ligger nere till höger, vrid (⟲ ⟳) och
+tippa (⤴ ⤵) nere till vänster, och de visas bara när de går att använda. I
+ändringsläget ligger den valda delens färg, **Vrid led**, **Ta bort** och
+**Flytta bara den här delen** i en rad under vyn.
 
 Förslaget, eller i ändringsläget den markerade delen, kan också **dras** dit du
 vill ha den; drar du någon annanstans vrids vyn. Under draget följer delen (med
@@ -69,7 +73,7 @@ studs ligger delen kvar.
 | Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
-| Lämna ändringsläget | Klar, bygg vidare | Esc |
+| Lämna ändringsläget | Bygg | Esc |
 
 Byggvyn har två lägen, **Bygg** och **Ändra del**, och visar bara det valda
 lägets verktyg; dellistan syns i byggläget.
