@@ -124,6 +124,14 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(listed('remaining=1'), ['3024'])
                     self.assertEqual(listed('category=Brick'), ['3001'])
                     self.assertEqual(get(stocked, 'state').json()['front'], [0, 0, -1])
+                    self.assertEqual(get(stocked, 'colours?part=3001').json(), {'colours': None})
+                    coloured = engine.create_model(owner='alice', color_inventory=[
+                        {'part_id': '3001', 'color': 4, 'quantity': 2},
+                        {'part_id': '3001', 'color': 1, 'quantity': 1},
+                        {'part_id': '3024', 'color': 14, 'quantity': 1}])['model_id']
+                    engine.seed_part(coloured, 0, '3001', color=1, owner='alice')
+                    self.assertEqual(get(coloured, 'colours?part=3001').json()['colours'],
+                                     [{'code': 1, 'remaining': 0}, {'code': 4, 'remaining': 2}])
 
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:

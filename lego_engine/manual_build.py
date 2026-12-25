@@ -100,6 +100,17 @@ def categories(engine, model_id, *, owner):
                 'finite': stock is not None}
 
 
+def part_colours(engine, model_id, part_id, *, owner):
+    """The colors of a part with their remaining stock; None when any color will do."""
+    with engine.lock:
+        model = engine._model(model_id, owner=owner)
+        if model.color_inventory is None:
+            return {'colours': None}
+        wanted = engine._inventory_rules.canonical_id(model, part_id)
+        return {'colours': [{'code': row['color'], 'remaining': row['remaining']}
+                            for row in engine._inventory_rules.inventory(model) if row['part_id'] == wanted]}
+
+
 def remove(engine, model_id, expected_revision, instance_id, *, owner):
     with engine.lock:
         result = engine.remove_parts(model_id, expected_revision, [instance_id], owner=owner)

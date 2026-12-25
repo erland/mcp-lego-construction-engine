@@ -54,10 +54,19 @@ första delen**.
 | Tippa framsidan upp eller ner | Tippa upp, Tippa ner | T, Skift+T |
 | Montera / avbryt | Montera, Avbryt | Enter, Esc |
 | Ångra senaste | Ångra senaste | Ctrl+Z |
-| Markera en monterad del | Ändra del | E |
+| Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
 | Lyfta markerad del och sätta den på ny plats | Lyft och flytta | M |
-| Byta till vald färg | Byt till vald färg | F |
+| Lämna ändringsläget | Klar, bygg vidare | Esc |
+
+Byggvyn har tre lägen, **Bygg**, **Ändra del** och **Vrid led**, och visar bara
+det valda lägets verktyg; dellistan syns i byggläget. I ändringsläget klickar du
+på en monterad del: den visas under byggvyn med sin färg, och ett annat
+färgval byter färg direkt.
+
+Färglistorna visar för ett lager med färger bara de färger av delen som finns
+kvar, med antal; en monterad dels nuvarande färg står alltid med. Utan sådant
+lager kan alla färger väljas.
 
 En del kan bara tas bort när allt annat fortfarande sitter ihop; annars säger
 vyn vilken del som skulle hamna i luften. Delar i en monterad delmodell lossas
