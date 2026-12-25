@@ -73,6 +73,10 @@ class TechnicPrimitivesTest(unittest.TestCase):
         for pin in ('61332', '2780', '3673'):
             self.assertTrue(self.places('32034', pin), pin)
 
+    def test_pin_collar_sits_in_the_recess_of_the_hole(self):
+        for part in ('24014', '41666', '32090'):
+            self.assertTrue(self.places(part, '2780'), part)
+
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']

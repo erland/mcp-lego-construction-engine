@@ -14,6 +14,9 @@ OVERLAP = OverlapSettings(enabled=True)
 BALL_GRIP_RADIUS = 14.0
 # An axle's arms and a pin reach this far from their centre line.
 SHAFT_RADIUS = 6.5
+# The recess for a pin's collar around the mouth of a pin hole.
+COLLAR_RADIUS = 8.5
+COLLAR_DEPTH = 4
 # What each hole takes.
 SHAFTS = {'axle_hole': ('axle',), 'pin_hole': ('axle', 'pin', 'pin_friction')}
 _SOLID_LOCK = RLock()
@@ -137,9 +140,14 @@ def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
         grid = shape.grid.copy()
         for hole in bores:
             offset = cells - hole.position
-            along = offset @ np.asarray(hole.axis)
+            along = np.abs(offset @ np.asarray(hole.axis))
             radial = np.sum(offset**2, axis=1) - along**2
-            grid[tuple(filled[(np.abs(along) <= hole.length / 2) & (radial <= SHAFT_RADIUS**2)].T)] = False
+            half = hole.length / 2
+            empty = (along <= half) & (radial <= SHAFT_RADIUS**2)
+            if hole.kind == 'pin_hole':
+                # A pin's collar sits in the recess at either mouth of the hole.
+                empty |= (along <= half) & (along >= half - COLLAR_DEPTH) & (radial <= COLLAR_RADIUS**2)
+            grid[tuple(filled[empty].T)] = False
         return solid.meet(replace(shape, grid=grid), holed_pose, other, shafted_pose).depth > OVERLAP.tolerance
     return True
 
