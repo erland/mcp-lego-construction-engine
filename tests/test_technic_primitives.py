@@ -61,6 +61,13 @@ class TechnicPrimitivesTest(unittest.TestCase):
         entry = {'color_name': 'Pearl Titanium', 'is_trans': 'False'}
         self.assertEqual(ldraw_color(self.mechanics, entry)[0], 87)
 
+    def test_notched_axle_is_one_axle_in_an_axle_hole(self):
+        axles = [c for c in self.mechanics.info('32062').connectors if c.kind == 'axle']
+        self.assertEqual([c.length for c in axles], [40])
+        self.assertIsNotNone(axles[0].ref)
+        for base in ('32140', '6538a'):
+            self.assertTrue(self.places(base, '32062'), base)
+
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']

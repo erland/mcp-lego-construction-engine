@@ -4,6 +4,7 @@ FormBlocks knows a Technic hole or pin by one primitive for the whole of it.
 Some parts instead build a hole from four quarter teeth or from the perimeter of
 a reduced hole, and the type 2 pins are drawn free hand between two end collars.
 """
+from collections import defaultdict
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -136,6 +137,46 @@ def _pins(found, connectors):
             yield make(kind, tuple(origin), axis, length=round(abs(stop - tip), 2), source=SOURCE)
 
 
+# A notch is a short break in an axle; the pieces on either side are one axle.
+NOTCH = 4
+# Shorter than one module it is not an axle that a hole can take.
+MODULE = 20
+
+
+def _join_notched_axles(connectors):
+    """Read the pieces of a notched axle, such as 32062, as the one axle they are."""
+    lines = defaultdict(list)
+    for connector in connectors:
+        if connector.kind != 'axle':
+            continue
+        along = next(i for i in range(3) if abs(connector.axis[i]) > .999) \
+            if max(map(abs, connector.axis)) > .999 else None
+        if along is None:
+            continue
+        across = tuple(round(v, 3) for i, v in enumerate(connector.position) if i != along)
+        ends = sorted((connector.position[along], connector.position[along] + connector.axis[along] * connector.length))
+        lines[along, across].append((*ends, connector))
+    joined, replaced = [], []
+    for (along, _), pieces in lines.items():
+        pieces.sort(key=lambda piece: piece[:2])
+        runs = [[pieces[0]]]
+        for piece in pieces[1:]:
+            if piece[0] - max(p[1] for p in runs[-1]) <= NOTCH:
+                runs[-1].append(piece)
+            else:
+                runs.append([piece])
+        for run in runs:
+            start, end = run[0][0], max(p[1] for p in run)
+            if len(run) < 2 or end - start < MODULE:
+                continue
+            first = run[0][2]
+            position = tuple(start if i == along else v for i, v in enumerate(first.position))
+            axis = tuple(1.0 if i == along else 0.0 for i in range(3))
+            joined.append(make('axle', position, axis, ref=first.ref, length=end - start, source=SOURCE))
+            replaced.extend(p[2] for p in run)
+    return (*(c for c in connectors if not any(c is old for old in replaced)), *joined)
+
+
 def augment(root, info):
     root = Path(root)
     path = root / 'parts' / info.name
@@ -146,4 +187,5 @@ def augment(root, info):
     recorded = (make('pin', tip, axis, length=length, source=SOURCE)
                 for tip, axis, length in RECORDED_PINS.get(info.name, ()))
     added = (*_axle_holes(found, info.connectors), *_pins(found, info.connectors), *recorded)
-    return replace(info, connectors=(*info.connectors, *added)) if added else info
+    connectors = _join_notched_axles((*info.connectors, *added))
+    return replace(info, connectors=connectors) if connectors != tuple(info.connectors) else info
