@@ -120,7 +120,7 @@ class ManualBuilder:
             '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '</div></div></section>'
             '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget monteras när du går vidare. '
-            'Dra för att vrida, '
+            'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
             'har verifierat mekaniskt kan monteras.</p>'
             '<noscript><p>Aktivera JavaScript för att bygga manuellt.</p></noscript></div>'

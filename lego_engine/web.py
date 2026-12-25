@@ -83,7 +83,7 @@ label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36
 .pad.tools{right:8px;top:8px;grid-auto-flow:column}
 .pad.joint{right:8px;bottom:8px;left:8px;grid-auto-flow:column;justify-content:end;align-items:center}
 .pad.joint label{display:inline;margin:0;font-size:.85rem}.pad.joint select{width:auto;pointer-events:auto}
-.viewer canvas:active{cursor:grabbing}.viewer canvas:focus-visible{outline:3px solid #eaaa39;outline-offset:-3px}
+.viewer canvas:active{cursor:grabbing}.viewer canvas.dragging{cursor:move}.viewer canvas:focus-visible{outline:3px solid #eaaa39;outline-offset:-3px}
 .viewer-bar{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .viewer-bar p{margin:0;color:#51616d;font-size:.88rem}.viewer-controls{display:flex;gap:8px;align-items:center}
 .viewer-controls button{padding:6px 12px;border:1px solid #c9d1d6;background:#fff;color:#235c72}

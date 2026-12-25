@@ -51,6 +51,13 @@ bara när de går att använda: nere till höger flyttknapparna, nere till väns
 vrid (⟲ ⟳) och tippa (⤴ ⤵), uppe till höger **Montera**/**Avbryt** för ett
 förslag eller **Vrid led**/**Ta bort** för en markerad del.
 
+Förslaget, eller i ändringsläget den markerade delen, kan också **dras** dit du
+vill ha den; drar du någon annanstans vrids vyn. Under draget följer delen (med
+det som hänger på den) pekaren i webbläsaren, och när du släpper söks närmaste
+giltiga plats, helst med samma vridning. Släpps den på en ovansida läggs den
+ovanpå, annars behåller den sin höjd. Finns ingen giltig plats inom ett par
+studs ligger delen kvar.
+
 | Handling | Knapp | Tangent |
 | --- | --- | --- |
 | Nästa giltiga position | Vänster, Höger, Bort, Närmare | Piltangenter |
