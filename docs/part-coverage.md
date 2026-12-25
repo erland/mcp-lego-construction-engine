@@ -101,3 +101,4 @@ voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Kuggarnas
 ingrepp och rörelse kontrolleras inte.
 49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
 gjutningar 18352 och 48496.
+En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
