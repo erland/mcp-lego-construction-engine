@@ -82,6 +82,7 @@
   let joints = [], jointOn = null;  // What the marked part can turn about.
   let carried = [];  // The parts that would follow the marked one.
   let joining = null;
+  let grab = null, drag = null;  // A part held by the pointer, and where it is being dragged.
   const alone = root.querySelector("#alone input");
   let marked = null;  // The mounted part that "Ändra del" acts on.
   const jointAxis = root.querySelector("#joint-axis");
@@ -121,13 +122,16 @@
     gl.uniform3fv(uniforms.back, view.back);
     gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
     gl.disable(gl.BLEND);
-    pieces.forEach(piece => draw(piece, piece.id === marked ? 2
-      : piece.id === jointOn || !jointOn && !alone.checked && carried.includes(piece.id)));
-    if (ghost) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      draw(ghost, true);
-    }
+    const lifted = piece => drag?.ids.has(piece.id);
+    pieces.forEach(piece => {
+      if (!lifted(piece)) draw(piece, piece.id === marked ? 2
+        : piece.id === jointOn || !jointOn && !alone.checked && carried.includes(piece.id));
+    });
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const shifted = part => ({...part, offset: add(part.offset, drag.delta)});
+    pieces.filter(lifted).forEach(piece => draw(shifted(piece), true));
+    if (ghost) draw(drag?.ghost ? shifted(ghost) : ghost, true);
   }
   // Draw one part into a corner of the view and copy it out before the next paint.
   function thumbnail(mesh, target) {
@@ -379,6 +383,7 @@
       id: piece.id, part: piece.part_id, colour: piece.color, mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     revision = state.revision;
+    drag = null;  // The new positions replace the dragged preview.
     front = flip(state.front);
     updateDepth();
     button("seed").hidden = pieces.length > 0;
@@ -396,6 +401,7 @@
   }
   function show(candidate) {
     ghost = {...ghost, candidate, turn: sceneTurn(candidate.rotation), offset: flip(candidate.position)};
+    drag = null;
     enableMoves();
     canvas.dataset.ghost = candidate.id;
     canvas.dataset.position = candidate.position.map(v => Math.round(v*100)/100).join(",");
@@ -535,6 +541,26 @@
       ? "Delen går inte att tippa åt det hållet. Det krävs knoppar på sidan att fästa mot."
       : "Delen går inte att vrida åt det hållet här.");
   }
+  // Put a dragged part on the valid place nearest to where it was let go.
+  async function drop({delta}) {
+    if (length(delta) < 4) return;
+    const here = current(), target = add(middle(here), delta);
+    say("Söker en plats…");
+    await search(add(flip(here.position), delta));
+    focus = target;
+    const reach = c => length(sub(middle(c), target));
+    const choose = () => {
+      const close = [...pool.values()].filter(c => reach(c) <= 60);
+      const unturned = close.filter(c => turnKey(c) === turnKey(here));
+      return (unturned.length ? unturned : close).sort((a, b) => reach(a) - reach(b))[0] || null;
+    };
+    const best = choose();
+    if (best && turnKey(best) === turnKey(here) && length(sub(best.position, here.position)) < 0.5) {
+      say("Delen ligger kvar: närmaste giltiga plats är där den redan är.");
+      return;
+    }
+    await takeFirst(choose, "Ingen giltig plats där du släppte delen.");
+  }
   async function commit(path, fields, message) {
     await call(path, fields);
     const kept = path === "/move" ? {pool, focus} : null;
@@ -630,14 +656,20 @@
     look(element.dataset.view);
   }));
 
-  function intersect(point) {
+  // The line of sight through a point on the screen.
+  function sight(point) {
     const view = camera();
     const nx = (point[0] - view.rect.left) / view.rect.width * 2 - 1;
     const ny = 1 - (point[1] - view.rect.top) / view.rect.height * 2;
     const origin = add(add(center, add(mul(view.right, nx/view.sx), mul(view.up, ny/view.sy))), mul(view.back, depth));
-    const ray = mul(view.back, -1);
+    return {origin, ray: mul(view.back, -1)};
+  }
+  function intersect(point, skip = null) {
+    const {origin, ray} = sight(point);
     let best = null;
-    for (const instance of ghost ? [...pieces, {...ghost, proposal: true}] : pieces) {
+    const shown = skip ? pieces.filter(piece => !skip.has(piece.id))
+      : ghost ? [...pieces, {...ghost, proposal: true}] : pieces;
+    for (const instance of shown) {
       const {mesh, turn, offset} = instance;
       const o = inverse(turn, sub(origin, offset)), d = inverse(turn, ray);
       let near = -Infinity, far = Infinity;
@@ -667,6 +699,40 @@
     return best;
   }
 
+  // The proposed part, or in edit mode the marked one, can be dragged.
+  function hold(point) {
+    if (busy || picking() || jointOn) return null;
+    const hit = intersect(point);
+    if (!hit || !(hit.proposal || editing() && hit.id === marked)) return null;
+    const followers = alone.checked ? [] : carried;
+    return {at: hit.point, part: hit.proposal ? ghost : pieces.find(piece => piece.id === marked),
+            ghost: Boolean(hit.proposal), ids: new Set(hit.proposal ? [] : [marked, ...followers])};
+  }
+  // Where the held part would be with the pointer here. On top of a surface it
+  // rests on it; in the open it stays at the height where it was taken.
+  function dragTo(point) {
+    const {at, part, ids} = grab;
+    const hit = intersect(point, ids);
+    let to = hit?.point;
+    if (!to) {
+      const {origin, ray} = sight(point);
+      const along = Math.abs(ray[1]) > 0.2 ? (at[1] - origin[1]) / ray[1] : dot(sub(at, origin), ray);
+      to = add(origin, mul(ray, along));
+    }
+    const delta = sub(to, at);
+    if (hit && hit.normal[1] > 0.7) {
+      const heights = [0, 1, 2, 3, 4, 5, 6, 7].map(corner =>
+        add(apply(part.turn, [0, 1, 2].map(i => corner >> i & 1 ? part.mesh.hi[i] : part.mesh.lo[i])), part.offset)[1]);
+      delta[1] = to[1] - Math.min(...heights);
+    }
+    return {ids, ghost: grab.ghost, delta};
+  }
+  function release() {
+    grab = null; drag = null;
+    canvas.classList.remove("dragging");
+    render();
+  }
+
   const points = new Map();
   let pressed = null;
   const distance = () => { const [a, b] = [...points.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
@@ -682,6 +748,8 @@
     canvas.setPointerCapture(e.pointerId);
     points.set(e.pointerId, [e.clientX, e.clientY]);
     pressed = points.size === 1 ? [e.clientX, e.clientY] : null;
+    if (points.size === 1) grab = e.shiftKey ? null : hold(pressed);
+    else if (grab) release();  // A second finger zooms instead.
   });
   canvas.addEventListener("pointermove", e => {
     const old = points.get(e.pointerId);
@@ -691,10 +759,15 @@
     const before = points.size === 2 ? distance() : 0;
     points.set(e.pointerId, [e.clientX, e.clientY]);
     if (points.size === 2) { if (before > 0) magnify(distance()/before); }
+    else if (grab) { drag = dragTo([e.clientX, e.clientY]); canvas.classList.add("dragging"); render(); }
     else (e.shiftKey ? pan : orbit)(e.clientX-old[0], e.clientY-old[1]);
   });
   canvas.addEventListener("pointerup", e => {
-    if (points.delete(e.pointerId) && pressed) {
+    const down = points.delete(e.pointerId), dropped = drag;
+    grab = null;
+    canvas.classList.remove("dragging");
+    if (down && dropped) run(() => drop(dropped)).finally(release);
+    else if (down && pressed) {
       const hit = intersect([e.clientX, e.clientY]);
       if (!hit) say("Klicka på en monterad del.");
       else if (editing()) choosePiece(hit.id);
@@ -708,7 +781,7 @@
     pressed = null;
   });
   for (const event of ["pointercancel", "lostpointercapture"])
-    canvas.addEventListener(event, e => points.delete(e.pointerId));
+    canvas.addEventListener(event, e => { if (points.delete(e.pointerId) && grab) release(); });
   canvas.addEventListener("wheel", e => { e.preventDefault(); magnify(Math.exp(-e.deltaY*0.001)); }, {passive: false});
   document.addEventListener("keydown", e => {
     if (e.target.closest("input, select, textarea, a, button") || e.altKey || e.metaKey) return;
