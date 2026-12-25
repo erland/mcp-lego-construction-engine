@@ -56,22 +56,33 @@ första delen**.
 | Ångra senaste | Ångra senaste | Ctrl+Z |
 | Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
-| Lyfta markerad del och sätta den på ny plats | Lyft och flytta | M |
+| Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
 | Lämna ändringsläget | Klar, bygg vidare | Esc |
 
-Byggvyn har tre lägen, **Bygg**, **Ändra del** och **Vrid led**, och visar bara
-det valda lägets verktyg; dellistan syns i byggläget. I ändringsläget klickar du
-på en monterad del: den visas under byggvyn med sin färg, och ett annat
-färgval byter färg direkt.
+Byggvyn har två lägen, **Bygg** och **Ändra del**, och visar bara det valda
+lägets verktyg; dellistan syns i byggläget.
+
+Ett förslag behöver inte bekräftas: det monteras när du går vidare, det vill
+säga klickar på en annan plats, väljer en del i listan, byter till **Ändra del**,
+tar pipetten eller går tillbaka till modellen. Ett klick på förslaget självt,
+**Montera** eller Enter monterar det direkt. **Avbryt**, Esc och **Ångra** tar
+bort förslaget utan att montera. Stängs fliken går förslaget förlorat.
+
+I ändringsläget klickar du på en monterad del. Samma knappar och tangenter som
+när du bygger flyttar, vrider och tippar den, och varje steg sparas direkt. Ett
+annat färgval byter färg direkt. **Vrid led** går att välja när delen har en
+egen led eller sitter så att den kan vridas mot en annan del; sitter den mot
+flera klickar du på den andra delen.
 
 Färglistorna visar för ett lager med färger bara de färger av delen som finns
 kvar, med antal; en monterad dels nuvarande färg står alltid med. Utan sådant
 lager kan alla färger väljas.
 
-En del kan bara tas bort när allt annat fortfarande sitter ihop; annars säger
-vyn vilken del som skulle hamna i luften. Delar i en monterad delmodell lossas
-via MCP. **Lyft och flytta** tar bort delen och väljer samma del och färg, så
-att du klickar dit den ska. Ångra återställer borttagning och färgbyte.
+En del kan bara tas bort eller flyttas när allt annat fortfarande sitter ihop
+utan den; annars säger vyn vilken del som skulle hamna i luften. En flyttad del
+räknas som den senast monterade. Delar i en monterad delmodell lossas via MCP,
+och en del med egen vinklad led vrids tillbaka före flytt. Ångra återställer
+borttagning, flytt och färgbyte.
 
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
 vridning eller tippning går till ett halvt varv om ett kvarts varv inte går

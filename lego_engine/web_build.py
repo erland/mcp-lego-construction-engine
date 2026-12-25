@@ -55,15 +55,14 @@ class ManualBuilder:
                           f'data-hex="{escape(c["hex"])}">{escape(c["name"])} ({c["code"]})</option>'
                           for c in colours)
         base = '/models/' + escape(model_id, quote=True)
-        buttons = ''.join(
+        moves = ''.join(
             f'<button type="button" data-action="{action}" title="{escape(key)}" disabled>{label}</button>'
             for action, label, key in (
                 ('left', '← Vänster', 'Vänsterpil'), ('right', 'Höger →', 'Högerpil'),
                 ('away', '↑ Bort', 'Uppil'), ('near', '↓ Närmare', 'Nedpil'),
                 ('up', 'Upp', 'Page Up'), ('down', 'Ner', 'Page Down'),
                 ('rotateleft', '⟲ Vrid vänster', 'Skift+R'), ('rotateright', 'Vrid höger ⟳', 'R'),
-                ('tipup', 'Tippa upp', 'T'), ('tipdown', 'Tippa ner', 'Skift+T'),
-                ('place', 'Montera', 'Enter'), ('cancel', 'Avbryt', 'Esc')))
+                ('tipup', 'Tippa upp', 'T'), ('tipdown', 'Tippa ner', 'Skift+T')))
         views = ''.join(
             f'<button type="button" data-view="{view}" title="{key}">{label}</button>'
             for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
@@ -91,27 +90,29 @@ class ManualBuilder:
             '<div class="viewer-bar"><p id="build-status" role="status">Laddar…</p></div>'
             '<div class="viewer-bar"><div class="viewer-controls modes" role="group" aria-label="Läge">'
             '<button type="button" data-action="build" aria-pressed="true" title="B">Bygg</button>'
-            '<button type="button" data-action="edit" aria-pressed="false" title="E">Ändra del</button>'
-            '<button type="button" data-action="joint" aria-pressed="false" title="L">Vrid led</button></div></div>'
-            f'<div class="viewer-bar" data-mode="build"><div class="viewer-controls">{buttons}'
+            '<button type="button" data-action="edit" aria-pressed="false" title="E">Ändra del</button></div></div>'
+            f'<div class="viewer-bar" id="move-bar"><div class="viewer-controls">{moves}</div></div>'
+            '<div class="viewer-bar" data-mode="build"><div class="viewer-controls">'
+            '<button type="button" data-action="place" title="Enter" disabled>Montera</button>'
+            '<button type="button" data-action="cancel" title="Esc" disabled>Avbryt</button>'
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button></div></div>'
             '<div class="viewer-bar" data-mode="edit" hidden><div class="viewer-controls">'
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
             '<label for="piece-colour">Färg</label><select id="piece-colour" disabled></select>'
-            '<button type="button" data-action="lift" title="M" disabled>Lyft och flytta</button>'
+            '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
-            '<div class="viewer-bar" data-mode="joint" hidden><div class="viewer-controls">'
-            '<button type="button" data-action="turnback" title="," disabled>↺ −22,5°</button>'
-            '<button type="button" data-action="turnforward" title="." disabled>↻ +22,5°</button>'
+            '<div class="viewer-bar" id="joint-bar" hidden><div class="viewer-controls">'
+            '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
+            '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
-            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select>'
-            '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
+            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div></div>'
             '<div class="viewer-bar"><div class="viewer-controls">'
             '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '</div></div></section>'
-            '<p>Välj del och färg och klicka på den del du vill bygga på. Dra för att vrida, '
+            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget monteras när du går vidare. '
+            'Dra för att vrida, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
             'har verifierat mekaniskt kan monteras.</p>'
             '<noscript><p>Aktivera JavaScript för att bygga manuellt.</p></noscript></div>'
@@ -153,6 +154,11 @@ class ManualBuilder:
         return await self.respond(request, lambda model_id, owner:
                                   manual_build.part_colours(self.engine, model_id, part, owner=owner))
 
+    async def joints(self, request: Request):
+        piece = request.query_params.get('piece', '')[:64]
+        return await self.respond(request, lambda model_id, owner:
+                                  manual_build.joint_partners(self.engine, model_id, piece, owner=owner))
+
     async def geometry(self, request: Request):
         part_id = request.query_params.get('part', '')
         color = request.query_params.get('color', '')
@@ -190,6 +196,9 @@ class ManualBuilder:
                 return manual_build.placements(
                     self.engine, model_id, revision, field('part'), self.number(field('color')),
                     [float(field(axis)) for axis in 'xyz'], owner=owner)
+            if action == 'move-search':
+                return manual_build.move_placements(self.engine, model_id, revision, field('piece'),
+                    [float(field(axis)) for axis in 'xyz'], owner=owner)
             if action == 'add':
                 result = self.engine.add_part(model_id, revision, field('placement'), owner=owner)
             elif action == 'seed':
@@ -198,6 +207,10 @@ class ManualBuilder:
             elif action == 'turn':
                 result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
                                            float(field('degrees')), field('axis'), owner=owner)
+            elif action == 'move':
+                result = manual_build.move(self.engine, model_id, revision, field('piece'),
+                    [float(v) for v in field('position').split(',')],
+                    [float(v) for v in field('rotation').split(',')], owner=owner)
             elif action == 'remove':
                 result = manual_build.remove(self.engine, model_id, revision, field('piece'), owner=owner)
             elif action == 'colour':

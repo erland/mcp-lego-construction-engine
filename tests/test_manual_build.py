@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from starlette.testclient import TestClient
 
+from lego_engine import manual_build
 from lego_engine.auth import Config, GoogleOAuth
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
@@ -132,6 +133,52 @@ class ManualBuildTest(unittest.TestCase):
                     engine.seed_part(coloured, 0, '3001', color=1, owner='alice')
                     self.assertEqual(get(coloured, 'colours?part=3001').json()['colours'],
                                      [{'code': 1, 'remaining': 0}, {'code': 4, 'remaining': 2}])
+
+    def test_moving_a_mounted_part(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            revision = engine.seed_part(model, 0, '3001', color=4, owner='alice')['revision']
+            add = lambda part, point: manual_build.placements(engine, model, revision, part, 1, point, owner='alice')
+            found = add('3024', (-30, -8, 0))
+            revision = engine.add_part(model, found['revision'], found['candidates'][0]['id'], owner='alice')['revision']
+            base, plate = (p['id'] for p in manual_build.state(engine, model, owner='alice')['pieces'])
+
+            places = manual_build.move_placements(engine, model, revision, plate, (10, -8, 10), owner='alice')
+            spot = next(c for c in places['candidates'] if tuple(c['position']) == (30.0, -8.0, 10.0))
+            moved = manual_build.move(engine, model, revision, plate, list(spot['position']),
+                                      list(spot['rotation']), owner='alice')
+            pieces = manual_build.state(engine, model, owner='alice')['pieces']
+            self.assertEqual([p['id'] for p in pieces], [base, plate])
+            self.assertEqual(tuple(pieces[1]['position']), (30.0, -8.0, 10.0))
+            revision = moved['revision']
+
+            identity = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            for position, rotation in (((30, -80, 10), identity), ((30, -8, 10), [2, 0, 0, 0, 1, 0, 0, 0, 1])):
+                with self.assertRaises(ValueError):
+                    manual_build.move(engine, model, revision, plate, list(position), rotation, owner='alice')
+            with self.assertRaises(ValueError):
+                manual_build.move_placements(engine, model, revision, plate, (0, 0, 0), owner='bob')
+            undone = engine.undo(model, revision, owner='alice')
+            self.assertEqual(undone['undone'], 'move')
+            pieces = manual_build.state(engine, model, owner='alice')['pieces']
+            self.assertNotEqual(tuple(pieces[1]['position']), (30.0, -8.0, 10.0))
+
+    def test_parts_that_can_turn(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            revision = engine.seed_part(model, 0, '3001', color=4, owner='alice')['revision']
+            for point in ((-30, -8, 0), (20, -8, 0)):
+                part = '3024' if point[0] < 0 else '3022'
+                found = manual_build.placements(engine, model, revision, part, 1, point, owner='alice')
+                choice = min(found['candidates'], key=lambda c: abs(c['position'][0] - point[0]))
+                revision = engine.add_part(model, revision, choice['id'], owner='alice')['revision']
+            base, single, double = (p['id'] for p in manual_build.state(engine, model, owner='alice')['pieces'])
+            # A plate on one stud turns about it; a plate on four studs does not.
+            self.assertEqual(manual_build.joint_partners(engine, model, single, owner='alice'),
+                             {'joints': [{'id': base, 'ball': False}]})
+            self.assertEqual(manual_build.joint_partners(engine, model, double, owner='alice'), {'joints': []})
 
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:

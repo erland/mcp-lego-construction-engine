@@ -13,7 +13,7 @@
   const query = root.querySelector("#part-query");
   const button = name => root.querySelector(`[data-action="${name}"]`);
   const moveActions = ["left", "right", "away", "near", "up", "down",
-    "rotateleft", "rotateright", "tipup", "tipdown", "place", "cancel"];
+    "rotateleft", "rotateright", "tipup", "tipdown"];
   const say = message => { status.textContent = message; };
 
   const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
@@ -79,7 +79,7 @@
   let front = [0, 0, 1];  // Towards the model's front, in the scene.
   let pieces = [], revision = null, selected = null, ghost = null, busy = false;
   let pool = new Map(), focus = null, complete = true;
-  let joint = {moving: null, on: null};
+  let joints = [], jointOn = null;  // What the marked part can turn about.
   let marked = null;  // The mounted part that "Ändra del" acts on.
   const jointAxis = root.querySelector("#joint-axis");
   const meshes = new Map();
@@ -118,7 +118,7 @@
     gl.uniform3fv(uniforms.back, view.back);
     gl.uniform3f(uniforms.scale, view.sx, view.sy, 1/depth);
     gl.disable(gl.BLEND);
-    pieces.forEach(piece => draw(piece, piece.id === marked ? 2 : piece.id === joint.moving));
+    pieces.forEach(piece => draw(piece, piece.id === marked ? 2 : piece.id === jointOn));
     if (ghost) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -236,22 +236,42 @@
   const picking = () => button("pick").getAttribute("aria-pressed") === "true";
   const jointing = () => button("joint").getAttribute("aria-pressed") === "true";
   const editing = () => button("edit").getAttribute("aria-pressed") === "true";
-  // The three modes each show their own tools; only building needs the part list.
+  // The same buttons move a proposed part, or in edit mode the marked one.
+  function enableMoves() {
+    const on = editing() ? Boolean(marked) : Boolean(ghost);
+    moveActions.forEach(name => { button(name).disabled = !on; });
+    ["place", "cancel"].forEach(name => { button(name).disabled = !ghost; });
+  }
+  // The two modes each show their own tools; only building needs the part list.
   function setMode(mode) {
     button("edit").setAttribute("aria-pressed", String(mode === "edit"));
-    button("joint").setAttribute("aria-pressed", String(mode === "joint"));
     button("build").setAttribute("aria-pressed", String(mode === "build"));
     root.querySelectorAll("[data-mode]").forEach(bar => { bar.hidden = bar.dataset.mode !== mode; });
     partPanel.hidden = mode !== "build";
     canvas.classList.toggle("picking", mode !== "build");
     eyedropper(false);
-    joint = {moving: null, on: null};
     mark_piece(null);
-    updateJoint();
+  }
+  // Show or hide the turning tools; on is the part the joint is shared with.
+  function turning(on) {
+    jointOn = on;
+    button("joint").setAttribute("aria-pressed", String(Boolean(on)));
+    root.querySelector("#joint-bar").hidden = !on;
+    root.querySelector("#move-bar").hidden = Boolean(on);
+    canvas.dataset.joint = on ? "ready" : "";
+    render();
+  }
+  async function findJoints(piece) {
+    const found = piece ? (await (await call(`/joints?${new URLSearchParams({piece})}`)).json()).joints : [];
+    if (piece !== marked) return;
+    joints = found;
+    button("joint").disabled = !joints.length;
+    if (jointOn) turning(joints.some(each => each.id === jointOn) ? jointOn : null);
   }
   function mark_piece(id) {
+    if (id !== marked) { joints = []; turning(null); button("joint").disabled = true; }
     marked = id;
-    ["remove", "lift"].forEach(name => { button(name).disabled = !marked; });
+    button("remove").disabled = !marked;
     canvas.dataset.marked = marked || "";
     const piece = pieces.find(each => each.id === marked);
     pieceColour.disabled = true;
@@ -260,28 +280,29 @@
       pieceColour.replaceChildren();
     }
     describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}` : "");
-    if (piece) offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
+    if (piece) {
+      offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
+      findJoints(id).catch(error => say(error.message));
+    }
+    enableMoves();
     render();
   }
   function choosePiece(id) {
+    if (jointOn && id !== marked && joints.some(each => each.id === id)) {
+      turning(id);
+      say("Leden mot den klickade delen vrids.");
+      return;
+    }
+    cancel();
     mark_piece(id);
-    say("Byt färg, lyft eller ta bort den markerade delen.");
-  }
-  function updateJoint() {
-    ["turnback", "turnforward"].forEach(name => { button(name).disabled = !joint.on; });
-    canvas.dataset.joint = joint.on ? "ready" : joint.moving ? "moving" : "";
-    render();
-  }
-  function chooseJoint(id) {
-    if (!joint.moving || joint.on) joint = {moving: id, on: null};
-    else joint.on = id;
-    updateJoint();
-    say(joint.on ? "Vrid med knapparna eller tangenterna , och ."
-                 : "Klicka på delen den sitter mot, eller samma del igen om leden sitter inuti delen.");
+    say("Flytta eller vrid den markerade delen, byt färg eller ta bort den.");
   }
   async function turnJoint(degrees) {
-    await commit("/turn", {moving: joint.moving, on: joint.on, degrees, axis: jointAxis.value},
-                 "Leden är vriden.");
+    await commit("/turn", {moving: marked, on: jointOn, degrees, axis: jointAxis.value}, "Leden är vriden.");
+  }
+  // A proposed part is mounted as soon as the user moves on to something else.
+  async function settle() {
+    if (ghost) await commit("/add", {placement: ghost.candidate.id}, "Delen är monterad.");
   }
 
   function bounds() {
@@ -350,33 +371,31 @@
     const ids = new Set(pieces.map(piece => piece.id));
     canvas.dataset.pieces = ids.size;
     if (marked) mark_piece(ids.has(marked) ? marked : null);
-    if (joint.moving && !ids.has(joint.moving) || joint.on && !ids.has(joint.on)) {
-      joint = {moving: null, on: null};
-      updateJoint();
-    }
   }
 
   function cancel() {
     ghost = null; pool = new Map(); focus = null; complete = true;
-    moveActions.forEach(name => { button(name).disabled = true; });
+    enableMoves();
     delete canvas.dataset.ghost;
     render();
   }
   function show(candidate) {
     ghost = {...ghost, candidate, turn: sceneTurn(candidate.rotation), offset: flip(candidate.position)};
-    moveActions.forEach(name => { button(name).disabled = false; });
+    enableMoves();
     canvas.dataset.ghost = candidate.id;
     canvas.dataset.position = candidate.position.map(v => Math.round(v*100)/100).join(",");
     canvas.dataset.turn = turnKey(candidate);
     render();
-    say("Förslag visas. Flytta med pilarna, vrid med R, tippa med T, montera med Enter." +
+    say("Förslag visas. Flytta, vrid eller tippa det. Det monteras när du går vidare." +
         (complete ? "" : " Alla positioner här har inte prövats."));
   }
   const middle = candidate => flip(candidate.center);
   const turnKey = candidate => candidate.rotation.map(v => Math.round(v*1000)).join(",");
   async function search(point) {
     const [x, y, z] = flip(point);
-    const result = await (await call("/search", {part: selected, color: colourSelect.value, x, y, z})).json();
+    const result = await (await (editing()
+      ? call("/move-search", {piece: marked, x, y, z})
+      : call("/search", {part: selected, color: colourSelect.value, x, y, z}))).json();
     focus = point;
     complete = result.complete;
     for (const candidate of result.candidates) pool.set(candidate.id, candidate);
@@ -404,8 +423,21 @@
     const away = cross([0, 1, 0], side);
     return {right: side, left: mul(side, -1), away, near: mul(away, -1)}[name];
   }
-  function neighbour(way) {
-    const from = middle(ghost.candidate), key = turnKey(ghost.candidate);
+  // Where the part being moved is now: the proposal, or the marked part itself.
+  function current() {
+    if (!editing()) return ghost.candidate;
+    const piece = pieces.find(each => each.id === marked);
+    const centre = mul(add(piece.mesh.lo, piece.mesh.hi), 0.5);
+    return {position: flip(piece.offset), rotation: sceneTurn(piece.turn),
+            center: flip(add(apply(piece.turn, centre), piece.offset))};
+  }
+  async function take(candidate) {
+    if (!editing()) { show(candidate); return; }
+    await commit("/move", {piece: marked, position: candidate.position.join(","),
+                           rotation: candidate.rotation.join(",")}, "Delen är flyttad.");
+  }
+  function neighbour(here, way) {
+    const from = middle(here), key = turnKey(here);
     let best = null, bestScore = Infinity;
     for (const candidate of pool.values()) {
       if (turnKey(candidate) !== key) continue;
@@ -420,14 +452,14 @@
     return best;
   }
   async function step(name) {
-    const way = direction(name), from = middle(ghost.candidate);
+    const here = current(), way = direction(name), from = middle(here);
     if (!focus || length(sub(from, focus)) > 10) await search(from);
-    let found = neighbour(way);
+    let found = neighbour(here, way);
     for (let reach = 1; !found && reach <= 3; reach++) {
       await search(add(from, mul(way, reach * (way[1] ? 24 : 40))));
-      found = neighbour(way);
+      found = neighbour(here, way);
     }
-    if (found) show(found); else say("Ingen giltig position åt det hållet.");
+    if (found) await take(found); else say("Ingen giltig position åt det hållet.");
   }
   // A quarter turn of an orientation about a unit axis of the scene.
   function quarterTurn(m, axis, sign) {
@@ -441,22 +473,22 @@
   // A quarter turn that does not fit is passed over to the half turn; three
   // quarters would be a turn the other way, so it is not tried.
   async function rotate(tip, sign) {
-    const from = middle(ghost.candidate);
+    const here = current(), from = middle(here);
     if (!focus || length(sub(from, focus)) > 10) await search(from);
     const axis = tip ? direction("right") : [0, 1, 0];
-    const current = sceneTurn(ghost.candidate.rotation);
+    const facing = sceneTurn(here.rotation);
     const nearest = list => list.sort((a, b) => length(sub(middle(a), from)) - length(sub(middle(b), from)))[0];
-    let target = current;
+    let target = facing;
     for (let quarter = 1; quarter <= 2; quarter++) {
       target = quarterTurn(target, axis, sign);
       const fits = [...pool.values()].filter(c => sceneTurn(c.rotation).every((v, i) => Math.abs(v - target[i]) < 1e-3));
-      if (fits.length) { show(nearest(fits)); return; }
+      if (fits.length) { await take(nearest(fits)); return; }
     }
     // A part on a tilted surface has no upright quarter turns; step through what fits.
-    if (!tip && current.some(v => Math.abs(v - Math.round(v)) > 1e-3)) {
+    if (!tip && facing.some(v => Math.abs(v - Math.round(v)) > 1e-3)) {
       const keys = [...new Set([...pool.values()].map(turnKey))].sort();
-      const next = keys[(keys.indexOf(turnKey(ghost.candidate)) + sign + keys.length) % keys.length];
-      if (keys.length > 1) { show(nearest([...pool.values()].filter(c => turnKey(c) === next))); return; }
+      const next = keys[(keys.indexOf(turnKey(here)) + sign + keys.length) % keys.length];
+      if (keys.length > 1) { await take(nearest([...pool.values()].filter(c => turnKey(c) === next))); return; }
     }
     say(tip ? "Delen går inte att tippa åt det hållet. Det krävs knoppar på sidan att fästa mot."
             : "Delen går inte att vrida åt det hållet här.");
@@ -466,7 +498,7 @@
     cancel();
     await load();
     render();
-    if (!onlyRemaining.hidden) {  // Stock counts have changed.
+    if (path !== "/move" && !onlyRemaining.hidden) {  // Stock counts have changed.
       await listParts(pages);
       await refreshColours();
     }
@@ -479,7 +511,11 @@
     tipup: () => rotate(true, -1), tipdown: () => rotate(true, 1),
     place: () => commit("/add", {placement: ghost.candidate.id}, "Delen är monterad. Klicka för nästa."),
     cancel: async () => { cancel(); say("Avbrutet."); },
-    undo: () => commit("/undo", {}, "Senaste ändringen är ångrad."),
+    // With a part still only proposed, undo just takes the proposal away.
+    undo: async () => {
+      if (ghost) { cancel(); say("Förslaget togs bort."); return; }
+      await commit("/undo", {}, "Senaste ändringen är ångrad.");
+    },
     seed: async () => {
       if (!selected) { say("Välj en del först."); return; }
       await commit("/seed", {part: selected, color: colourSelect.value}, "Första delen är monterad.");
@@ -491,24 +527,22 @@
       say(selected ? "Klicka på den del du vill bygga på." : "Välj en del att bygga med.");
     },
     edit: async () => {
+      await settle();
       cancel(); setMode("edit");
       say("Klicka på den del du vill ändra.");
     },
     remove: async () => {
       await commit("/remove", {piece: marked}, "Delen är borttagen. Klicka på nästa att ändra.");
     },
-    lift: async () => {
-      const piece = pieces.find(each => each.id === marked);
-      await commit("/remove", {piece: marked}, "");
-      select(piece.part, piece.colour);
-      say("Delen är lyft. Klicka där den ska sitta, eller ångra.");
-    },
     joint: async () => {
-      cancel(); setMode("joint");
-      say("Klicka på delen som ska röra sig.");
+      if (jointOn) { turning(null); say("Ledvridningen är avstängd."); return; }
+      turning(joints[0].id);
+      jointAxis.disabled = !joints.some(each => each.ball);
+      say("Vrid med knapparna." + (joints.length > 1 ? " Klicka på en annan del den sitter mot för att byta led." : ""));
     },
     turnback: () => turnJoint(-22.5), turnforward: () => turnJoint(22.5),
     pick: async () => {
+      await settle();
       eyedropper(!picking());
       say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
     },
@@ -558,7 +592,7 @@
     const origin = add(add(center, add(mul(view.right, nx/view.sx), mul(view.up, ny/view.sy))), mul(view.back, depth));
     const ray = mul(view.back, -1);
     let best = null;
-    for (const instance of pieces) {
+    for (const instance of ghost ? [...pieces, {...ghost, proposal: true}] : pieces) {
       const {mesh, turn, offset} = instance;
       const o = inverse(turn, sub(origin, offset)), d = inverse(turn, ray);
       let near = -Infinity, far = Infinity;
@@ -582,7 +616,7 @@
         let normal = apply(turn, cross(e, f));
         normal = mul(normal, (dot(normal, ray) > 0 ? -1 : 1) / length(normal));
         best = {t, point: add(origin, mul(ray, t)), normal,
-                id: instance.id, part: instance.part, colour: instance.colour};
+                id: instance.id, part: instance.part, colour: instance.colour, proposal: instance.proposal};
       }
     }
     return best;
@@ -618,10 +652,13 @@
     if (points.delete(e.pointerId) && pressed) {
       const hit = intersect([e.clientX, e.clientY]);
       if (!hit) say("Klicka på en monterad del.");
-      else if (jointing()) chooseJoint(hit.id);
       else if (editing()) choosePiece(hit.id);
       else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
-      else run(() => propose(hit));
+      else run(async () => {
+        const confirmed = hit.proposal;
+        await settle();
+        if (!confirmed) await propose(hit);
+      });
     }
     pressed = null;
   });
@@ -639,10 +676,11 @@
     else if (e.key === "-") magnify(1/1.2);
     else if (/^[1-5]$/.test(e.key)) look(Object.keys(VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
-    else if (e.key === "Escape" && (jointing() || editing())) name = "build";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", b: "build", B: "build", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else if (e.key === "Escape" && jointing()) name = "joint";
+    else if (e.key === "Escape" && editing()) name = "build";
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", b: "build", B: "build", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     // A tool of another mode is hidden and its key does nothing.
-    if (name && !button(name).disabled && !button(name).hidden && !button(name).closest("[data-mode][hidden]")) { e.preventDefault(); run(actions[name]); }
+    if (name && !button(name).disabled && !button(name).hidden && !button(name).closest("[hidden]")) { e.preventDefault(); run(actions[name]); }
   });
 
   const category = root.querySelector("#part-category");
@@ -677,7 +715,10 @@
       item.dataset.part = part.part_id;
       if (part.color !== undefined) item.dataset.colour = part.color;
       item.setAttribute("aria-pressed", "false");
-      item.addEventListener("click", () => select(part.part_id, part.color));
+      item.addEventListener("click", () => {
+        if (!ghost) select(part.part_id, part.color);
+        else run(async () => { await settle(); select(part.part_id, part.color); });
+      });
       return item;
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
@@ -709,9 +750,24 @@
     if (busy) { mark_piece(marked); return; }  // Show the colour the part still has.
     run(() => commit("/colour", {piece: marked, color: pieceColour.value}, "Färgen är bytt."));
   });
+  // A new colour keeps the proposed part where it is.
   colourSelect.addEventListener("change", () => {
+    const proposed = ghost?.candidate;
     cancel(); mark(); paintList(); say("Klicka på den del du vill bygga på.");
+    if (proposed) run(async () => {
+      const geometry = await mesh(selected, colourSelect.value);
+      await search(middle(proposed));
+      const same = [...pool.values()].find(c => turnKey(c) === turnKey(proposed)
+        && length(sub(middle(c), middle(proposed))) < 0.1);
+      if (same) { ghost = {mesh: geometry}; show(same); }
+    });
   });
+  // Leaving the page must not lose the proposed part either.
+  root.parentElement.querySelectorAll("a[href]").forEach(link => link.addEventListener("click", e => {
+    if (!ghost || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    run(async () => { await settle(); location.assign(link.href); });
+  }));
   new ResizeObserver(render).observe(canvas);
   canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); say("3D-visningen avbröts. Ladda om sidan."); });
   run(async () => {

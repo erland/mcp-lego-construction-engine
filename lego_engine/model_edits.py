@@ -5,6 +5,7 @@ from app.connect import Pose
 
 from . import joint_edit, submodels, submodel_transform, swing
 from .part_transform import MAX_CHANGES, SnapTransform
+from . import construction_space
 from .edit_validation import evaluate_edits, evaluate_transform, snap_transform
 
 
@@ -131,6 +132,30 @@ def remove_parts(engine, model_id, expected_revision, instance_ids, *, dry_run=F
                                 'submodels':{key: dict(value) for key,value in model.submodels.items()}}
         model.pieces, model.index = rebuilt, trial
         return {**result, **engine._registry.changed(model_id, model, keep_transform_undo=True), 'applied':True}
+
+
+def move_part(engine, model_id, expected_revision, instance_id, pose, without, *, owner=None):
+    """Put one part somewhere else, as if lifted off and mounted again.
+
+    without is the model as it holds together without the part. The part keeps
+    its instance ID and becomes the last one mounted.
+    """
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        piece = next(p for p in model.pieces if p.id == instance_id)
+        geometry = engine._inventory_rules.piece_geometry(model, piece)
+        contacts, collision, kinds, hinges = engine.mechanics.check(geometry, pose, without.index)
+        if construction_space.check(engine, model, piece.part_id, pose) or collision != 'verified' or not contacts:
+            return {'revision': model.revision, 'valid': False, 'applied': False}
+        moved = replace(piece, pose=pose, contacts=contacts, connection_types=kinds, hinge_angles=hinges,
+                        connector_guard=None, build_step_id=None)
+        without.index.put(engine.mechanics.placed(moved.id, len(without.pieces), geometry, pose))
+        model.transform_undo = {'kind': 'move', 'submodel_id': None, 'instance_ids': [instance_id],
+                                'pieces': engine._registry.piece_rows(model.pieces),
+                                'submodels': {key: dict(value) for key, value in model.submodels.items()}}
+        model.pieces, model.index = [*without.pieces, moved], without.index
+        return {**engine._registry.changed(model_id, model, keep_transform_undo=True),
+                'valid': True, 'applied': True}
 
 
 def group_members(model, group_id):
