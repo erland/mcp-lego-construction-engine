@@ -6,6 +6,9 @@
   const canvas = root.querySelector("#build-canvas");
   const status = root.querySelector("#build-status");
   const colourSelect = root.querySelector("#colour");
+  const pieceColour = root.querySelector("#piece-colour");
+  const partPanel = root.querySelector("#part-panel");
+  const swatches = [...colourSelect.options].map(option => ({code: option.value, label: option.textContent}));
   const partList = root.querySelector("#part-list");
   const query = root.querySelector("#part-query");
   const button = name => root.querySelector(`[data-action="${name}"]`);
@@ -169,29 +172,60 @@
       await paint(item.querySelector("canvas"), item.dataset.colour || colourSelect.value);
     }
   }
-  function mark() {
+  const swatch = code => swatches.find(each => each.code === String(code))?.label ?? `Färg ${code}`;
+  const colourName = code => swatch(code).replace(/ \(\d+\)$/, "").replace(/_/g, " ");
+  // Offer the colours of a part that the inventory still holds, or all of them
+  // when any colour will do. The current colour of a mounted part stays listed.
+  async function offerColours(menu, part, current) {
+    const request = menu.request = (menu.request || 0) + 1;
+    const stock = part ? (await (await call(`/colours?${new URLSearchParams({part})}`)).json()).colours : null;
+    if (request !== menu.request) return;  // A newer part was chosen meanwhile.
+    const wanted = String(current ?? menu.value);
+    const rows = stock === null
+      ? swatches.map(each => [each.code, each.label])
+      : stock.filter(row => row.remaining > 0 || String(row.code) === String(current))
+          .map(row => [String(row.code), String(row.code) === String(current)
+            ? `${colourName(row.code)} · nuvarande` : `${colourName(row.code)} · ${row.remaining} kvar`]);
+    if (current !== undefined && !rows.some(([code]) => code === wanted)) rows.push([wanted, swatch(wanted)]);
+    menu.replaceChildren(...rows.map(([code, label]) => new Option(label, code)));
+    if (!rows.length) menu.add(new Option("Slut i inventory", ""));
+    menu.value = rows.some(([code]) => code === wanted) ? wanted : menu.options[0].value;
+    menu.disabled = !menu.value;
+  }
+  function pressParts() {
     partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
       item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
-    const chosen = root.querySelector("#chosen");
-    chosen.hidden = !selected;
-    if (!selected) return;
-    const image = picture(selected);
-    chosen.querySelector("canvas").replaceWith(image);
-    chosen.querySelector("span").textContent = `Vald del: ${selected}, ${colourSelect.selectedOptions[0].textContent}`;
-    paint(image, colourSelect.value);
+  }
+  function describe(holder, part, colour, text) {
+    holder.hidden = !part;
+    if (!part) return;
+    const image = picture(part);
+    holder.querySelector("canvas").replaceWith(image);
+    holder.querySelector("span").textContent = text;
+    if (colour) paint(image, colour);
+  }
+  function mark() {
+    pressParts();
+    describe(root.querySelector("#chosen"), selected, colourSelect.value,
+             `Vald del: ${selected}, ${colourSelect.selectedOptions[0]?.textContent}`);
+  }
+  // Bring the colour choice up to date with the chosen part's stock.
+  async function refreshColours() {
+    await offerColours(colourSelect, selected);
+    mark();
   }
   function select(part, colour) {
     cancel();
-    if (jointing()) jointMode(false);
-    if (editing()) editMode(false);
+    setMode("build");
     selected = part;
     if (colour !== undefined) {
       const value = String(colour);
       if (![...colourSelect.options].some(option => option.value === value))
-        colourSelect.add(new Option(`Färg ${value}`, value));
+        colourSelect.add(new Option(swatch(value), value));
       if (colourSelect.value !== value) { colourSelect.value = value; paintList(); }
     }
     mark();
+    refreshColours().catch(error => say(error.message));
     say(pieces.length ? "Klicka på den del du vill bygga på." : "Tryck på Montera första delen.");
     canvas.focus({preventScroll: true});
   }
@@ -202,27 +236,36 @@
   const picking = () => button("pick").getAttribute("aria-pressed") === "true";
   const jointing = () => button("joint").getAttribute("aria-pressed") === "true";
   const editing = () => button("edit").getAttribute("aria-pressed") === "true";
+  // The three modes each show their own tools; only building needs the part list.
+  function setMode(mode) {
+    button("edit").setAttribute("aria-pressed", String(mode === "edit"));
+    button("joint").setAttribute("aria-pressed", String(mode === "joint"));
+    button("build").setAttribute("aria-pressed", String(mode === "build"));
+    root.querySelectorAll("[data-mode]").forEach(bar => { bar.hidden = bar.dataset.mode !== mode; });
+    partPanel.hidden = mode !== "build";
+    canvas.classList.toggle("picking", mode !== "build");
+    eyedropper(false);
+    joint = {moving: null, on: null};
+    mark_piece(null);
+    updateJoint();
+  }
   function mark_piece(id) {
     marked = id;
-    ["remove", "lift", "recolour"].forEach(name => { button(name).disabled = !marked; });
+    ["remove", "lift"].forEach(name => { button(name).disabled = !marked; });
     canvas.dataset.marked = marked || "";
+    const piece = pieces.find(each => each.id === marked);
+    pieceColour.disabled = true;
+    if (!piece) {
+      pieceColour.request = (pieceColour.request || 0) + 1;
+      pieceColour.replaceChildren();
+    }
+    describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}` : "");
+    if (piece) offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
     render();
-  }
-  function editMode(on) {
-    button("edit").setAttribute("aria-pressed", String(on));
-    canvas.classList.toggle("picking", on);
-    mark_piece(null);
   }
   function choosePiece(id) {
     mark_piece(id);
-    const piece = pieces.find(each => each.id === id);
-    say(`Markerad del: ${piece.part}. Ta bort, lyft eller byt färg.`);
-  }
-  function jointMode(on) {
-    joint = {moving: null, on: null};
-    button("joint").setAttribute("aria-pressed", String(on));
-    canvas.classList.toggle("picking", on);
-    updateJoint();
+    say("Byt färg, lyft eller ta bort den markerade delen.");
   }
   function updateJoint() {
     ["turnback", "turnforward"].forEach(name => { button(name).disabled = !joint.on; });
@@ -306,7 +349,7 @@
     button("undo").disabled = !pieces.length;
     const ids = new Set(pieces.map(piece => piece.id));
     canvas.dataset.pieces = ids.size;
-    if (marked && !ids.has(marked)) mark_piece(null);
+    if (marked) mark_piece(ids.has(marked) ? marked : null);
     if (joint.moving && !ids.has(joint.moving) || joint.on && !ids.has(joint.on)) {
       joint = {moving: null, on: null};
       updateJoint();
@@ -423,7 +466,10 @@
     cancel();
     await load();
     render();
-    if (!onlyRemaining.hidden) await listParts(pages);  // Stock counts have changed.
+    if (!onlyRemaining.hidden) {  // Stock counts have changed.
+      await listParts(pages);
+      await refreshColours();
+    }
     say(message);
   }
   const actions = {
@@ -440,15 +486,16 @@
       frame(); updateDepth(); render();
     },
     reset: async () => { frame(); updateDepth(); render(); },
+    build: async () => {
+      cancel(); setMode("build");
+      say(selected ? "Klicka på den del du vill bygga på." : "Välj en del att bygga med.");
+    },
     edit: async () => {
-      cancel(); eyedropper(false);
-      if (jointing()) jointMode(false);
-      editMode(!editing());
-      say(editing() ? "Klicka på den del du vill ändra." : "Ändringsläget är avstängt.");
+      cancel(); setMode("edit");
+      say("Klicka på den del du vill ändra.");
     },
     remove: async () => {
-      await commit("/remove", {piece: marked}, "Delen är borttagen.");
-      mark_piece(null);
+      await commit("/remove", {piece: marked}, "Delen är borttagen. Klicka på nästa att ändra.");
     },
     lift: async () => {
       const piece = pieces.find(each => each.id === marked);
@@ -456,20 +503,12 @@
       select(piece.part, piece.colour);
       say("Delen är lyft. Klicka där den ska sitta, eller ångra.");
     },
-    recolour: async () => {
-      await commit("/colour", {piece: marked, color: colourSelect.value}, "Färgen är bytt.");
-      mark_piece(null);
-    },
     joint: async () => {
-      cancel(); eyedropper(false);
-      if (editing()) editMode(false);
-      jointMode(!jointing());
-      say(jointing() ? "Klicka på delen som ska röra sig." : "Ledvridningen är avstängd.");
+      cancel(); setMode("joint");
+      say("Klicka på delen som ska röra sig.");
     },
     turnback: () => turnJoint(-22.5), turnforward: () => turnJoint(22.5),
     pick: async () => {
-      if (jointing()) jointMode(false);
-      if (editing()) editMode(false);
       eyedropper(!picking());
       say(picking() ? "Klicka på en monterad del för att välja samma del och färg." : "Pipetten är avstängd.");
     },
@@ -600,10 +639,10 @@
     else if (e.key === "-") magnify(1/1.2);
     else if (/^[1-5]$/.test(e.key)) look(Object.keys(VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
-    else if (e.key === "Escape" && jointing()) name = "joint";
-    else if (e.key === "Escape" && editing()) name = "edit";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", f: "recolour", F: "recolour", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
-    if (name && !button(name).disabled && !button(name).hidden) { e.preventDefault(); run(actions[name]); }
+    else if (e.key === "Escape" && (jointing() || editing())) name = "build";
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", b: "build", B: "build", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", m: "lift", M: "lift", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    // A tool of another mode is hidden and its key does nothing.
+    if (name && !button(name).disabled && !button(name).hidden && !button(name).closest("[data-mode][hidden]")) { e.preventDefault(); run(actions[name]); }
   });
 
   const category = root.querySelector("#part-category");
@@ -611,8 +650,6 @@
   const more = root.querySelector("#part-more");
   const searching = root.querySelector("#part-busy");
   let pages = 1;  // How many pages of parts are shown.
-  const colourName = code => [...colourSelect.options].find(option => option.value === String(code))
-    ?.textContent.replace(/ \(\d+\)$/, "").replace(/_/g, " ") ?? `färg ${code}`;
   async function listParts(wanted = 1) {
     const parts = [];
     let next = true;
@@ -645,8 +682,7 @@
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
     partList.scrollTop = scrolled;
-    partList.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(
-      item.dataset.part === selected && (!item.dataset.colour || item.dataset.colour === colourSelect.value))));
+    pressParts();
     paintList();
   }
   // A text search looks in every category; a chosen category then narrows it,
@@ -669,6 +705,10 @@
   category.addEventListener("change", () => { browsed = category.value; partList.scrollTop = 0; run(() => listParts()); });
   onlyRemaining.addEventListener("change", () => run(() => listParts()));
   more.addEventListener("click", () => run(() => listParts(pages + 1)));
+  pieceColour.addEventListener("change", () => {
+    if (busy) { mark_piece(marked); return; }  // Show the colour the part still has.
+    run(() => commit("/colour", {piece: marked, color: pieceColour.value}, "Färgen är bytt."));
+  });
   colourSelect.addEventListener("change", () => {
     cancel(); mark(); paintList(); say("Klicka på den del du vill bygga på.");
   });

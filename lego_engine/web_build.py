@@ -72,7 +72,7 @@ class ManualBuilder:
         content = (
             f'<p><a href="{base}">← Modellen</a></p>'
             f'<div id="builder" data-base="{base}/build" data-csrf="{csrf}">'
-            '<section class="panel"><label for="part-query">Del</label>'
+            '<section class="panel" id="part-panel"><label for="part-query">Del</label>'
             '<div class="actions"><input id="part-query" type="text" maxlength="80" placeholder="Sök delnummer eller namn">'
             '<button type="button" id="part-search">Sök</button></div>'
             '<div class="actions"><label for="part-category">Kategori</label>'
@@ -89,20 +89,27 @@ class ManualBuilder:
             f'<div class="viewer-bar"><div class="viewer-controls">{views}'
             '<button type="button" data-action="reset" title="Home">Återställ vy</button></div></div>'
             '<div class="viewer-bar"><p id="build-status" role="status">Laddar…</p></div>'
-            f'<div class="viewer-bar"><div class="viewer-controls">{buttons}</div></div>'
-            '<div class="viewer-bar"><div class="viewer-controls">'
-            '<button type="button" data-action="seed" hidden>Montera första delen</button>'
-            '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
-            '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button>'
+            '<div class="viewer-bar"><div class="viewer-controls modes" role="group" aria-label="Läge">'
+            '<button type="button" data-action="build" aria-pressed="true" title="B">Bygg</button>'
             '<button type="button" data-action="edit" aria-pressed="false" title="E">Ändra del</button>'
-            '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
+            '<button type="button" data-action="joint" aria-pressed="false" title="L">Vrid led</button></div></div>'
+            f'<div class="viewer-bar" data-mode="build"><div class="viewer-controls">{buttons}'
+            '<button type="button" data-action="seed" hidden>Montera första delen</button>'
+            '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button></div></div>'
+            '<div class="viewer-bar" data-mode="edit" hidden><div class="viewer-controls">'
+            '<p id="edited" hidden><canvas></canvas><span></span></p>'
+            '<label for="piece-colour">Färg</label><select id="piece-colour" disabled></select>'
             '<button type="button" data-action="lift" title="M" disabled>Lyft och flytta</button>'
-            '<button type="button" data-action="recolour" title="F" disabled>Byt till vald färg</button>'
-            '<button type="button" data-action="joint" aria-pressed="false" title="L">Vrid led</button>'
+            '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
+            '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
+            '<div class="viewer-bar" data-mode="joint" hidden><div class="viewer-controls">'
             '<button type="button" data-action="turnback" title="," disabled>↺ −22,5°</button>'
             '<button type="button" data-action="turnforward" title="." disabled>↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
             '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select>'
+            '<button type="button" data-action="build" title="Esc">Klar, bygg vidare</button></div></div>'
+            '<div class="viewer-bar"><div class="viewer-controls">'
+            '<button type="button" data-action="undo" title="Ctrl+Z" disabled>Ångra senaste</button>'
             '</div></div></section>'
             '<p>Välj del och färg och klicka på den del du vill bygga på. Dra för att vrida, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
@@ -140,6 +147,11 @@ class ManualBuilder:
     async def categories(self, request: Request):
         return await self.respond(request, lambda model_id, owner:
                                   manual_build.categories(self.engine, model_id, owner=owner))
+
+    async def part_colours(self, request: Request):
+        part = request.query_params.get('part', '')[:80]
+        return await self.respond(request, lambda model_id, owner:
+                                  manual_build.part_colours(self.engine, model_id, part, owner=owner))
 
     async def geometry(self, request: Request):
         part_id = request.query_params.get('part', '')
