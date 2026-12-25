@@ -93,6 +93,37 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(post('undo', 6).status_code, 401)
                     self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], 6)
 
+    def test_browsing_parts(self):
+        with TemporaryDirectory() as cache:
+            config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())
+            oauth = GoogleOAuth(config, Path(cache)/'oauth', SignedIdentity(config))
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            free = engine.create_model(owner='alice')['model_id']
+            stocked = engine.create_model(inventory={'3001': 1, '3024': 1}, owner='alice')['model_id']
+            engine.seed_part(stocked, 0, '3001', color=4, owner='alice')
+            with patch.object(Portal, 'identity', new=AsyncMock(return_value=('alice', 'alice@example.org'))):
+                with TestClient(http_app(engine, oauth), base_url=ORIGIN, follow_redirects=False) as http:
+                    def get(model, path):
+                        return http.get(f'/models/{model}/build/{path}')
+
+                    found = get(free, 'categories').json()
+                    self.assertFalse(found['finite'])
+                    self.assertIn('Brick', found['categories'])
+                    first = get(free, 'parts?category=Brick').json()
+                    # Plain bricks lead, one page at a time.
+                    self.assertEqual(first['parts'][0]['part_id'], '3005')
+                    self.assertEqual((len(first['parts']), first['more']), (24, True))
+                    second = get(free, 'parts?category=Brick&offset=24').json()
+                    self.assertFalse({p['part_id'] for p in first['parts']} & {p['part_id'] for p in second['parts']})
+                    self.assertEqual(get(free, 'parts?offset=x').status_code, 400)
+
+                    self.assertEqual(get(stocked, 'categories').json(),
+                                     {'categories': ['Brick', 'Plate'], 'finite': True})
+                    listed = lambda query: [p['part_id'] for p in get(stocked, 'parts?' + query).json()['parts']]
+                    self.assertEqual(listed(''), ['3001', '3024'])
+                    self.assertEqual(listed('remaining=1'), ['3024'])
+                    self.assertEqual(listed('category=Brick'), ['3001'])
+
     def test_turning_joints(self):
         with TemporaryDirectory() as cache:
             config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())

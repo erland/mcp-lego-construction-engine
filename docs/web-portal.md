@@ -67,7 +67,11 @@ Riktningarna utgår från kamerans läge, snäppta till modellens axlar. Utan
 spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
 vrida, skift-dra för att flytta vyn och scrolla eller nyp för att zooma.
 
-Delistan visar en miniatyrbild av varje träff (högst 24) i den valda
+Delistan visar 24 träffar i taget, **Visa fler** hämtar nästa. Välj
+**Kategori** för att bläddra; med obegränsat lager visas klossar först. En ny
+textsökning söker i alla kategorier. Med ändligt lager visas som standard bara
+**delar kvar**. Enkla delar kommer före delar med tillbehör eller tryck.
+Varje träff har en miniatyrbild i den valda
 eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri som
 byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
 redan monterad del.

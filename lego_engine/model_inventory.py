@@ -9,6 +9,15 @@ from .inventory import ColorInventoryEntry
 from . import joints
 
 
+def simple_order(part):
+    """Ordinary plain parts first: Duplo and the like, then extras and prints, come later."""
+    if part is None:
+        return (True, True, True, '')
+    name = part.description
+    return (name.startswith(('~', '=', '_')), not name.startswith(part.category),
+            ' with ' in name.lower() or 'pattern' in name.lower(), name)
+
+
 class ModelInventory:
     def __init__(self, mechanics):
         self.mechanics = mechanics
@@ -145,7 +154,7 @@ class ModelInventory:
 
     def list_parts(self, model, query='', category=None, limit=32, offset=0, *,
                    required_connections=None, min_size_ldu=None, max_size_ldu=None,
-                   allow_horizontal_rotation=True, minimum_quantity=None, color=None,
+                   allow_horizontal_rotation=True, minimum_quantity=None, color=None, simple_first=False,
                    _scan_budget=None, _scan_stats=None, _exact_part_id=None):
         if not 1 <= limit <= 64 or offset < 0:
             raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
@@ -199,6 +208,9 @@ class ModelInventory:
                 and (max_size_ldu is None or all(v <= hi + 0.01 for v, hi in zip(candidate, max_size_ldu)))
                 for candidate in orientations
             )
+
+        if simple_first:
+            catalog = sorted(catalog, key=lambda row: simple_order(row[0]))
 
         # Only the combined search supplies these internal controls.
         # Count raw catalog rows, not just matches requiring geometry.

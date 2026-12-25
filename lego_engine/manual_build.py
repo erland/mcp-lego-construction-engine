@@ -81,6 +81,21 @@ def turn(engine, model_id, expected_revision, moving, on, degrees, axis, *, owne
     return result
 
 
+def categories(engine, model_id, *, owner):
+    """The LDraw categories that the model may build with."""
+    with engine.lock:
+        model = engine._model(model_id, owner=owner)
+        stock = engine._inventory_rules.stock(model)
+        if stock is not None:
+            ids = {key[0] if isinstance(key, tuple) else key for key in stock}
+        else:
+            ids = model.allowed
+        parts = (engine.mechanics.catalog if ids is None else
+                 (engine._catalog_part(model, part) for part in ids))
+        return {'categories': sorted({part.category for part in parts if part is not None}),
+                'finite': stock is not None}
+
+
 def remove(engine, model_id, expected_revision, instance_id, *, owner):
     with engine.lock:
         result = engine.remove_parts(model_id, expected_revision, [instance_id], owner=owner)
