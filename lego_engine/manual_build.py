@@ -3,11 +3,14 @@
 Positions come from the ordinary placement search and are mounted with the
 ordinary add_part, so this module adds no mechanical rules of its own.
 """
+from dataclasses import replace
 from math import isfinite
 
+from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import placement_search
+from . import model_edits, placement_search, swing
+from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
 from .placement_search import SearchOptions
@@ -150,11 +153,20 @@ def geometry(engine, model_id, part_id, color, *, owner):
 
 def placements(engine, model_id, expected_revision, part_id, color, point, *, owner):
     """Verified placements whose origin lies in a box around an LDraw point."""
-    if len(point) != 3 or not all(map(isfinite, point)) or any(abs(v) > 1e6 for v in point):
-        raise ValueError('Point must contain three finite LDU coordinates')
+    _finite(point, 3)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         engine._inventory_rules.part(model, part_id, color)
+        return _around(engine, model_id, model, part_id, color, point)
+
+
+def _finite(values, count):
+    if len(values) != count or not all(map(isfinite, values)) or any(abs(v) > 1e6 for v in values):
+        raise ValueError(f'Expected {count} finite numbers')
+
+
+def _around(engine, model_id, model, part_id, color, point):
+        """Search a held model near a point."""
         low, high = _bounds(engine, engine._geometry_id(model, part_id))
         side = max(abs(low[0]), abs(high[0]), abs(low[2]), abs(high[2]))
         horizontal = side + SIDE_MARGIN
@@ -177,6 +189,77 @@ def placements(engine, model_id, expected_revision, part_id, color, point, *, ow
         if 'inventory' in result or result.get('diagnostic') == 'insufficient_inventory':
             response['reason'] = 'inventory'
         return response
+
+
+def _lifted(model, instance_id, alone):
+    """The part, what follows it and the model that stays put."""
+    piece = next((p for p in model.pieces if p.id == instance_id), None)
+    if piece is None:
+        raise ValueError('Unknown instance')
+    carried = [] if alone else model_edits.carried_by(model, instance_id)
+    if any(p.submodel_id for p in model.pieces if p.id == instance_id or p.id in carried):
+        raise ValueError(REFUSALS['detach_from_submodel_first'])
+    if piece.joint_angle:
+        raise ValueError('Vrid tillbaka leden till rakt läge innan delen flyttas.')
+    staying = [p for p in model.pieces if p.id != instance_id and p.id not in carried]
+    return piece, carried, staying
+
+
+def move_placements(engine, model_id, expected_revision, instance_id, point, *, alone=False, owner):
+    """Where a mounted part could go instead, near an LDraw point."""
+    _finite(point, 3)
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        piece, _, staying = _lifted(model, instance_id, alone)
+        if not staying:
+            raise ValueError('Det finns ingen annan del att fästa den mot.')
+        index = SpatialHash()
+        for order, other in enumerate(staying):
+            index.put(engine.mechanics.placed(
+                other.id, order, engine._inventory_rules.piece_geometry(model, other), other.pose))
+        without = replace(model, pieces=staying, index=index, candidates={})
+        return _around(engine, model_id, without, piece.part_id, piece.color, point)
+
+
+def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False, owner):
+    _finite(position, 3)
+    _finite(rotation, 9)
+    rows = [rotation[i:i + 3] for i in (0, 3, 6)]
+    square = all(abs(sum(a * b for a, b in zip(x, y)) - (i == j)) < 1e-4
+                 for i, x in enumerate(rows) for j, y in enumerate(rows))
+    a, b, c = rows
+    mirrored = sum(a[i] * (b[(i + 1) % 3] * c[(i + 2) % 3] - b[(i + 2) % 3] * c[(i + 1) % 3])
+                   for i in range(3)) < 0
+    if not square or mirrored:
+        raise ValueError('Invalid rotation')
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        _lifted(model, instance_id, alone)
+        result = engine.move_part(model_id, expected_revision, instance_id,
+                                  Pose.from_ldraw(position, rotation), alone=alone, owner=owner)
+    if not result['valid']:
+        raise ValueError('Delarna kan inte sitta så: något krockar eller skulle hamna i luften.')
+    return result
+
+
+def joint_partners(engine, model_id, instance_id, *, owner):
+    """What a mounted part can be turned about: its own joint, or a neighbour."""
+    with engine.lock:
+        model = engine._model(model_id, owner=owner)
+        graph = Graph(engine, model)
+        if instance_id not in graph.pieces:
+            raise ValueError('Unknown instance')
+        found = [{'id': instance_id, 'ball': False}] if graph.joint(instance_id) else []
+        first = model.pieces[0].id
+        for other in sorted(graph.links[instance_id]):
+            plan = swing.plan(engine, model, instance_id, other, 0)
+            reason = plan.get('reason')
+            # The marked part turns; a joint that would instead swing the part
+            # first mounted, and with it the model, is not offered.
+            if (reason in (None, 'ball_joint_needs_axis')
+                    and first not in (instance_id, *plan.get('carried', ()))):
+                found.append({'id': other, 'ball': reason is not None})
+        return {'joints': found, 'carried': model_edits.carried_by(model, instance_id)}
 
 
 def colours(engine):
