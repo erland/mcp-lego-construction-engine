@@ -81,6 +81,7 @@
   let pool = new Map(), focus = null, complete = true;
   let joints = [], jointOn = null;  // What the marked part can turn about.
   let carried = [];  // The parts that would follow the marked one.
+  let joining = null;
   const alone = root.querySelector("#alone input");
   let marked = null;  // The mounted part that "Ändra del" acts on.
   const jointAxis = root.querySelector("#joint-axis");
@@ -288,7 +289,7 @@
     describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}` : "");
     if (piece) {
       offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
-      findJoints(id).catch(error => say(error.message));
+      joining = findJoints(id).catch(error => say(error.message));
     }
     enableMoves();
     render();
@@ -405,7 +406,11 @@
   }
   const middle = candidate => flip(candidate.center);
   const turnKey = candidate => candidate.rotation.map(v => Math.round(v*1000)).join(",");
+  // Places found for a mounted part stay usable while it and its followers are the same.
+  const movers = () => editing() ? [marked, alone.checked, ...carried].join() : "";
+  let pooled = "";
   async function search(point) {
+    if (pooled !== movers()) { pool = new Map(); pooled = movers(); }
     const [x, y, z] = flip(point);
     const result = await (await (editing()
       ? call("/move-search", {piece: marked, alone: alone.checked ? 1 : 0, x, y, z})
@@ -482,7 +487,13 @@
   }
   async function step(name) {
     const here = current(), way = direction(name), from = middle(here);
-    if (!focus || length(sub(from, focus)) > 10) await search(from);
+    if (pooled !== movers()) focus = null;
+    // A neighbour already found one stud or plate away needs no new search.
+    const next = focus && length(sub(from, focus)) <= 40 ? neighbour(here, way) : null;
+    const delta = next && sub(middle(next), from);
+    const close = next && dot(delta, way) <= (way[1] ? 8.5 : 20.5)
+      && length(sub(delta, mul(way, dot(delta, way)))) < 1;
+    if (!close && (!focus || length(sub(from, focus)) > 10)) await search(from);
     let found = neighbour(here, way);
     for (let reach = 1; !found && reach <= 3; reach++) {
       await search(add(from, mul(way, reach * (way[1] ? 24 : 40))));
@@ -526,8 +537,11 @@
   }
   async function commit(path, fields, message) {
     await call(path, fields);
+    const kept = path === "/move" ? {pool, focus} : null;
     cancel();
+    if (kept) ({pool, focus} = kept);
     await load();
+    await joining;  // Which parts follow decides whether the places still hold.
     render();
     if (path !== "/move" && !onlyRemaining.hidden) {  // Stock counts have changed.
       await listParts(pages);

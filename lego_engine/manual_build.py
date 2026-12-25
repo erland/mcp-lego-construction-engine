@@ -14,12 +14,14 @@ from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
 from .placement_search import SearchOptions
-from .placement_validation import PlacementFilter
+from .placement_validation import PlacementFilter, PositionPreference
 from .preview import preview_snapshot, rigid_rows
 
 # A step or click only looks at a small box, so these can exceed the MCP limits.
 MAX_CANDIDATES = 256
-POSE_BUDGET = 768
+POSE_BUDGET = 384
+# High enough to rank every proposal around a point, also on a large baseplate.
+PROPOSAL_BUDGET = 1_000_000
 # Margins around the clicked point, added to the moving part's own extent.
 SIDE_MARGIN = 30
 HEIGHT_MARGIN = 32
@@ -177,7 +179,11 @@ def _around(engine, model_id, model, part_id, color, point):
         anchors = model.index.placements_near(box, margin=side + HEIGHT_MARGIN)
         result = placement_search.search(
             engine, model_id, model, part_id, color, limit=MAX_CANDIDATES,
-            options=SearchOptions(placement_filter=PlacementFilter(bounds_ldu=box)),
+            # Check the places closest to the point first: in a dense model the
+            # budget would otherwise run out before reaching them.
+            options=SearchOptions(placement_filter=PlacementFilter(bounds_ldu=box),
+                                  position_preference=PositionPreference(raw=tuple(point))),
+            proposal_budget=PROPOSAL_BUDGET,
             anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES)
         rows = []
         for row in result['candidates']:
