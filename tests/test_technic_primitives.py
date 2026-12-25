@@ -68,6 +68,11 @@ class TechnicPrimitivesTest(unittest.TestCase):
         for base in ('32140', '6538a'):
             self.assertTrue(self.places(base, '32062'), base)
 
+    def test_pins_enter_the_centre_hole_of_an_angle_connector(self):
+        # The voxelizer closes this pin hole with a thin disc.
+        for pin in ('61332', '2780', '3673'):
+            self.assertTrue(self.places('32034', pin), pin)
+
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
