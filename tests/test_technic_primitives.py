@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from lego_engine import mold_inventory
+from lego_engine.element_catalog import ldraw_color
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 
@@ -55,6 +56,10 @@ class TechnicPrimitivesTest(unittest.TestCase):
             reference = mold_inventory._previous_mold(self.mechanics, part)
             self.assertEqual((reference['ldraw_id'], reference['method']), (earlier, 'reviewed_previous_mold'))
         self.assertIsNone(mold_inventory._previous_mold(self.mechanics, '3001'))
+
+    def test_pearl_titanium_is_ldraw_87(self):
+        entry = {'color_name': 'Pearl Titanium', 'is_trans': 'False'}
+        self.assertEqual(ldraw_color(self.mechanics, entry)[0], 87)
 
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
