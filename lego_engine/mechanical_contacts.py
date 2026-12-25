@@ -3,9 +3,12 @@ from collections import OrderedDict
 from dataclasses import replace
 from math import ceil
 
+import numpy as np
+
 from app.connect import SnapSettings, ground
 from app.connect.kinds.ball import SOCKET as BALL_SOCKET, lean
 from app.connect.snap import candidates, choose
+from app.connect.spatial import placed_box
 from app.connect.vec import dot
 
 from . import bar_sockets, brick_sockets, city_wheels, click_hinges, connector_registry, curved_sockets, minifig_body, stud_clearance
@@ -18,6 +21,87 @@ OBLIQUE_POSITION_EPSILON = .002
 
 
 SHIFTED_PIECES = 256
+# Parts with fewer connectors than this are not worth narrowing down.
+MANY_CONNECTORS = 64
+NEARBY_MARGIN = 24
+_extents = OrderedDict()
+
+
+def _boxes(connectors):
+    """Lower and upper corners of each connector's segment."""
+    start = np.array([c.position for c in connectors], dtype=float).reshape(-1, 3)
+    end = start + np.array([[a * c.length for a in c.axis] for c in connectors], dtype=float).reshape(-1, 3)
+    return np.minimum(start, end), np.maximum(start, end)
+
+
+def _extent(piece):
+    key = id(piece.model_connectors)
+    if key not in _extents:
+        lower, upper = _boxes(piece.model_connectors)
+        long = np.array([c.length > 0 for c in piece.model_connectors])
+        # Holding the tuple keeps its id.
+        _extents[key] = piece.model_connectors, lower, upper, long if long.any() else None
+        if len(_extents) > SHIFTED_PIECES:
+            _extents.popitem(last=False)
+    else:
+        _extents.move_to_end(key)
+    return _extents[key][1:]
+
+
+def _within(lower, upper, boxes):
+    found = np.zeros(len(lower), dtype=bool)
+    for low, high in boxes:
+        found |= np.all((lower <= high) & (upper >= low), axis=1)
+    return found
+
+
+def _narrowed(info, pose, near):
+    """Keep only neighbor connectors that the part could touch or that decide whether one is taken.
+
+    A baseplate has thousands of connectors and they were all indexed for every
+    pose. Returns the pieces and, per narrowed piece, the original indices.
+    """
+    if info.shape.bounds is None or all(len(p.model_connectors) <= MANY_CONNECTORS for p in near):
+        return near, {}
+    box = np.array(placed_box(pose, info.shape.bounds), dtype=float)
+    low, high = box[0], box[1]
+    if info.connectors:
+        lower, upper = _boxes([c.placed(pose) for c in info.connectors])
+        low, high = np.minimum(low, lower.min(axis=0)), np.maximum(high, upper.max(axis=0))
+    zone = [(low - NEARBY_MARGIN, high + NEARBY_MARGIN)]
+    extents = [_extent(p) if p.model_connectors else None for p in near]
+    # A bar or hole that reaches into the zone is occupied by what sits
+    # anywhere along it, so that neighbourhood counts too.
+    for extent in extents:
+        if extent is None:
+            continue
+        lower, upper, long = extent
+        if long is None:
+            continue
+        for i in np.flatnonzero(long & _within(lower, upper, zone[:1])):
+            zone.append((lower[i] - 1, upper[i] + 1))
+    narrowed, indices = [], {}
+    for piece, extent in zip(near, extents):
+        if extent is None or len(piece.model_connectors) <= MANY_CONNECTORS:
+            narrowed.append(piece)
+            continue
+        kept = np.flatnonzero(_within(extent[0], extent[1], zone)).tolist()
+        indices[piece.key] = kept
+        narrowed.append(replace(piece, model_connectors=tuple(piece.model_connectors[i] for i in kept)))
+    return narrowed, indices
+
+
+def _original(option, indices):
+    """Report a candidate with the neighbors' own connector indices."""
+    def restore(pair):
+        return replace(pair, index=indices[pair.key][pair.index]) if pair.key in indices else pair
+
+    def restore_block(block):
+        return (replace(block, index=indices[block.key][block.index])
+                if block.side == 'placed' and block.key in indices else block)
+
+    return replace(option, pairs=type(option.pairs)(map(restore, option.pairs)),
+                   blocked=type(option.blocked)(map(restore_block, option.blocked)))
 _shifted = OrderedDict()
 
 
@@ -46,7 +130,9 @@ def _groundless_candidates(info, pose, near, registry):
         shift = (0, -20 * (1 + ceil((max(ys) - ground.HEIGHT) / 20)), 0)
         pose = pose.moved(shift)
         near = [_moved(piece, shift) for piece in near]
-    return candidates(info, pose, near, registry=registry, settings=SNAP)
+    near, indices = _narrowed(info, pose, near)
+    options = candidates(info, pose, near, registry=registry, settings=SNAP)
+    return [_original(option, indices) for option in options] if indices else options
 
 
 def off_grid(connector):
