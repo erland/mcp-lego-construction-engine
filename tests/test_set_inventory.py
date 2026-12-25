@@ -401,7 +401,10 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
         import_catalog(self.root,self.database)
         report = analyze_set_coverage(mechanics,'42',database=self.database)
         by_id = {r['id']:(part,r) for part in report['parts'] for r in part['inputs']}
-        for identifier, target in [('4865b','4865b'),('93095','93095'),('60596','60596'),
+        # 4865b is a reviewed pairing, so it is the part itself and no proxy.
+        self.assertEqual(by_id['4865b'][0]['part_id'],'4865b')
+        self.assertNotIn('mechanical_reference',by_id['4865b'][1])
+        for identifier, target in [('93095','93095'),('60596','60596'),
                                    ('92926','92926'),('print-a','3626c'),('print-b','3626c')]:
             with self.subTest(identifier=identifier):
                 part,row = by_id[identifier]
@@ -412,7 +415,7 @@ class SetCoverageTest(FixtureMixin, unittest.TestCase):
                 self.assertEqual(len(part['inputs']),1)
                 self.assertFalse(references(mechanics,'rebrickable',identifier))
         self.assertEqual(by_id['print-conflict'][0]['status'],'unknown_identity')
-        self.assertEqual(report['summary']['geometry_proxy_quantity'],6)
+        self.assertEqual(report['summary']['geometry_proxy_quantity'],5)
         self.assertEqual(report['summary']['quantity'],7)
 
     def test_wheel_native_variant_corroborates_legacy_moved_design_only(self):

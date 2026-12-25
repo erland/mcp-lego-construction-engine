@@ -309,6 +309,20 @@ def assembly_seats(root, catalog_headers):
     return result
 
 
+def assembled_tyre_seat(tyre_id, assemblies, rim_seat):
+    """Seat of a tyre whose beads LDraw draws unlike any other, taken from its rim.
+
+    Only when every official assembly mounts it centred on a rim with one and
+    the same seat. The tyre is hollow inside that seat.
+    """
+    seats = {rim_seat(rim) if abs(center) < EPSILON else None
+             for rim, tyres in assemblies.items() for tyre, center in tyres if tyre == tyre_id}
+    if len(seats) != 1 or None in seats:
+        return None
+    seat = seats.pop()
+    return replace(seat, channel_radius=seat.radius, sides=48)
+
+
 def offset_rim_seat(path, tyre, center):
     """Corroborate a non-origin seat from an explicit two-part assembly.
 

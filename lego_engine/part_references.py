@@ -43,7 +43,11 @@ def design_candidates(mechanics, identifier):
 
 # Reviewed links that the LDraw headers lack. Rebrickable gives no LDraw number
 # for the flower, and LDraw's plain 3741 is the obsolete file that 3741a replaced.
-REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742'}
+# Parts of the same number and name are paired where related design IDs would
+# otherwise leave them open. LDraw's 11153 is an alias of 61678.
+REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742', '32123b': '32123b',
+                        '11153': '61678', '4865b': '4865b', '15457': '15457', '24116': '24116',
+                        '30395': '30395', '48729b': '48729b'}
 
 
 def references(mechanics, source, identifier):
@@ -70,6 +74,9 @@ def csv_part_candidates(mechanics, entry):
         return mechanics.canonical_part_id(part) if mechanics.native_part(part) is not None else part
     ex, de = {canon(p) for p in explicit}, {canon(p) for p in design}
     evidence = {'rebrickable_ldraw_references':explicit,'design_ldraw_references':design}
+    # A reviewed pairing settles it, also when the related design IDs name a sibling.
+    if entry['part_num'] in REVIEWED_REBRICKABLE:
+        return explicit, evidence, False
     # Multiple physical design IDs with no explicit cross-catalog evidence
     # cannot be disambiguated solely because one happens to exist in LDraw.
     if not explicit and not design_id and len(related)>1:

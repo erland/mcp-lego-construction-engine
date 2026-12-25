@@ -70,7 +70,8 @@ class RoundedBrickSockets(unittest.TestCase):
                 self.assertEqual(len(exact['evidence']['matched_connections']),1)
         for part in ('3941','6143','6222'):
             raw=m.service.info(part+'.dat').connectors
-            final=m.info(part).connectors
+            # 6143 also gets the axle hole LDraw draws through its centre tube.
+            final=[c for c in m.info(part).connectors if c.source!='technic']
             self.assertEqual(len(raw),len(final))
             self.assertEqual({c for c in raw if c.source!='grid'},{c for c in final if c.source!='grid'})
             self.assertEqual({(x,y+24,z) for c in final if c.kind=='stud' and c.axis[1]<-.99

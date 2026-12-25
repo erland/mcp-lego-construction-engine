@@ -48,7 +48,8 @@ def normalized(name):
     return ' '.join(re.sub(r'[-_]+',' ',name.casefold()).replace('grey','gray').split())
 
 
-ALIASES = {'vibrant yellow':'neon yellow'}
+# Pearl Titanium has exactly the value of LDraw 87, Metallic_Dark_Grey.
+ALIASES = {'vibrant yellow':'neon yellow', 'pearl titanium':'metallic dark gray'}
 
 
 def ldraw_color(mechanics, entry):

@@ -87,3 +87,17 @@ motorblocket `50943` från steg 38 i 60312 på `3002`, samt hjulhuset
 Placeringssökningen använder FormBlocks kompatibilitetsregler för en rak axel i ett kryssaxelhål eller ett kompatibelt runt hål. Motorn söker längs axeln och kontrollerar plats och kollision för slutposen. Pinnar kan monteras i runda pinnhål. FormBlocks kopplingsregler används för passning, läge och upptagning. Clips kan dela en stång när FormBlocks hittar separata lediga segment. Motorn söker slutpositioner på flera punkter längs stången och rapporterar clipskontakten separat. Ledens rörelseomfång är oprövat. MCP redovisar även stud-, axel- och pinnkontakt var för sig. Färg är en LDraw-kod för den digitala modellen. Kontrollen omfattar slutpositionen. Fysisk passform, rullning och andra typer av hjulpinnar återstår att verifiera.
 
 Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och LDraw-primitivernas explicita klicktänder. Motorn föreslår och kontrollerar stödda vinkellägen var för sig. `hinge_angles_deg` redovisar öppningsvinkeln mellan halvorna, där 180° betyder att de ligger platt åt varsitt håll. För varianter där tänderna bara finns som inlinad geometri kan motorn sakna verifierade klicklägen. Fysisk passform och rörelsen mellan lägena är oprövade.
+
+## Technic-axelhål och pinnar
+
+`technic_primitives.py` läser axelhål som LDraw ritar med fyra kvartständer
+eller med omkretsen av ett förminskat hål (vinkelknutar, flera kugghjul, runda
+2×2-klossar), och friktionspinnarna av typ 2 (61332, 42924) utifrån deras
+ändkragar. Delar som FormBlocks redan läser får inget tillagt. Halvpinnen 61184
+saknar pinnritning och har ett noterat fäste. Däcket 61481 får sitt säte från
+fälgen det sitter på i LDraws färdiga hjul. När en axel
+sitter exakt i ett hål bortser kollisionskontrollen från det material som
+voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Kuggarnas
+ingrepp och rörelse kontrolleras inte.
+49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
+gjutningar 18352 och 48496.
