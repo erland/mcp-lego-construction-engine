@@ -1,4 +1,5 @@
 """Exact-pose seating, connector occupancy and supported contact verification."""
+from collections import OrderedDict
 from dataclasses import replace
 from math import ceil
 
@@ -16,6 +17,25 @@ SNAP = SnapSettings(reach=0.1, ground=False)
 OBLIQUE_POSITION_EPSILON = .002
 
 
+SHIFTED_PIECES = 256
+_shifted = OrderedDict()
+
+
+def _moved(piece, shift):
+    """The piece moved as a whole; a search asks for the same neighbours for every pose."""
+    key = (id(piece), shift)
+    try:
+        _shifted.move_to_end(key)
+    except KeyError:
+        moved = replace(piece, pose=piece.pose.moved(shift),
+                        model_connectors=tuple(c.moved(shift) for c in piece.model_connectors))
+        _shifted[key] = piece, moved  # Holding the piece keeps its id from being reused.
+        if len(_shifted) > SHIFTED_PIECES:
+            _shifted.popitem(last=False)
+        return moved
+    return _shifted[key][1]
+
+
 def _groundless_candidates(info, pose, near, registry):
     """Keep the editor's virtual ground out of physical connector occupancy."""
     # FormBlocks _Index.occupy reserves sockets on virtual ground even
@@ -25,9 +45,7 @@ def _groundless_candidates(info, pose, near, registry):
     if any(abs(y - ground.HEIGHT) <= SNAP.mate_distance for y in ys):
         shift = (0, -20 * (1 + ceil((max(ys) - ground.HEIGHT) / 20)), 0)
         pose = pose.moved(shift)
-        near = [replace(piece, pose=piece.pose.moved(shift),
-                        model_connectors=tuple(c.moved(shift) for c in piece.model_connectors))
-                for piece in near]
+        near = [_moved(piece, shift) for piece in near]
     return candidates(info, pose, near, registry=registry, settings=SNAP)
 
 

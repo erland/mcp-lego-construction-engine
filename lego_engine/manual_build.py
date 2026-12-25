@@ -8,6 +8,7 @@ from math import isfinite
 from app.connect.spatial import placed_box
 
 from . import placement_search
+from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
 from .placement_search import SearchOptions
 from .placement_validation import PlacementFilter
@@ -42,7 +43,10 @@ def state(engine, model_id, *, owner):
                            'mesh': half['ldraw_id'] if p.joint_angle else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
                           for half in halves)
-        return {'revision': model.revision, 'pieces': pieces}
+        # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
+        frame = model.reference_frame
+        front = FRAME_AXES[frame.forward] if frame else (0, 0, -1)
+        return {'revision': model.revision, 'pieces': pieces, 'front': front}
 
 
 AXES = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}

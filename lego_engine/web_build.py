@@ -61,7 +61,13 @@ class ManualBuilder:
                 ('left', '← Vänster', 'Vänsterpil'), ('right', 'Höger →', 'Högerpil'),
                 ('away', '↑ Bort', 'Uppil'), ('near', '↓ Närmare', 'Nedpil'),
                 ('up', 'Upp', 'Page Up'), ('down', 'Ner', 'Page Down'),
-                ('rotate', 'Rotera', 'R'), ('place', 'Montera', 'Enter'), ('cancel', 'Avbryt', 'Esc')))
+                ('rotateleft', '⟲ Vrid vänster', 'Skift+R'), ('rotateright', 'Vrid höger ⟳', 'R'),
+                ('tipup', 'Tippa upp', 'T'), ('tipdown', 'Tippa ner', 'Skift+T'),
+                ('place', 'Montera', 'Enter'), ('cancel', 'Avbryt', 'Esc')))
+        views = ''.join(
+            f'<button type="button" data-view="{view}" title="{key}">{label}</button>'
+            for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
+                                     ('right', 'Från höger', 4), ('top', 'Uppifrån', 5)))
         csrf = self.portal.csrf(request.cookies[SESSION_COOKIE])
         content = (
             f'<p><a href="{base}">← Modellen</a></p>'
@@ -73,11 +79,15 @@ class ManualBuilder:
             '<select id="part-category"><option value="">Alla kategorier</option></select>'
             '<label id="only-remaining" hidden><input type="checkbox" checked> Bara delar kvar</label></div>'
             '<p id="chosen" hidden><canvas></canvas><span></span></p>'
+            '<p id="part-busy" class="busy-note" role="status" hidden><span class="spinner"></span>Söker delar…</p>'
             '<div id="part-list"></div>'
             '<p><button type="button" id="part-more" hidden>Visa fler</button></p>'
             f'<label for="colour">Färg</label><select id="colour">{options}</select></section>'
             '<section class="panel viewer" aria-label="Byggvy">'
-            '<canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
+            '<div class="stage"><canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
+            '<p class="busy-note working" aria-hidden="true"><span class="spinner"></span>Arbetar…</p></div>'
+            f'<div class="viewer-bar"><div class="viewer-controls">{views}'
+            '<button type="button" data-action="reset" title="Home">Återställ vy</button></div></div>'
             '<div class="viewer-bar"><p id="build-status" role="status">Laddar…</p></div>'
             f'<div class="viewer-bar"><div class="viewer-controls">{buttons}</div></div>'
             '<div class="viewer-bar"><div class="viewer-controls">'
@@ -93,7 +103,7 @@ class ManualBuilder:
             '<button type="button" data-action="turnforward" title="." disabled>↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
             '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select>'
-            '<button type="button" data-action="reset">Återställ vy</button></div></div></section>'
+            '</div></div></section>'
             '<p>Välj del och färg och klicka på den del du vill bygga på. Dra för att vrida, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
             'har verifierat mekaniskt kan monteras.</p>'
