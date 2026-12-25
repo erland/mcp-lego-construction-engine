@@ -46,6 +46,11 @@ class ManualBuildTest(unittest.TestCase):
                     mesh = http.get(base+'/geometry?part=3001&color=4')
                     self.assertEqual(mesh.status_code, 200)
                     self.assertEqual(HEADER.unpack_from(mesh.content)[0], b'LEGO')
+                    # The edge lines follow the triangles: end points in pairs, three floats each.
+                    end = HEADER.size + 28*HEADER.unpack_from(mesh.content)[1]
+                    points = int.from_bytes(mesh.content[end:end+4], 'little')
+                    self.assertTrue(points and points % 2 == 0)
+                    self.assertEqual(len(mesh.content), end + 4 + 12*points)
                     self.assertEqual(http.get(base+'/geometry?part=3001&color=x').status_code, 400)
 
                     self.assertEqual(post('seed', 0, part='3001', color=4).json(), {'revision': 1})

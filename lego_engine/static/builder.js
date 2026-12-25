@@ -28,15 +28,16 @@
   const vs = `
     attribute vec3 position; attribute vec3 normal; attribute vec4 colour;
     uniform mat3 turn; uniform vec3 offset, center, right, up, back, scale;
+    uniform float lift;  // Draws edge lines just in front of their faces.
     varying vec3 vNormal; varying vec3 vColor;
     void main() {
       vec3 p = turn * position + offset - center;
-      gl_Position = vec4(dot(p, right)*scale.x, dot(p, up)*scale.y, -dot(p, back)*scale.z, 1.0);
+      gl_Position = vec4(dot(p, right)*scale.x, dot(p, up)*scale.y, -(dot(p, back) + lift)*scale.z, 1.0);
       vNormal = turn * normal; vColor = colour.rgb;
     }`;
   const fs = `
     precision mediump float;
-    uniform float ghost;
+    uniform float ghost, line;
     varying vec3 vNormal; varying vec3 vColor;
     void main() {
       vec3 n = normalize(vNormal);
@@ -46,7 +47,10 @@
       // 1 is a proposed or moving part (cyan), 2 the marked part (orange, opaque).
       bool marked = ghost > 1.5;
       vec3 c = marked ? mix(vColor, vec3(1.0, 0.62, 0.0), 0.8) : mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
-      gl_FragColor = vec4(c * light, marked ? 1.0 : 1.0 - 0.25 * ghost);
+      vec3 shade = c * light;
+      // Edge lines are darker than a light surface and lighter than a dark one.
+      if (line > 0.5) shade = dot(shade, vec3(0.3, 0.6, 0.1)) > 0.35 ? shade * 0.45 : mix(shade, vec3(0.85), 0.55);
+      gl_FragColor = vec4(shade, marked ? 1.0 : 1.0 - 0.25 * ghost);
     }`;
   function shader(type, source) {
     const s = gl.createShader(type);
@@ -61,7 +65,7 @@
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { say("3D-visningen kunde inte starta."); return; }
   gl.useProgram(program);
-  const uniforms = Object.fromEntries(["turn", "offset", "center", "right", "up", "back", "scale", "ghost"]
+  const uniforms = Object.fromEntries(["turn", "offset", "center", "right", "up", "back", "scale", "ghost", "line", "lift"]
     .map(name => [name, gl.getUniformLocation(program, name)]));
   const attributes = ["position", "normal", "colour"].map(name => gl.getAttribLocation(program, name));
   attributes.forEach(location => gl.enableVertexAttribArray(location));
@@ -112,7 +116,22 @@
     gl.uniformMatrix3fv(uniforms.turn, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
     gl.uniform3fv(uniforms.offset, instance.offset);
     gl.uniform1f(uniforms.ghost, Number(style || 0));
+    gl.uniform1f(uniforms.line, 0);
+    gl.uniform1f(uniforms.lift, 0);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    if (!mesh.lines) return;
+    // The lines have positions only; one colour and normal serve them all.
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.lineBuffer);
+    gl.vertexAttribPointer(attributes[0], 3, gl.FLOAT, false, 0, 0);
+    gl.disableVertexAttribArray(attributes[1]);
+    gl.disableVertexAttribArray(attributes[2]);
+    gl.vertexAttrib3f(attributes[1], 0, 1, 0);
+    gl.vertexAttrib4f(attributes[2], ...mesh.tint);
+    gl.uniform1f(uniforms.line, 1);
+    gl.uniform1f(uniforms.lift, 0.6);
+    gl.drawArrays(gl.LINES, 0, mesh.lines);
+    gl.enableVertexAttribArray(attributes[1]);
+    gl.enableVertexAttribArray(attributes[2]);
   }
   const followers = () => alone.checked ? [] : carried;
   // A piece as the pending change shows it: followers move rigidly with the part.
@@ -416,14 +435,20 @@
       const response = await call(`/geometry?${new URLSearchParams({part, color: colour})}`);
       const bytes = await response.arrayBuffer(), data = new DataView(bytes);
       const count = data.getUint32(4, true);
-      if (data.getUint32(0, false) !== 0x4c45474f || bytes.byteLength !== 32 + 28*count) throw new Error("Ogiltig geometri.");
+      const end = 32 + 28*count;  // The edge lines follow the triangles.
+      const lines = bytes.byteLength >= end + 4 ? data.getUint32(end, true) : 0;
+      if (data.getUint32(0, false) !== 0x4c45474f || bytes.byteLength !== end + 4 + 12*lines) throw new Error("Ogiltig geometri.");
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bytes, 32), gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bytes, 32, 28*count), gl.STATIC_DRAW);
+      const lineBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bytes, end + 4), gl.STATIC_DRAW);
+      const tint = count ? Array.from(new Uint8Array(bytes, 56, 4), v => v / 255) : [0, 0, 0, 1];
       const positions = new Float32Array(count * 3);
       for (let i = 0; i < count; i++)
         for (let k = 0; k < 3; k++) positions[3*i+k] = data.getFloat32(32 + 28*i + 4*k, true);
-      return {buffer, count, positions,
+      return {buffer, count, positions, lineBuffer, lines, tint,
         lo: [8, 12, 16].map(i => data.getFloat32(i, true)), hi: [20, 24, 28].map(i => data.getFloat32(i, true))};
     })().catch(error => { meshes.delete(key); throw error; }));
     return meshes.get(key);

@@ -5,9 +5,12 @@ ordinary add_part, so this module adds no mechanical rules of its own.
 """
 from dataclasses import replace
 from math import isfinite
+import struct
 
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
+from app.mesh.flatten import part_mesh
+import numpy as np
 
 from . import model_edits, placement_search, swing
 from .joint_graph import Graph
@@ -140,7 +143,10 @@ def recolour(engine, model_id, expected_revision, instance_id, color, *, owner):
 
 
 def geometry(engine, model_id, part_id, color, *, owner):
-    """One part at the origin in the binary preview format."""
+    """One part at the origin: the binary preview format, then its edge lines.
+
+    The lines are a count of end points followed by their float32 coordinates.
+    """
     with engine.lock:
         model = engine._model(model_id, owner=owner)
         part = engine._catalog_part(model, part_id)
@@ -150,7 +156,10 @@ def geometry(engine, model_id, part_id, color, *, owner):
         ldraw_id = part.ldraw_id
     piece = {'ldraw_id': ldraw_id, 'color': color, 'position_ldu': (0, 0, 0),
              'rotation_ldraw': (1, 0, 0, 0, 1, 0, 0, 0, 1)}
-    return preview_snapshot(engine, {'pieces': [piece]})
+    body = preview_snapshot(engine, {'pieces': [piece]})
+    # LDraw's drawn edges show studs and tubes also seen straight from above or below.
+    edges = np.asarray(part_mesh(engine.mechanics.library, ldraw_id).edges, dtype='<f4').reshape(-1, 3)
+    return body + struct.pack('<I', len(edges)) + edges.tobytes()
 
 
 def placements(engine, model_id, expected_revision, part_id, color, point, *, owner):
