@@ -14,6 +14,8 @@ from .legacy_variants import legacy_variant_reference
 from .assembly_inventory import add_assembly_evidence, assembly_reference
 
 PREFIX = 'rebrickable:'
+# An earlier mould of the same element, reviewed by hand where LDraw draws only that one.
+PREVIOUS_MOLDS = {'49151': '18352', '65746': '48496'}
 
 
 class CatalogUnavailableError(ValueError):
@@ -22,6 +24,14 @@ class CatalogUnavailableError(ValueError):
 
 def source_id(part_id):
     return part_id[len(PREFIX):] if fullmatch(r'rebrickable:[a-z0-9][a-z0-9_-]{0,79}', part_id) else None
+
+
+def _previous_mold(mechanics, identifier):
+    target = PREVIOUS_MOLDS.get(identifier)
+    if target is None or not mechanics.capabilities(target):
+        return None
+    return {'method': 'reviewed_previous_mold', 'ldraw_id': target, 'source_id': identifier,
+            'geometry_equivalence': 'not_verified'}
 
 
 def resolve_mold_references(mechanics, identifiers, *, database=None):
@@ -81,7 +91,8 @@ def resolve_mold_references(mechanics, identifiers, *, database=None):
         key = PREFIX + identifier
         if key in result:
             continue
-        evidence = (print_reference(mechanics, identifier, details, parent_evidence)
+        evidence = (_previous_mold(mechanics, identifier)
+                    or print_reference(mechanics, identifier, details, parent_evidence)
                     or legacy_variant_reference(mechanics,identifier,details)
                     or design_variant_reference(mechanics,identifier,details['design_ids']))
         if evidence:

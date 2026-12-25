@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+from lego_engine import mold_inventory
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 
@@ -48,6 +49,12 @@ class TechnicPrimitivesTest(unittest.TestCase):
         for base, part in (('32524', '61184'), ('56145', '61481'), ('61481', '56145')):
             self.assertTrue(self.places(base, part), f'{part} on {base}')
         self.assertEqual(self.kinds('61481'), Counter(tyre_bore=1))
+
+    def test_previous_mold_stands_in_as_an_approximation(self):
+        for part, earlier in (('49151', '18352'), ('65746', '48496')):
+            reference = mold_inventory._previous_mold(self.mechanics, part)
+            self.assertEqual((reference['ldraw_id'], reference['method']), (earlier, 'reviewed_previous_mold'))
+        self.assertIsNone(mold_inventory._previous_mold(self.mechanics, '3001'))
 
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)

@@ -99,3 +99,5 @@ fälgen det sitter på i LDraws färdiga hjul. När en axel
 sitter exakt i ett hål bortser kollisionskontrollen från det material som
 voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Kuggarnas
 ingrepp och rörelse kontrolleras inte.
+49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
+gjutningar 18352 och 48496.
