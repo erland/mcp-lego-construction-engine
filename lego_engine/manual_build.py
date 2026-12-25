@@ -227,7 +227,8 @@ def move_placements(engine, model_id, expected_revision, instance_id, point, *, 
         return _around(engine, model_id, without, piece.part_id, piece.color, point)
 
 
-def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False, owner):
+def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False,
+         dry_run=False, owner):
     _finite(position, 3)
     _finite(rotation, 9)
     rows = [rotation[i:i + 3] for i in (0, 3, 6)]
@@ -242,7 +243,8 @@ def move(engine, model_id, expected_revision, instance_id, position, rotation, *
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         _lifted(model, instance_id, alone)
         result = engine.move_part(model_id, expected_revision, instance_id,
-                                  Pose.from_ldraw(position, rotation), alone=alone, owner=owner)
+                                  Pose.from_ldraw(position, rotation), alone=alone,
+                                  dry_run=dry_run, owner=owner)
     if not result['valid']:
         raise ValueError('Delarna kan inte sitta så: något krockar eller skulle hamna i luften.')
     return result

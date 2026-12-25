@@ -187,6 +187,11 @@ class ManualBuildTest(unittest.TestCase):
                                                       alone=alone, owner='alice')
                 spot = next(c for c in places['candidates']
                             if tuple(c['position']) == (20.0, -24.0, 0.0) and c['rotation'][0] == 1)
+                # A dry run only answers whether it would fit.
+                tried = manual_build.move(engine, model, revision, brick, list(spot['position']),
+                                          list(spot['rotation']), alone=alone, dry_run=True, owner='alice')
+                self.assertEqual((tried['valid'], tried['applied'], tried['revision']), (True, False, revision))
+                self.assertEqual(positions(), start)
                 return manual_build.move(engine, model, revision, brick, list(spot['position']),
                                          list(spot['rotation']), alone=alone, owner='alice')
 

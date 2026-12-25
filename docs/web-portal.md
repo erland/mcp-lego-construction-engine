@@ -48,7 +48,7 @@ första delen**.
 
 Byggsidan fyller skärmen. Dellistan ligger till höger om vyn, eller under den
 på en stående mobil eller smal platta, där **Delar** fäller ihop den. Verktygen
-ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med statusraden under,
+ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med **Vy ▾** och statusraden under,
 uppe till höger **Pipett**, ångra (↶) och hjälp (?), och därunder **Montera**/
 **Avbryt** för ett förslag. Flyttknapparna ligger nere till höger, vrid (⟲ ⟳) och
 tippa (⤴ ⤵) nere till vänster, och de visas bara när de går att använda. I
@@ -73,7 +73,7 @@ studs ligger delen kvar.
 | Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
-| Lämna ändringsläget | Bygg | Esc |
+| Lämna ändringsläget | Bygg | Esc (när inget är ändrat) |
 
 Byggvyn har två lägen, **Bygg** och **Ändra del**, och visar bara det valda
 lägets verktyg; dellistan syns i byggläget.
@@ -85,8 +85,13 @@ tar pipetten eller går tillbaka till modellen. Ett klick på förslaget självt
 bort förslaget utan att montera. Stängs fliken går förslaget förlorat.
 
 I ändringsläget klickar du på en monterad del. Samma knappar och tangenter som
-när du bygger flyttar, vrider och tippar den, och varje steg sparas direkt. Ett
-annat färgval byter färg direkt. **Vrid led** går att välja när delen har en
+när du bygger flyttar, vrider och tippar den. Flytt och färgbyte visas först
+bara som förhandsvisning: **Montera** (eller Enter) sparar, **Avbryt** (Esc
+eller ångra) går tillbaka till hur delen var. Går du vidare, till en annan del,
+till **Bygg**, till **Vrid led** eller till modellen, sparas ändringen.
+**Ta bort** och ledvridning sparas direkt.
+
+**Vrid led** går att välja när delen har en
 egen led eller själv kan vridas mot en annan del utan att modellens första del
 följer med; kan den vridas mot flera klickar du på den andra delen.
 
@@ -104,7 +109,7 @@ ihop efteråt. Lägen där något krockar eller hamnar i luften hoppas över.
 En del kan bara tas bort när allt annat fortfarande sitter ihop utan den;
 annars säger vyn vilken del som skulle hamna i luften. Delar i en monterad
 delmodell lossas via MCP, och en del med egen vinklad led vrids tillbaka före
-flytt. Ångra återställer borttagning, flytt och färgbyte.
+flytt. Ångra återställer en sparad borttagning, flytt eller färgbyte.
 
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
 vridning eller tippning går till ett halvt varv om ett kvarts varv inte går
@@ -122,17 +127,17 @@ valda eller lagerförda färgen; bilderna ritas i webbläsaren ur samma geometri
 som byggvyn. **Pipett** (tangent I) väljer del och färg genom att klicka på en
 redan monterad del.
 
-**Framifrån**, **Bakifrån**, **Från vänster**, **Från höger** och
-**Uppifrån** (tangent 1–5) visar hela modellen rakt från det hållet. Framsidan
-är modellens `forward` om en referensram är satt, annars LDraws −Z.
-**Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
+Menyn **Vy ▾** har **Framifrån**, **Bakifrån**, **Från vänster**, **Från
+höger**, **Uppifrån** och **Underifrån** (tangent 1–6), som visar hela modellen
+rakt från det hållet. Framsidan är modellens `forward` om en referensram är
+satt, annars LDraws −Z. **Återställ vy** (Home) går tillbaka till den sneda vyn. Medan en sökning
 eller ändring pågår visas **Arbetar…** över byggvyn.
 
 Förslagen kommer från samma placeringssökning, inventory- och
 revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
 monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras
 manuellt heller. Sökningen täcker ett litet område kring klicket (högst 256
-förslag och 768 mekaniska kontroller); vyn säger till om allt inte hann
+förslag och 384 mekaniska kontroller); vyn säger till om allt inte hann
 prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
 
 **Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en

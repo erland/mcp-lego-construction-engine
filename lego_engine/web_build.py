@@ -66,6 +66,11 @@ class ManualBuilder:
         moves = keys(('away', '↑', 'Bort', 'Uppil'), ('left', '←', 'Vänster', 'Vänsterpil'),
                      ('right', '→', 'Höger', 'Högerpil'), ('near', '↓', 'Närmare', 'Nedpil'),
                      ('up', 'Upp', 'Upp', 'Page Up'), ('down', 'Ner', 'Ner', 'Page Down'))
+        views = ''.join(
+            f'<button type="button" data-view="{view}" title="{key}">{label}</button>'
+            for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
+                                     ('right', 'Från höger', 4), ('top', 'Uppifrån', 5),
+                                     ('bottom', 'Underifrån', 6)))
         overlay = (
             f'<div id="move-bar"><div class="pad turn">{turns}</div><div class="pad move">{moves}</div></div>'
             '<div class="pad modes" role="group" aria-label="Läge">'
@@ -76,25 +81,24 @@ class ManualBuilder:
             '<button type="button" data-action="pick" data-mode="build" aria-pressed="false" title="I">Pipett</button>'
             '<button type="button" data-action="undo" aria-label="Ångra senaste" title="Ångra senaste (Ctrl+Z)" '
             'disabled>↶</button>'
-            '<details class="help"><summary aria-label="Hjälp" title="Hjälp">?</summary>'
-            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget monteras när du går vidare. '
+            '<details class="menu help"><summary aria-label="Hjälp" title="Hjälp">?</summary>'
+            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. Endast placeringar som motorn '
             'har verifierat mekaniskt kan monteras.</p></details></div>'
-            '<div class="pad tools" data-mode="build">'
+            '<div class="pad tools">'
             '<button type="button" data-action="seed" hidden>Montera första delen</button>'
             '<button type="button" data-action="place" title="Enter" disabled>✓ Montera</button>'
             '<button type="button" data-action="cancel" title="Esc" disabled>✕ Avbryt</button></div>'
+            '<div class="pad view"><details class="menu" id="view-menu"><summary title="Byt vy">Vy ▾</summary>'
+            f'<div class="choices">{views}<button type="button" data-action="reset" title="Home">Återställ vy</button>'
+            '</div></details></div>'
             '<p id="build-status" role="status">Laddar…</p>'
             '<div class="pad joint" id="joint-bar" hidden>'
             '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
             '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
             '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>')
-        views = ''.join(
-            f'<button type="button" data-view="{view}" title="{key}">{label}</button>'
-            for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
-                                     ('right', 'Från höger', 4), ('top', 'Uppifrån', 5)))
         csrf = self.portal.csrf(request.cookies[SESSION_COOKIE])
         title = 'Bygg: ' + self.portal.title(model)
         content = (
@@ -109,9 +113,7 @@ class ManualBuilder:
             '<select id="piece-colour" aria-label="Färg" title="Färg" disabled></select>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
-            '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div>'
-            f'<div class="viewer-bar views"><div class="viewer-controls">{views}'
-            '<button type="button" data-action="reset" title="Home">Återställ vy</button></div></div></section>'
+            '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div></section>'
             '<section class="panel" id="part-panel">'
             '<button type="button" id="part-fold" aria-expanded="true">Delar ▾</button>'
             '<div class="actions search"><input id="part-query" type="text" maxlength="80" aria-label="Del" '
@@ -220,7 +222,7 @@ class ManualBuilder:
                 result = manual_build.move(self.engine, model_id, revision, field('piece'),
                     [float(v) for v in field('position').split(',')],
                     [float(v) for v in field('rotation').split(',')],
-                    alone=field('alone') == '1', owner=owner)
+                    alone=field('alone') == '1', dry_run=form.get('dry_run') == ['1'], owner=owner)
             elif action == 'remove':
                 result = manual_build.remove(self.engine, model_id, revision, field('piece'), owner=owner)
             elif action == 'colour':
