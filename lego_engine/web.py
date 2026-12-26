@@ -54,6 +54,23 @@ h1{font-size:clamp(1.6rem,4vw,2.25rem);line-height:1.15;letter-spacing:-.035em;m
 a{color:#185b77}a:focus-visible,button:focus-visible{outline:3px solid #eaaa39;outline-offset:3px}
 button,.button{font:inherit;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;background:#235c72;color:#fff;text-decoration:none;display:inline-block;font-weight:650}
 button:disabled{opacity:.55;cursor:not-allowed}
+button.secondary,.button.secondary,.button.danger-link{background:#fff;color:#235c72;box-shadow:inset 0 0 0 1px #aeb8bf}
+.button.danger-link{color:#a22d36;box-shadow:inset 0 0 0 1px #a22d36}
+.menubar{display:flex;align-items:center;gap:4px;margin:0 auto 0 8px;font-weight:650}
+.menubar a,.menubar summary{display:flex;align-items:center;min-height:36px;padding:0 10px;border-radius:8px;color:#fff;text-decoration:none;cursor:pointer;white-space:nowrap;font-size:.95rem}
+.menubar summary{list-style:none}.menubar summary::-webkit-details-marker{display:none}
+.menubar a[aria-current]{background:rgba(255,255,255,.18)}
+.menubar .tools{position:relative;font-size:1rem;color:inherit}
+.menubar .tools div{position:absolute;left:0;top:40px;z-index:5;padding:6px;border-radius:8px;background:#152c3a;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+@media(max-width:640px){.menubar{order:3;width:100%;margin:0}.account span{display:none}.workbench .menubar{display:none}}
+/* A finger needs more room than a pointer. */
+@media(pointer:coarse){button,.button,select,input[type=text],summary,.menubar a,.menubar summary{min-height:44px}
+.button{display:inline-flex;align-items:center}details:not(.menu):not(.tools)>summary{padding:10px 0}
+.brand,.bench-title a{padding:10px 0}.bench-title a{margin:-10px 0}
+label:has(input[type=radio]),label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px}
+input[type=radio],input[type=checkbox]{width:22px;height:22px;flex:none}
+/* The build page has no height to spare. */
+.workbench header button,#part-fold{min-height:36px}}
 header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .login,.empty{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:28px;max-width:520px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
@@ -68,7 +85,7 @@ select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf
 .support-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:16px 0;background:#e1e4e6}.support-likely_supported{background:#21834c}.support-approximate{background:#4684ba}.support-partial{background:#d79b25}.support-unsupported{background:#bd3434}.support-unknown{background:#9299a3}
 .metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
-label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
+label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}
 [hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}.busy-note{display:flex;align-items:center;gap:8px;font-weight:600}.busy-note[hidden]{display:none}.spinner{width:18px;height:18px;flex:none;border:3px solid #c5d5db;border-top-color:#235c72;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.stage{position:relative}.stage .working{display:none;position:absolute;top:10px;left:10px;margin:0;padding:8px 12px;border-radius:8px;background:#fffffff0;pointer-events:none}.is-working .stage .working{display:flex}.is-working #build-canvas{cursor:progress}#builder [hidden]{display:none!important}.modes button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer #edited canvas{width:48px;height:48px;flex:none}#edited{display:flex;align-items:center;gap:8px;width:100%;margin:0;font-weight:600}#part-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;max-height:340px;overflow:auto;margin:12px 0}#part-list button{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;overflow-wrap:anywhere}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}#chosen{display:flex;align-items:center;gap:10px}#chosen[hidden]{display:none}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}#alone,#only-remaining{font-weight:400;margin:0}
 .viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
 .pad{position:absolute;display:flex;gap:4px;pointer-events:none}
@@ -137,8 +154,22 @@ table.lots td{vertical-align:middle;white-space:normal}.lot-picture{display:bloc
 .swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #aeb8bf;margin-right:6px;vertical-align:-2px}
 details{font-size:.85rem;color:#546475}summary{cursor:pointer}.lot-filter label{display:inline;font-weight:400;margin:0}
 @media(max-width:480px){table.lots{font-size:.85rem}table.lots th,table.lots td{padding:8px 3px;white-space:normal}.lot-picture{width:48px;height:36px}.panel:has(table.lots){padding:12px}}
-@media(max-width:480px){main{padding-top:24px}.account{width:100%;justify-content:space-between}}
+@media(max-width:480px){main{padding-top:24px}}
 """
+
+
+MENU = (('/', 'Modeller', 'Mina modeller'), ('/new', 'Ny modell', 'Ny modell'))
+TOOLS = (('/coverage', 'Täckningsanalys'), ('/catalog', 'Rebrickable-katalog'))
+
+
+def menu(title):
+    """The same way around on every page; only signed-in pages have it."""
+    def link(href, label, current):
+        return f'<a href="{href}"{" aria-current=\"page\"" if current else ""}>{label}</a>'
+    tools = ''.join(link(href, label, title == label) for href, label in TOOLS)
+    return ('<nav class="menubar" aria-label="Huvudmeny">'
+            + ''.join(link(href, label, title == heading) for href, label, heading in MENU)
+            + f'<details class="tools"><summary>Verktyg ▾</summary><div>{tools}</div></details></nav>')
 
 
 def page(title, content, account='', status=200, *, viewer=False, thumbnails=False, lots=False, forms=False,
@@ -150,7 +181,7 @@ def page(title, content, account='', status=200, *, viewer=False, thumbnails=Fal
         + ('<body class="workbench">' if workbench else '<body>') +
         '<header><a class="brand" href="/">LEGO Construction Engine</a>'
         # A workbench fills the screen and places its own heading.
-        f'{account}</header><main>' + ('' if workbench else f'<h1>{escape(title)}</h1>') + f'{content}</main>'
+        f'{menu(title) if account else ""}{account}</header><main>' + ('' if workbench else f'<h1>{escape(title)}</h1>') + f'{content}</main>'
         + ('<script src="/static/viewer.js" defer></script>' if viewer else '')
         + ('<script src="/static/inventory.js" defer></script>' if lots else '')
         + ('<script src="/static/forms.js" defer></script>' if forms else '') + '</body></html>',
@@ -325,7 +356,6 @@ class Portal:
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
         content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + content
-        content = '<p><a href="/coverage">Täckningsanalys</a> · <a href="/catalog">Rebrickable-katalog</a></p>' + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
     async def catalog(self, request: Request):
@@ -364,9 +394,8 @@ class Portal:
                    f'<form class="actions" method="post" action="/catalog/refresh">'
                    f'<input type="hidden" name="csrf" value="{csrf}">'
                    f'<button type="submit" name="action" value="download"{disabled}>Uppdatera katalog</button>'
-                   f'<button type="submit" name="action" value="cached"{cached_disabled}>Importera om sparade CSV-filer</button>'
-                   '<a href="/catalog">Ladda om status</a></form></section>'
-                   '<p><a href="/">Till modellöversikten</a></p>')
+                   f'<button type="submit" class="secondary" name="action" value="cached"{cached_disabled}>Importera om sparade CSV-filer</button>'
+                   '<a class="button secondary" href="/catalog">Ladda om status</a></form></section>')
         return page('Rebrickable-katalog', content, self.account(request, identity[1]))
 
     async def refresh_catalog(self, request: Request):
@@ -568,28 +597,28 @@ class Portal:
         base = '/models/' + escape(model_id)
         revision_base = f'{base}/revisions/{revision}' if historical else base
         query = '' if historical else f'?revision={model["revision"]}'
-        history = (f'<a class="button" href="{base}/history">Versionshistorik</a>'
+        history = (f'<a class="button secondary" href="{base}/history">Versionshistorik</a>'
                    if self.engine.storage is not None else '')
         if historical:
             actions = (f'<a class="button" href="{base}">Visa aktuell modell</a>' + history
                        + f'<form method="post" action="{revision_base}/copy">{self.fields(request, revision)}'
-                       '<button type="submit">Skapa kopia från revision</button></form>'
-                       f'<a class="button" href="{revision_base}/restore">Återställ revision</a>')
+                       '<button type="submit" class="secondary">Skapa kopia från revision</button></form>'
+                       f'<a class="button secondary" href="{revision_base}/restore">Återställ revision</a>')
             edit = '<p>Historisk revision – skrivskyddad.</p>'
         else:
             fields = self.fields(request, model['revision'])
             name = escape(model['name'] or '', quote=True)
-            actions = (f'<a class="button" href="{base}/build">Bygg manuellt</a>'
-                       f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
-                       f'<a class="danger-link" href="{base}/delete">Radera modell</a>' + history)
+            actions = (f'<a class="button" href="{base}/build">Bygg</a>'
+                       f'<form method="post" action="{base}/duplicate">{fields}<button type="submit" class="secondary">Duplicera</button></form>'
+                       f'<a class="button danger-link" href="{base}/delete">Radera modell</a>' + history)
             edit = (f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
                     f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
-                    '<button type="submit">Spara namn</button></div></form></section>')
+                    '<button type="submit" class="secondary">Spara namn</button></div></form></section>')
         if model['piece_count']:
-            actions = f'<a class="button" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
+            actions = f'<a class="button secondary" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
         stock = model['inventory']
         if stock is not None and not stock and not rows:
-            inventory = '<p>Tomt inventory.</p>'
+            inventory = '<p>Inga delar att bygga med.</p>'
         else:
             inventory = (('<p>Obegränsat antal.</p>' if stock is None else '')
                          + web_inventory.table(rows, stock=stock is not None))
@@ -603,11 +632,11 @@ class Portal:
         if model.get('draft_origin'):
             draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
                      'Monterade kopior visas i respektive huvudmodell och ändras oberoende av utkastet.</p>')
-        content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>{draft}'
+        content = (f'<code>{escape(model_id)}</code>{draft}'
                    f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
                    f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
                    f'{viewer}<div class="actions">{actions}</div>{edit}'
-                   f'{groups}<section class="panel"><h2>Inventory</h2>{inventory}</section>')
+                   f'{groups}<section class="panel"><h2>Delar</h2>{inventory}</section>')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer), lots=True)
 
     @staticmethod
@@ -818,11 +847,11 @@ class Portal:
                    f'från revision {revision} ({source["piece_count"]} delar)?</p>'
                    f'<p>Aktuell revision {current["revision"]} ({current["piece_count"]} delar) '
                    'ersätts av en ny revision. Alla tidigare revisioner bevaras, inklusive den nuvarande. '
-                   'Modellnamn, delar, inventory och andra sparade inställningar återställs.</p>'
+                   'Modellnamn, dellista och andra sparade inställningar återställs.</p>'
                    f'<form class="actions" method="post" action="{base}/revisions/{revision}/restore">'
                    f'{self.fields(request, current["revision"])}'
                    '<button type="submit">Bekräfta återställning</button>'
-                   f'<a href="{base}/revisions/{revision}">Avbryt</a></form></section>')
+                   f'<a class="button secondary" href="{base}/revisions/{revision}">Avbryt</a></form></section>')
         return page('Återställ revision', content, self.account(request, identity[1]))
 
     async def change_revision(self, request: Request):
@@ -869,7 +898,7 @@ class Portal:
                    f'<form class="actions" method="post" action="/models/{escape(model_id)}/delete">'
                    f'{self.fields(request, model["revision"])}'
                    f'<button type="submit" class="danger">Radera permanent</button>'
-                   f'<a href="/models/{escape(model_id)}">Avbryt</a></form></section>')
+                   f'<a class="button secondary" href="/models/{escape(model_id)}">Avbryt</a></form></section>')
         return page('Radera modell', content, self.account(request, identity[1]))
 
     async def read_form(self, request, *, max_bytes=4096):

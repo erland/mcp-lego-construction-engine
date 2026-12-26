@@ -237,7 +237,7 @@
             ? `${colourName(row.code)} · nuvarande` : `${colourName(row.code)} · ${row.remaining} kvar`]);
     if (current !== undefined && !rows.some(([code]) => code === wanted)) rows.push([wanted, swatch(wanted)]);
     menu.replaceChildren(...rows.map(([code, label]) => new Option(label, code)));
-    if (!rows.length) menu.add(new Option("Slut i inventory", ""));
+    if (!rows.length) menu.add(new Option("Slut i dellistan", ""));
     menu.value = rows.some(([code]) => code === wanted) ? wanted : menu.options[0].value;
     menu.disabled = !menu.value;
   }
@@ -511,7 +511,7 @@
     const geometry = await mesh(selected, colourSelect.value);
     const result = await search(hit.point);
     if (!pool.size) {
-      say(result.reason === "inventory" ? "Delen är slut i inventory." : "Ingen verifierad placering just där.");
+      say(result.reason === "inventory" ? "Delen är slut i dellistan." : "Ingen verifierad placering just där.");
       return;
     }
     // Prefer the side of the surface that was clicked.

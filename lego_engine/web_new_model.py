@@ -53,8 +53,7 @@ class NewModel:
             f'{" checked" if values.get("spares") else ""}> Ta med reservdelar</label>'
             f'{radio("unlimited", "Alla delar, obegränsat antal")}'
             '<p><button type="submit">Skapa modell</button></p>'
-            f'{busy_note("Arbetar… Att hämta ett sets delar kan ta en stund.")}</form></section>'
-            '<p><a href="/">Till modellöversikten</a></p>')
+            f'{busy_note("Arbetar… Att hämta ett sets delar kan ta en stund.")}</form></section>')
         return page('Ny modell', content, self.portal.account(request, email), status=status, forms=True)
 
     async def form(self, request: Request):

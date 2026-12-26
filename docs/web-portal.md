@@ -2,7 +2,9 @@
 
 ## Privat webbportal
 
-Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer och inventory.
+Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer och dellista.
+
+Sidhuvudet har samma meny på alla inloggade sidor: **Modeller**, **Ny modell** och **Verktyg** (täckningsanalys och Rebrickable-katalogen). Byggsidan döljer menyn på smala skärmar. Knappar finns i tre utföranden: huvudåtgärd (fylld), övrig (vit) och farlig (röd). På pekskärm är knappar, fält och val minst 44 pixlar höga.
 
 Webbinloggningen har en separat, säker HttpOnly-cookie; den kan inte användas som MCP-bearer-token. Med PostgreSQL lagras webbsessionen som en hash, med högst sju dagars giltighet, och överlever omdeployment. Allowlistan kontrolleras även för befintliga webbsessioner. Utloggning återkallar webbsessionen men ändrar inte MCP-inloggningen. Pågående Google-inloggningar behöver startas om om processen avbryts. Utan PostgreSQL är webbsessioner tillfälliga.
 
@@ -20,7 +22,7 @@ Utan namn får en setmodell setets namn. Utelämnas delar, eller används liknan
 geometri, visas det först och modellen skapas när du bekräftar. Setval kräver
 att Rebrickable-katalogen är nedladdad på katalogsidan.
 
-## Inventory
+## Delar
 
 Modellsidan har en enda tabell med en rad per del och färg: bild, delnummer och
 namn, färg, antal **I modellen** och, när lagret är ändligt, antal **Kvar**.
@@ -40,7 +42,7 @@ de senaste 1024 i minnet.
 
 ## Manuell byggning
 
-**Bygg manuellt** på en modells detaljsida (inte historiska revisioner)
+**Bygg** på en modells detaljsida (inte historiska revisioner)
 öppnar en byggvy. Sök fram en del, välj färg och klicka på den monterade
 del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
 verifierade placering. En tom modell får sin första del med **Montera
