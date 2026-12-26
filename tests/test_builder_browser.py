@@ -254,6 +254,23 @@ class BuilderBrowserTest(unittest.TestCase):
         key('b')
         self.expect(self.button('Bygg')).to_have_attribute('aria-pressed', 'true')
 
+    def test_arrow_keys_move_the_marked_part(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.mark_top_part(model)
+        canvas = self.page.locator('#build-canvas')
+
+        def key(name):
+            self.page.keyboard.press(name)
+            self.idle()
+
+        key('Shift+ArrowRight')  # With Shift the view turns instead.
+        self.assertIsNone(canvas.get_attribute('data-pending'))
+        self.view('Uppifrån')
+        key('ArrowRight')
+        self.assertEqual(canvas.get_attribute('data-pending'), '20,-24,0')
+        key('Enter')
+        self.assertIn(('3001', 1, (20, -24, 0)), self.pieces(model))
+
     def test_eyedropper_picks_part_and_colour(self):
         model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
         self.open(model)

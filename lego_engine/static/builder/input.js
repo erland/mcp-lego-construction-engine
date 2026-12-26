@@ -84,6 +84,7 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
   for (const event of ["pointercancel", "lostpointercapture"])
     canvas.addEventListener(event, e => { if (points.delete(e.pointerId) && grab) release(); });
   canvas.addEventListener("wheel", e => { e.preventDefault(); view.magnify(Math.exp(-e.deltaY*0.001)); }, {passive: false});
+  const usable = name => !button(name).disabled && !button(name).hidden && !button(name).closest("[hidden]");
   document.addEventListener("keydown", e => {
     const open = root.querySelector("details.menu[open]");
     if (e.key === "Escape" && open) { e.preventDefault(); open.open = false; return; }
@@ -91,8 +92,12 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
     let name = null;
     const arrows = {ArrowLeft: ["left", -24, 0], ArrowRight: ["right", 24, 0], ArrowUp: ["away", 0, -24], ArrowDown: ["near", 0, 24]};
     if (e.ctrlKey) { if (e.key.toLowerCase() === "z") name = "undo"; }
-    else if (arrows[e.key] && (!state.ghost || e.shiftKey)) { e.preventDefault(); view.orbit(arrows[e.key][1], arrows[e.key][2]); return; }
-    else if (arrows[e.key]) name = arrows[e.key][0];
+    else if (arrows[e.key]) {
+      // The arrows move the proposed or marked part; with Shift, or nothing to move, they turn the view.
+      const [move, dx, dy] = arrows[e.key];
+      if (e.shiftKey || !usable(move)) { e.preventDefault(); view.orbit(dx, dy); return; }
+      name = move;
+    }
     else if (e.key === "+" || e.key === "=") view.magnify(1.2);
     else if (e.key === "-") view.magnify(1/1.2);
     else if (/^[1-6]$/.test(e.key)) view.look(Object.keys(view.VIEWS)[e.key - 1]);
@@ -101,6 +106,6 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
     else if (e.key === "Escape" && editing()) name = state.pending ? "cancel" : "build";
     else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", b: "build", B: "build", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     // A tool of another mode is hidden and its key does nothing.
-    if (name && !button(name).disabled && !button(name).hidden && !button(name).closest("[hidden]")) { e.preventDefault(); run(actions[name]); }
+    if (name && usable(name)) { e.preventDefault(); run(actions[name]); }
   });
 }
