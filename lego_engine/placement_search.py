@@ -151,6 +151,29 @@ def _candidate_row(model, options, identified, option, contacts, connection_type
     return row
 
 
+def requested_positions(frame, options, diagnostic_target):
+    """LDraw positions the caller named, so that a long shaft also offers them."""
+    def from_frame(position):
+        if frame is None or position is None:
+            return None
+        found = list(frame.origin_ldu)
+        known = [False] * 3
+        for value, axis in zip(position, frame.vectors):
+            i = max(range(3), key=lambda i: abs(axis[i]))
+            if value is not None:
+                found[i] += value * axis[i]
+                known[i] = True
+        return tuple(v if k else None for v, k in zip(found, known))
+
+    raw, semantic, preference = options.placement_filter, options.frame_filter, options.position_preference
+    wanted = [raw.position_ldu if raw else None,
+              from_frame(semantic.position) if semantic else None,
+              preference.raw if preference else None,
+              from_frame(preference.semantic) if preference else None,
+              diagnostic_target.translation if diagnostic_target is not None else None]
+    return tuple(tuple(position) for position in wanted if position is not None)
+
+
 def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20, options=SearchOptions(), *,
            diagnostic_target=None, diagnostic_radius=40, pose_budget=None, proposal_budget=None,
            candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64):
@@ -209,7 +232,8 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
         nonlocal proposals_seen, proposal_budget_reached
         proposals = engine.mechanics.typed_proposals(
             engine._inventory_rules.geometry_id(model, part_id), anchors,
-            side_studs_only=options.side_studs_only, include_reverse=filters.top_anchor is None)
+            side_studs_only=options.side_studs_only, include_reverse=filters.top_anchor is None,
+            wanted=requested_positions(model.reference_frame, options, diagnostic_target))
         if proposal_limit is not None:
             # No uncounted look-ahead in a shared multi-part budget.
             proposals = islice(proposals, proposal_budget)

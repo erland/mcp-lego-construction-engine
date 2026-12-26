@@ -4,6 +4,7 @@ from typing import Annotated
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from ..connector_requirements import SubmodelConnectorRequirements
 from ..engine import PlacementFilter, PositionLDU, RotationLDraw
 from ..model_frame import FrameFilter
 
@@ -39,7 +40,9 @@ def register(context):
                                  rotation_ldraw: RotationLDraw | None = None,
                                  position_frame_ldu: PositionLDU | None = None,
                                  bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
-                                 quarter_turns_frame: list[int] | None = None) -> dict[str, object]:
+                                 quarter_turns_frame: list[int] | None = None,
+                                 connector_requirements: SubmodelConnectorRequirements | None = None
+                                 ) -> dict[str, object]:
         """Search rigid placements of an entire built draft (1–32 parts).
 
         model_id and anchor_id identify the parent model and mounted part;
@@ -51,6 +54,15 @@ def register(context):
         poses are checked for parent collision, internal/external contacts and
         remaining inventory, including nested groups. Incomplete searches do
         not prove there is no placement. Preview with preview_placements.
+
+        connector_requirements chooses exactly which connections must be made:
+        source_instance_id is a draft part, target_instance_id a parent part,
+        and the connector IDs and profile versions come from
+        inspect_model(include_connectors=true) on each of the two models.
+        source_connector_id (with source_profile_version) is optional. All
+        requirements must hold in the same pose, and contact with anchor_id is
+        still required. Approximate parts can be named; their connectors come
+        from the reference geometry and the result says it is approximate.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
                                             bounds_ldu, quarter_turns, rotation_ldraw)
@@ -59,7 +71,8 @@ def register(context):
             frame_filter = FrameFilter(position_frame_ldu, bounds_frame_ldu, quarter_turns_frame, position_tolerance_ldu)
         return engine.find_submodel_placements(model_id, expected_revision, submodel_id,
             submodel_revision, anchor_id, source_anchor_id=source_anchor_id,
-            placement_filter=placement_filter, frame_filter=frame_filter, limit=limit, owner=owner())
+            placement_filter=placement_filter, frame_filter=frame_filter, limit=limit, owner=owner(),
+            connector_requirements=connector_requirements)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def add_submodel(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:

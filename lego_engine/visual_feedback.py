@@ -26,10 +26,12 @@ class VisualSelection(BaseModel):
     focus_bounds_ldu: tuple[tuple[float,float,float],tuple[float,float,float]] | None = None
     highlight_recent: Annotated[int, Field(ge=0,le=MAX_HIGHLIGHTS)] = 0
     show_connectors: bool = False
+    number_holes_of: Annotated[str, Field(min_length=1, max_length=128)] | None = None
 
     def options(self):
         return dict(highlight_ids=self.highlight_instance_ids,hide_ids=self.hide_instance_ids,
-                    bounds=self.focus_bounds_ldu,recent=self.highlight_recent,show_connectors=self.show_connectors)
+                    bounds=self.focus_bounds_ldu,recent=self.highlight_recent,show_connectors=self.show_connectors,
+                    number_holes_of=self.number_holes_of)
 
 
 def row_geometry(row):
@@ -61,14 +63,24 @@ def reference_preview_notice(pieces):
             **({'rendered_decoration': 'omitted', 'decoration_omitted_count': omitted} if omitted else {})}
 
 
+def placed_index(engine, pieces):
+    index = SpatialHash()
+    for order, p in enumerate(pieces):
+        pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
+        index.put(engine.mechanics.placed(p['instance_id'], order, row_geometry(p), pose))
+    return index
+
+
 def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None, recent=0,
-                 show_connectors=False, new_pieces=(), dim=False, scope_ids=None):
+                 show_connectors=False, new_pieces=(), dim=False, scope_ids=None, number_holes_of=None):
     """Select whole instances intersecting the LDraw region (not a geometric cut)."""
     original = snapshot['pieces']
     known = {p['instance_id'] for p in original}
     scoped = original if scope_ids is None else [p for p in original if p['instance_id'] in scope_ids]
     selectable = {p['instance_id'] for p in scoped}
     highlight_ids, hide_ids = list(highlight_ids), list(hide_ids)
+    if number_holes_of is not None and (show_connectors or recent or set(highlight_ids) - {number_holes_of}):
+        raise ValueError('Number holes on one part alone, without connector markers or other highlights')
     if not 0 <= recent <= MAX_HIGHLIGHTS:
         raise ValueError('Recent highlight count must be 0–16')
     if recent:
@@ -106,6 +118,27 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         raise PreviewUnavailable('No visible pieces in the selected region')
     labels = []
     numbered = []
+    holes = []
+    if number_holes_of is not None:
+        # The only numbers in the picture are then the hole numbers.
+        highlight_ids = []
+        p = next((p for p in visible if p['instance_id'] == number_holes_of), None)
+        if p is None:
+            raise ValueError('The part to number holes on is not visible')
+        pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
+        info = engine.mechanics.info(row_geometry(p))
+        mounted = number_holes_of in known
+        profile = describe_profile(engine.mechanics, info, pose=pose, instance_id=number_holes_of,
+                                   index=placed_index(engine, original) if mounted else None,
+                                   approximate=bool(p.get('geometry_approximate')))
+        holes = sorted((c for c in profile['connectors'] if 'hole_number' in c), key=lambda c: c['hole_number'])
+        if not holes:
+            raise ValueError('That part has no known holes')
+        holes = holes[:MAX_NUMBERED_CONNECTORS]
+        lengths = {f'c{i+1}': c.length for i, c in enumerate(info.connectors)}
+        numbered = [[(TO_SCENE @ (np.array(c['position_ldu'])
+                                  + side * lengths[c['connector_id']] / 2 * np.array(c['axis_ldu']))).tolist()
+                     for side in (1, -1)] for c in holes]
     for i,ident in enumerate(highlight_ids,1):
         p = selected[ident]
         box = piece_bounds(engine,p)
@@ -119,17 +152,14 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
         targets = [selected[i] for i in highlight_ids]+additions
         if not targets:
             raise ValueError('Select highlighted instances to show known connectors')
-        index = SpatialHash()
-        for order, p in enumerate(original):
-            pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
-            index.put(engine.mechanics.placed(p['instance_id'], order, row_geometry(p), pose))
-        approximate = any(p.get('geometry_approximate') for p in original)
+        index = placed_index(engine, original)
         for p in targets:
             info = engine.mechanics.info(row_geometry(p))
             pose = Pose.from_ldraw(p['position_ldu'], p['rotation_ldraw'])
             mounted = p['instance_id'] in known
             profile = describe_profile(engine.mechanics, info, pose=pose, instance_id=p['instance_id'],
-                                       index=index if mounted else None, approximate=approximate)
+                                       index=index if mounted else None,
+                                       approximate=bool(p.get('geometry_approximate')))
             if profile['connector_metadata'] != 'identified':
                 unknown_connectors.append(p['instance_id'])
             total += profile['connector_count']
@@ -138,7 +168,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
                     row['marker_number'] = len(numbered)+len(connectors)+1 if len(connectors) < MAX_NUMBERED_CONNECTORS else None
                     connectors.append(row)
     mesh = preview_snapshot(engine,{'pieces':visible},solid_rgb=(173,180,185) if dim else None,
-                            highlight_ids=highlight_ids+[p['instance_id'] for p in additions if p.get('_highlight',True)])
+                            highlight_ids=highlight_ids+([number_holes_of] if number_holes_of else [])+[p['instance_id'] for p in additions if p.get('_highlight',True)])
     meta = {'labels':labels,'hidden_instance_ids':hide_ids,'focus_bounds_ldu':bounds,
             'visible_count':len(visible),'unknown_bounds':unknown,
             **reference_preview_notice(visible),
@@ -146,7 +176,9 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
                                   'part_id':p['part_id']} for i,p in enumerate(additions)],'connector_markers':connectors,
             'connector_markers_truncated':total>len(connectors),'unknown_connector_instances':unknown_connectors,
             'connector_labels_truncated':len(connectors)>MAX_NUMBERED_CONNECTORS,
-            'marker_legend':'Numbered x-ray instance and cyan connector-centre labels, not depth-tested.'}
+            **({'holes_of':number_holes_of,'hole_numbers':holes} if number_holes_of else {}),
+            'marker_legend':'The numbers are hole_number on the chosen part, not depth-tested.' if number_holes_of else
+                            'Numbered x-ray instance and cyan connector-centre labels, not depth-tested.'}
     markers = [(TO_SCENE @ np.array(c['position_ldu'])).tolist() for c in connectors]
     return mesh,meta,markers,numbered+markers[:MAX_NUMBERED_CONNECTORS]
 

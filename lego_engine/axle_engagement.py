@@ -197,3 +197,18 @@ def stations(shaft, part, neighbours):
             reach = other.length / 2 + half
             found += [along - reach, along + reach]
     return tuple(dict.fromkeys(round(d, 4) for d in found if -.001 <= d <= full + .001))
+
+
+def asked_distances(start, step, wanted):
+    """How far along a shaft each requested position lies.
+
+    start is the part's position at the shaft's end and step the unit
+    direction it slides. A wanted position may leave coordinates open (None).
+    """
+    found = []
+    for position in wanted:
+        known = [i for i in range(3) if position[i] is not None and abs(step[i]) > .5]
+        if known:
+            i = max(known, key=lambda i: abs(step[i]))
+            found.append((position[i] - start[i]) / step[i])
+    return tuple(dict.fromkeys(round(d, 4) for d in found))

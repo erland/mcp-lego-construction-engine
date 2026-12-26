@@ -404,7 +404,7 @@ class Mechanics:
                 reverse_poses.add(proposal.pose)
             yield proposal.pose
 
-    def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True):
+    def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, wanted=()):
         """Yield deduplicated poses in the original order with their first generation path."""
         anchors = tuple(anchors)
         # Placed connectors are rounded to .001 LDU, which would be baked into
@@ -508,7 +508,9 @@ class Mechanics:
                            if c.kind.endswith('hole'))
         for connector, ends in further:
             fixed_shaft = ends['shaft'] is ends['fixed']
-            stations = axle_engagement.stations(ends['shaft'], connector, neighbours if fixed_shaft else ())
+            stations = (axle_engagement.stations(ends['shaft'], connector, neighbours if fixed_shaft else ())
+                        + axle_engagement.asked_distances(
+                            ends['start'], scale(ends['shaft'].axis, ends['direction']), wanted))
             yield from self._along_shaft(stations, seen=seen, **ends)
 
     def _along_shaft(self, distances, *, seen, family, shaft, fixed, rotation, start, initial,

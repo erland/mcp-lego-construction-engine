@@ -245,6 +245,7 @@ De viktigaste funktionerna för en modellbyggare är:
 | --- | --- |
 | `list_model_revisions(model_id, limit=20, before_revision=null)` | Lista sparade revisioner från nyast till äldst, inklusive aktuell revision, namn, sparad tid och delantal. Använd sista revisionsnumret som nästa sidas exklusiva cursor. |
 | `inspect_model(model_id, historical_revision=12)` | Läs den sparade modellen, även med befintliga instans-/områdesfilter och kopplingsinspektion. |
+| `compare_model_revisions(model_id, from_revision=12, to_revision=19)` | Visa bara det som skiljer: tillagda, borttagna och ändrade delar (del, färg, läge, rotation, ledvinkel, delmodell och kontakter). Högst 128 rader per lista, totalerna står i `counts`. Passar efter ändringar i webbgränssnittet. |
 | `preview_model(model_id, historical_revision=12)` | PNG av en äldre revision med vanliga vyer och visuell selektion. |
 | `export_model(model_id, historical_revision=12)` | MPD, BOM och hash från historiskt tillstånd, med revisionsnummer i filnamnet. |
 | `copy_model_revision(model_id, source_revision=12)` | Skapa en oberoende modell på revision 0; originalet ändras inte. |

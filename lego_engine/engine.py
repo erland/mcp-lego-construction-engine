@@ -16,7 +16,7 @@ from .placement_intent import geometry
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw, PreparedPlacementFilters,
     mechanical_rejection, PositionPreference)
 from .placement_report import checks, quarter_turns
-from . import model_edits, placement_diagnosis, placement_search, symmetric_placement
+from . import model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
 
 
 class Engine:
@@ -127,6 +127,13 @@ class Engine:
     def list_model_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
         return self._registry.list_revisions(model_id, owner=owner, limit=limit, before_revision=before_revision)
 
+    def compare_model_revisions(self, model_id, from_revision, to_revision, *, owner=None):
+        with self.lock:
+            before, after = (self._registry.get_revision(model_id, revision, owner=owner)
+                             for revision in (from_revision, to_revision))
+            return {'model_id': model_id, 'from_revision': from_revision, 'to_revision': to_revision,
+                    **revision_diff.compare(before, after)}
+
     def list_portal_models(self, limit=32, offset=0, *, owner=None, query=None):
         return self._registry.list_portal_models(limit, offset, owner=owner, query=query)
 
@@ -215,14 +222,17 @@ class Engine:
         return self._registry.create_submodel(model_id, expected_revision, name, owner=owner)
 
     def find_submodel_placements(self, model_id, expected_revision, submodel_id, submodel_revision,
-                                 anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None):
+                                 anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None,
+                                 connector_requirements=None):
         with self.lock:
             if model_id == submodel_id:
                 raise ValueError('Cannot mount a model on itself')
             parent = self._registry.get(model_id, expected_revision, owner=owner)
             source = self._registry.get(submodel_id, submodel_revision, owner=owner)
+            required = connector_rules.prepare_submodel(self.mechanics, parent, source, self._inventory_rules,
+                                                        connector_requirements)
             return submodels.search(self, model_id, parent, submodel_id, source, anchor_id,
-                                    source_anchor_id, placement_filter, frame_filter, limit)
+                                    source_anchor_id, placement_filter, frame_filter, limit, required)
 
     def add_submodel(self, model_id, expected_revision, placement_id, *, owner=None):
         """Atomically mount a revision-bound, independently validated copy."""
@@ -240,7 +250,8 @@ class Engine:
             trial = SpatialHash()
             trial.extend(parent.index.all())
             evaluated, reason = submodels.evaluate(self, parent, source, candidate.pose,
-                                                candidate.anchor_id, trial, group_id, candidate.source_anchor_id)
+                                                candidate.anchor_id, trial, group_id, candidate.source_anchor_id,
+                                                candidate.requirements)
             if evaluated is None:
                 raise ValueError(f'Submodel placement no longer passes validation: {reason}')
             pieces, contacts = evaluated
@@ -374,7 +385,7 @@ class Engine:
                     trial = SpatialHash()
                     trial.extend(model.index.all())
                     evaluated, reason = submodels.evaluate(self, model, source, candidate.pose,
-                        candidate.anchor_id, trial, None, candidate.source_anchor_id)
+                        candidate.anchor_id, trial, None, candidate.source_anchor_id, candidate.requirements)
                     if evaluated is None:
                         raise ValueError(f'Submodel placement no longer passes validation: {reason}')
                     kind, pieces = 'submodel', evaluated[0]
@@ -440,12 +451,11 @@ class Engine:
             ]}
             if include_connectors:
                 from .connector_inspection import describe_profile
-                approximate = any(p.part_id in model.mold_references for p in model.pieces)
                 for piece, row in zip(pieces, result['pieces']):
                     placed = model.index.get(piece.id)
                     row.update(describe_profile(self.mechanics, placed.info, pose=piece.pose,
                                instance_id=piece.id, index=model.index,
-                               approximate=approximate))
+                               approximate=piece.part_id in model.mold_references))
             if filtered:
                 result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
                                        'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}

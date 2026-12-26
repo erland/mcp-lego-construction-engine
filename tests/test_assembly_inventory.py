@@ -65,6 +65,21 @@ class AssemblyInventoryTest(FixtureMixin, unittest.TestCase):
             self.assertTrue(export['geometry_approximate'])
             self.assertIn(part,{x['part_id'] for x in export['bom']})
 
+    def test_an_approximate_part_can_be_given_connector_requirements(self):
+        result=self.resolve(set_number='42',allow_mold_references=True)
+        model=self.e.create_model(color_inventory=result['color_inventory'],allow_mold_references=True,
+                                  catalog_database=self.database)['model_id']
+        anchor=self.e.seed_part(model,0,'3020',4)['instance_id']
+        plate,=self.e.inspect_model(model,include_connectors=True)['pieces']
+        stud=next(c for c in plate['connectors'] if c['kind']=='stud')
+        requirement={'target_instance_id':anchor,'target_connector_id':stud['connector_id'],
+                     'target_profile_version':stud['profile_version']}
+        options=self.e.find_placements(model,1,'rebrickable:3829c01',71,connector_requirements=[requirement])
+        self.assertTrue(options['candidates'],options)
+        self.assertTrue(options['geometry_approximate'])
+        self.assertTrue(options['candidates'][0]['connector_requirements']['satisfied'])
+        self.e.add_part(model,1,options['candidates'][0]['placement_id'])
+
     def test_element_manual_and_wrong_color_rejected(self):
         for row in (dict(source='element',id='101',quantity=1),
                     dict(source='rebrickable',id='970c05',color=272,quantity=1)):

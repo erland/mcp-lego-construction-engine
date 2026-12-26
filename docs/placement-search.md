@@ -1,5 +1,10 @@
 # Placeringssökning och diagnostik
 
+Längs en lång axel, pinne eller stång föreslår sökningen ändarna, mitten,
+varje stud och lägen dikt an mot det som redan sitter där. Anges en position,
+som filter eller önskemål (rå eller i modellens ram), provas även den platsen
+längs skaftet. Koordinater får lämnas öppna med `null`.
+
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
 
 
@@ -210,8 +215,9 @@ Om ankare utelämnas genereras förslag från de angivna målinstanserna;
 precis position och monteringshöjd behöver inte anges. Krav på punktstuds
 kan filtreras före mekaniska kontroller; andra kopplingsfamiljer verifieras
 i slutposekontrollen. Sökningen är fortfarande budgetbegränsad och inte
-uttömmande över alla tänkbara poser. Okänd, partiell, approximativ eller
-inaktuell profil och okänd eller inkompatibel explicit adress avvisas.
+uttömmande över alla tänkbara poser. Okänd, partiell eller inaktuell profil
+och okänd eller inkompatibel explicit adress avvisas. Delar med approximativ
+referensgeometri kan anges; svaret märks då som approximativt.
 
 Varje kandidat och exakt diagnos redovisar `connector_requirements` med
 `satisfied`, observerad `source_profile_version` samt respektive krav med
@@ -226,7 +232,8 @@ Kandidat-ID:t binds till kraven och profilversionen. `add_part`
 kontrollerar dem igen före montering och återger verifieringen i svaret;
 ingen extra parameter behövs vid commit. Kandidater utan krav och
 tidigare anrop fungerar som förut. Funktionen gäller enskild placering,
-inte par, byggsteg, delval eller delmodeller. Den bevisar inte fysisk monteringsväg.
+inte par, byggsteg eller delval. Delmodeller har motsvarande krav i
+`find_submodel_placements`, se [delmodeller](submodels.md). Den bevisar inte fysisk monteringsväg.
 
 ### Förklara en exakt placering utan att montera
 

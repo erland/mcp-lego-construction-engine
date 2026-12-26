@@ -173,7 +173,10 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
             tile[distance <= 16] = (20, 45, 54)
             tile[distance <= 7] = (20, 245, 230)
     if numbered_scene:
-        xy = (((np.asarray(numbered_scene) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
+        # A label may offer several points, such as the two openings of a
+        # hole: point at the one facing the camera.
+        anchors = [max(np.atleast_2d(entry), key=lambda point: point @ back) for entry in numbered_scene]
+        xy = (((np.asarray(anchors) - center) @ camera.T)[:, :2] - screen_center) * scale + screen_offset
         draw_instance_numbers(image, xy)
     return image
 

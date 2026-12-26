@@ -31,6 +31,14 @@ class ConnectorRequirement(BaseModel):
 ConnectorRequirements = Annotated[list[ConnectorRequirement], Field(min_length=1, max_length=16)]
 
 
+class SubmodelConnectorRequirement(ConnectorRequirement):
+    """A requirement that also names which part of the draft has to make the connection."""
+    source_instance_id: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+SubmodelConnectorRequirements = Annotated[list[SubmodelConnectorRequirement], Field(min_length=1, max_length=16)]
+
+
 @dataclass(frozen=True)
 class ConnectorGuard:
     """Candidate-only requirements; never persisted as mounted part metadata."""
@@ -90,8 +98,6 @@ def prepare(mechanics, model, inventory, part_id, requirements, *, anchor_id=Non
     rows = tuple(ConnectorRequirement.model_validate(r) for r in requirements)
     if len(set(rows)) != len(rows):
         raise ValueError('Duplicate connector requirements')
-    if part_id in model.mold_references:
-        raise ValueError('Connector requirements do not support approximate source profiles')
     source_info = mechanics.info(inventory.geometry_id(model,part_id))
     sources, version = _identified(mechanics, source_info, 'source')
     if expected_source_version is not None and version != expected_source_version:
@@ -106,8 +112,6 @@ def prepare(mechanics, model, inventory, part_id, requirements, *, anchor_id=Non
             placed = model.index.get(instance)
             if placed is None or instance not in mounted:
                 raise ValueError('Unknown connector target instance')
-            if mounted[instance].part_id in model.mold_references:
-                raise ValueError('Connector requirements do not support approximate target profiles')
             connectors, target_version = _identified(mechanics, placed.info, 'target')
             targets[instance] = (placed, connectors, target_version)
         placed, connectors, target_version = targets[instance]
@@ -138,3 +142,60 @@ def verify(mechanics, part_id, pose, index, prepared, **kwargs):
     pairs = set()
     result = mechanics.check(part_id,pose,index,matched_pairs=pairs,**kwargs)
     return result, prepared.report(pairs, result[1]=='verified' and bool(result[0]))
+
+
+@dataclass(frozen=True)
+class PreparedSubmodelRequirements:
+    rows: tuple
+    # Per requirement: (draft instance, target instance, target index, optional source index).
+    addresses: tuple
+
+    def moving(self):
+        return {source for source, *_ in self.addresses}
+
+    def matched(self, instance, pairs):
+        """The requirements that the contacts of this draft part satisfy."""
+        return {n for n, (source, target, index, wanted) in enumerate(self.addresses) if source == instance
+                and any(key == target and i == index and (wanted is None or held == wanted)
+                        for key, i, held in pairs)}
+
+    def report(self):
+        """For a verified candidate, where every requirement is met."""
+        return {'satisfied': True, 'requirements': [
+            {**row.model_dump(exclude_none=True), 'status': 'matched'} for row in self.rows]}
+
+
+def prepare_submodel(mechanics, parent, source, inventory, requirements):
+    if requirements is None:
+        return None
+    if not 1 <= len(requirements) <= 16:
+        raise ValueError('Provide one to 16 connector requirements')
+    rows = tuple(SubmodelConnectorRequirement.model_validate(r) for r in requirements)
+    if len(set(rows)) != len(rows):
+        raise ValueError('Duplicate connector requirements')
+    drafted = {p.id: p for p in source.pieces}
+    mounted = {p.id: p for p in parent.pieces}
+    addresses = []
+    for row in rows:
+        piece = drafted.get(row.source_instance_id)
+        if piece is None:
+            raise ValueError('Unknown connector source instance in the submodel')
+        target = mounted.get(row.target_instance_id)
+        placed = parent.index.get(row.target_instance_id)
+        if target is None or placed is None:
+            raise ValueError('Unknown connector target instance')
+        targets, version = _identified(mechanics, placed.info, 'target')
+        if version != row.target_profile_version:
+            raise ValueError('Stale target connector profile version')
+        index = _index(row.target_connector_id, targets)
+        wanted = None
+        if row.source_connector_id is not None:
+            sources, version = _identified(
+                mechanics, mechanics.info(inventory.piece_geometry(source, piece)), 'source')
+            if version != row.source_profile_version:
+                raise ValueError('Stale source connector profile version')
+            wanted = _index(row.source_connector_id, sources)
+            if not mechanics.service.registry.pair(sources[wanted].kind, targets[index].kind):
+                raise ValueError('Incompatible requested connector kinds')
+        addresses.append((row.source_instance_id, row.target_instance_id, index, wanted))
+    return PreparedSubmodelRequirements(rows, tuple(addresses))
