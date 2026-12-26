@@ -174,6 +174,179 @@ def requested_positions(frame, options, diagnostic_target):
     return tuple(tuple(position) for position in wanted if position is not None)
 
 
+@dataclass(frozen=True)
+class _Restrictions:
+    """The anchors to build from and what a proposed pose must pass before mechanics."""
+
+    anchors: object
+    filters: PreparedPlacementFilters
+    required: object
+    space: object
+    region: object
+    space_active: bool  # Whether the model's construction space restricts this search.
+    space_bounds: object
+    moving_bounds: object
+
+    def rejection(self, frame, pose):
+        """The first filter the pose fails, with the alignment and constraints it has if it passes."""
+        matched = self.filters.evaluate(pose)
+        if matched.failed:
+            return matched.failed[0], matched
+        if self.space_active and (failure := construction_space.violation(
+                self.space, frame, pose, self.space_bounds, self.region)):
+            return failure['reason'], matched
+        if self.required is not None and not self.required.may_match(pose):
+            return 'required_connectors', matched
+        return None, matched
+
+
+@dataclass
+class _Tally:
+    """What a search looked at and turned down."""
+
+    rejected: Counter
+    filtered_by: Counter
+    samples: object
+    proposals_seen: int = 0
+    checked: int = 0
+    budget_reached: bool = False
+    proposal_budget_reached: bool = False
+
+    def filtered(self, reason, pose):
+        self.filtered_by[reason] += 1
+        if self.samples is not None:
+            self.samples.observe('filter', reason, pose)
+
+    def refused(self, reason, pose):
+        self.rejected[reason] += 1
+        if self.samples is not None:
+            self.samples.observe('mechanical', reason, pose)
+
+
+def _restrictions(engine, model, part_id, anchor_id, anchors, options):
+    filters = PreparedPlacementFilters.prepare(
+        model.reference_frame, model.index,
+        lambda: engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)), anchor_id,
+        side_studs_only=options.side_studs_only, placement_filter=options.placement_filter,
+        frame_filter=options.frame_filter, anchor_intent=options.anchor_intent, constraints=options.constraints)
+    required = connector_rules.prepare(engine.mechanics, model, engine._inventory_rules, part_id,
+                options.connector_requirements, anchor_id=anchor_id, side_studs_only=options.side_studs_only,
+                top_anchor=filters.top_anchor)
+    if required is not None and anchor_id is None:
+        target_ids = {row.target_instance_id for row in required.guard.requirements}
+        anchors = [a for a in anchors if a.key in target_ids]
+    region = construction_space.prepare(model,options.construction_region)
+    space = model.construction_space
+    space_active = space is not None and (space.envelope is not None or space.reserved or region is not None)
+    space_bounds = engine.mechanics.info(engine._geometry_id(model,part_id)).shape.bounds if space_active else None
+    moving_bounds = None
+    if options.preferences is not None:
+        moving_bounds = engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)).shape.bounds
+        options.preferences.prepare(model.reference_frame, moving_bounds)
+    return _Restrictions(anchors, filters, required, space, region, space_active, space_bounds, moving_bounds)
+
+
+def _eligible(engine, model, part_id, options, restrictions, tally, *, budget, shared_budget,
+              diagnostic_target, diagnostic_radius):
+    """The proposed poses that pass every filter, counted as they are drawn."""
+    proposals = engine.mechanics.typed_proposals(
+        engine._inventory_rules.geometry_id(model, part_id), restrictions.anchors,
+        side_studs_only=options.side_studs_only, include_reverse=restrictions.filters.top_anchor is None,
+        wanted=requested_positions(model.reference_frame, options, diagnostic_target))
+    if shared_budget:
+        # No uncounted look-ahead in a shared multi-part budget.
+        proposals = islice(proposals, budget)
+    for proposal in proposals:
+        pose = proposal.pose
+        # Preserve the existing single-part ranked look-ahead.
+        if not shared_budget and budget is not None and tally.proposals_seen == budget:
+            tally.proposal_budget_reached = True
+            break
+        tally.proposals_seen += 1
+        if shared_budget and tally.proposals_seen == budget:
+            # Conservative at the exact cap: exhaustion is not known.
+            tally.proposal_budget_reached = True
+        if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
+            tally.filtered('diagnostic_radius', pose)
+            continue
+        reason, matched = restrictions.rejection(model.reference_frame, pose)
+        if reason:
+            tally.filtered(reason, pose)
+            continue
+        preference_rank = () if options.preferences is None else options.preferences.rank(
+            model.reference_frame, pose, restrictions.moving_bounds)
+        yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
+
+
+def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget, with_evidence):
+    """The placements that are mechanically valid, within the budget of checks."""
+    required, found = restrictions.required, []
+    for option in ranked:
+        pose = option.proposal.pose
+        if tally.checked == pose_budget:
+            tally.budget_reached = True
+            break
+        tally.checked += 1
+        trace = {} if with_evidence else None
+        (contacts, collision, connection_types, hinge_angles), connector_report = connector_rules.verify(
+            engine.mechanics, engine._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
+            side_anchor=anchor_id if options.side_studs_only else None,
+            top_anchor=restrictions.filters.top_anchor, evidence=trace)
+        reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
+                                      options.side_studs_only, evidence=trace)
+        if reason:
+            tally.refused(reason, pose)
+        elif connector_report is not None and not connector_report['satisfied']:
+            tally.refused('required_connector_missing', pose)
+        else:
+            found.append((option, contacts, connection_types, hinge_angles, connector_report))
+    return found
+
+
+def _candidates(model_id, model, part_id, color, options, restrictions, ranking, found, *, diagnostic_target, sink):
+    """Rows for the answer. A search that is not a diagnosis also keeps each pose so it can be mounted."""
+    guard = restrictions.required.guard if restrictions.required is not None else None
+    candidates = []
+    for option, contacts, connection_types, hinge_angles, connector_report in found:
+        pose = option.proposal.pose
+        identity = (model_id, model.revision, part_id, color, pose)
+        key = repr(identity if guard is None else (*identity, guard)).encode()
+        candidate_id = sha256(key).hexdigest()
+        if diagnostic_target is None:
+            (model.candidates if sink is None else sink)[candidate_id] = Piece(
+                candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles, connector_guard=guard)
+        identified = ({'placement_id': candidate_id} if diagnostic_target is None
+                      else {'distance_ldu': ranking.target_key(pose)[0]})
+        candidates.append(_candidate_row(model, options, identified, option, contacts, connection_types,
+                                         hinge_angles, connector_report))
+    return candidates
+
+
+def _outcome(candidates, tally, verified, limit, pose_budget, proposal_budget):
+    """Why the answer may be incomplete, and what the search looked at."""
+    cut = verified > limit
+    reasons = [reason for reason, active in (
+        ('pose_budget', tally.budget_reached), ('proposal_budget', tally.proposal_budget_reached),
+        ('result_limit', cut)) if active]
+    exhausted = not tally.budget_reached and not tally.proposal_budget_reached
+    return {
+        'candidates': candidates, 'rejected': dict(tally.rejected),
+        'filtered_out': sum(tally.filtered_by.values()),
+        'complete': exhausted and not cut,
+        'truncated_by': reasons[0] if reasons else None,
+        'search': {
+            'proposals_seen': tally.proposals_seen, 'filtered_by': dict(tally.filtered_by),
+            'checked': tally.checked, 'verified': verified,
+            'pose_budget': pose_budget,
+            'proposal_budget': proposal_budget,
+            'truncation_reasons': reasons,
+        },
+        **({'diagnostic': ('search_incomplete' if not exhausted
+                           else 'all_proposals_filtered' if tally.proposals_seen and not tally.checked
+                           else 'no_verified_placement')} if not candidates else {}),
+    }
+
+
 def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20, options=SearchOptions(), *,
            diagnostic_target=None, diagnostic_radius=40, pose_budget=None, proposal_budget=None,
            candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64):
@@ -192,149 +365,35 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
         if anchor is None:
             raise ValueError('Unknown anchor: anchor_id must be a mounted instance_id')
         anchors = [anchor]
-    filters = PreparedPlacementFilters.prepare(
-        model.reference_frame, model.index,
-        lambda: engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)), anchor_id,
-        side_studs_only=options.side_studs_only, placement_filter=options.placement_filter,
-        frame_filter=options.frame_filter, anchor_intent=options.anchor_intent, constraints=options.constraints)
-    required = connector_rules.prepare(engine.mechanics, model, engine._inventory_rules, part_id,
-                options.connector_requirements, anchor_id=anchor_id, side_studs_only=options.side_studs_only,
-                top_anchor=filters.top_anchor)
-    if required is not None and anchor_id is None:
-        target_ids = {row.target_instance_id for row in required.guard.requirements}
-        anchors = [a for a in anchors if a.key in target_ids]
-    region = construction_space.prepare(model,options.construction_region)
-    space = model.construction_space
-    space_active = space is not None and (space.envelope is not None or space.reserved or region is not None)
-    space_bounds = engine.mechanics.info(engine._geometry_id(model,part_id)).shape.bounds if space_active else None
-    if options.preferences is not None:
-        moving_bounds = engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)).shape.bounds
-        options.preferences.prepare(model.reference_frame, moving_bounds)
+    restrictions = _restrictions(engine, model, part_id, anchor_id, anchors, options)
     if (shortage := engine._inventory_search_result(model, part_id, color, 1)) is not None:
         return shortage
     if options.position_preference is not None:
         options.position_preference.validate_frame(model.reference_frame)
     ranked_search = options.preferences is not None or diagnostic_target is not None or options.position_preference is not None
-    proposal_limit = proposal_budget
+    shared_budget = proposal_budget is not None
+    if not shared_budget and (ranked_search or restrictions.space_active or restrictions.required is not None):
+        proposal_budget = MAX_PREFERENCE_PROPOSALS
     pose_budget = MAX_POSES if pose_budget is None else pose_budget
-    proposal_budget = MAX_PREFERENCE_PROPOSALS if ranked_search or space_active or required is not None else None
-    if proposal_limit is not None:
-        proposal_budget = proposal_limit
     ranking = PlacementRanking(model.reference_frame, options.position_preference, diagnostic_target)
+    tally = _Tally(Counter(), Counter(), rejection_samples)
 
-    found = []
-    rejected = Counter()
-    filtered_by = Counter()
-    budget_reached = proposal_budget_reached = False
-    proposals_seen = checked = 0
-
-    def eligible():
-        nonlocal proposals_seen, proposal_budget_reached
-        proposals = engine.mechanics.typed_proposals(
-            engine._inventory_rules.geometry_id(model, part_id), anchors,
-            side_studs_only=options.side_studs_only, include_reverse=filters.top_anchor is None,
-            wanted=requested_positions(model.reference_frame, options, diagnostic_target))
-        if proposal_limit is not None:
-            # No uncounted look-ahead in a shared multi-part budget.
-            proposals = islice(proposals, proposal_budget)
-        for proposal in proposals:
-            pose = proposal.pose
-            # Preserve the existing single-part ranked look-ahead.
-            if proposal_limit is None and proposal_budget is not None and proposals_seen == proposal_budget:
-                proposal_budget_reached = True
-                break
-            proposals_seen += 1
-            if proposal_limit is not None and proposals_seen == proposal_budget:
-                # Conservative at the exact cap: exhaustion is not known.
-                proposal_budget_reached = True
-            if diagnostic_target is not None and dist(pose.translation, diagnostic_target.translation) > diagnostic_radius:
-                filtered_by['diagnostic_radius'] += 1
-                if rejection_samples is not None:
-                    rejection_samples.observe('filter','diagnostic_radius',pose)
-                continue
-            matched = filters.evaluate(pose)
-            if matched.failed:
-                filtered_by[matched.failed[0]] += 1
-                if rejection_samples is not None:
-                    rejection_samples.observe('filter',matched.failed[0],pose)
-                continue
-            if space_active and (failure := construction_space.violation(space,model.reference_frame,pose,space_bounds,region)):
-                filtered_by[failure['reason']] += 1
-                if rejection_samples is not None:
-                    rejection_samples.observe('filter',failure['reason'],pose)
-                continue
-            if required is not None and not required.may_match(pose):
-                filtered_by['required_connectors'] += 1
-                if rejection_samples is not None:
-                    rejection_samples.observe('filter','required_connectors',pose)
-                continue
-            preference_rank = () if options.preferences is None else options.preferences.rank(
-                model.reference_frame, pose, moving_bounds)
-            yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
-
+    ranked = _eligible(engine, model, part_id, options, restrictions, tally, budget=proposal_budget,
+                       shared_budget=shared_budget, diagnostic_target=diagnostic_target,
+                       diagnostic_radius=diagnostic_radius)
     # Consider the most promising eligible poses before spending the
     # expensive mechanical-check budget; bounded heap, stable ties.
-    ranked = eligible()
     if ranked_search:
         ranked = nsmallest(pose_budget + 1, ranked, key=ranking.precheck_key)
-    for option in ranked:
-        pose = option.proposal.pose
-        if checked == pose_budget:
-            budget_reached = True
-            break
-        checked += 1
-        trace = {} if diagnostic_target is not None else None
-        (contacts, collision, connection_types, hinge_angles), connector_report = connector_rules.verify(
-            engine.mechanics, engine._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
-            side_anchor=anchor_id if options.side_studs_only else None, top_anchor=filters.top_anchor, evidence=trace)
-        reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
-                                      options.side_studs_only, evidence=trace)
-        if reason:
-            rejected[reason] += 1
-            if rejection_samples is not None:
-                rejection_samples.observe('mechanical',reason,pose)
-        elif connector_report is not None and not connector_report['satisfied']:
-            rejected['required_connector_missing'] += 1
-            if rejection_samples is not None:
-                rejection_samples.observe('mechanical','required_connector_missing',pose)
-        else:
-            found.append((option, contacts, connection_types, hinge_angles, connector_report))
-
+    found = _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget,
+                      with_evidence=diagnostic_target is not None)
     found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
     if len(found) > limit:
         found = _spread_shaft_directions(found)
-    guard = required.guard if required is not None else None
-    candidates = []
-    for option, contacts, connection_types, hinge_angles, connector_report in found[:limit]:
-        pose = option.proposal.pose
-        identity = (model_id, model.revision, part_id, color, pose)
-        key = repr(identity if guard is None else (*identity, guard)).encode()
-        candidate_id = sha256(key).hexdigest()
-        if diagnostic_target is None:
-            sink = model.candidates if candidate_sink is None else candidate_sink
-            sink[candidate_id] = Piece(candidate_id, part_id, color, pose, contacts, connection_types, hinge_angles,
-                                       connector_guard=guard)
-        identified = ({'placement_id': candidate_id} if diagnostic_target is None
-                      else {'distance_ldu': ranking.target_key(pose)[0]})
-        candidates.append(_candidate_row(model, options, identified, option, contacts, connection_types,
-                                         hinge_angles, connector_report))
+    candidates = _candidates(model_id, model, part_id, color, options, restrictions, ranking, found[:limit],
+                             diagnostic_target=diagnostic_target, sink=candidate_sink)
     return {
         **engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id),
-        'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
-        'filtered_out': sum(filtered_by.values()),
-        'complete': not budget_reached and not proposal_budget_reached and len(found) <= limit,
-        'truncated_by': ('pose_budget' if budget_reached else 'proposal_budget' if proposal_budget_reached
-                         else 'result_limit' if len(found) > limit else None),
-        'search': {
-            'proposals_seen': proposals_seen, 'filtered_by': dict(filtered_by),
-            'checked': checked, 'verified': len(found),
-            'pose_budget': pose_budget,
-            'proposal_budget': proposal_budget,
-            'truncation_reasons': [reason for reason, active in (
-                ('pose_budget', budget_reached), ('proposal_budget', proposal_budget_reached),
-                ('result_limit', len(found) > limit)) if active],
-        },
-        **({'diagnostic': ('search_incomplete' if budget_reached or proposal_budget_reached
-                           else 'all_proposals_filtered' if proposals_seen and not checked
-                           else 'no_verified_placement')} if not candidates else {}),
+        'revision': model.revision,
+        **_outcome(candidates, tally, len(found), limit, pose_budget, proposal_budget),
     }
