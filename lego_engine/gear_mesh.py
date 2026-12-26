@@ -1,10 +1,11 @@
-"""Gears in mesh: their teeth share space that a solid model cannot interleave.
+"""Gears, worms and racks in mesh: their teeth share space a solid model cannot interleave.
 
-The pitch radius follows from the tooth count in the catalog description
-(1.25 LDU per tooth: 8 teeth make 10 LDU, 24 teeth 30 LDU). Two gears that sit
-where their pitch circles touch may overlap in the toothed rim and nowhere else.
+What a part is comes from its catalog description. A gear's pitch radius is
+1.25 LDU per tooth (8 teeth make 10 LDU, 24 teeth 30 LDU), a worm's is 10 LDU
+and a rack's pitch line lies 2.5 LDU below its tooth tips. Two parts that sit
+where their pitches touch may overlap in the teeth and nowhere else.
 """
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import re
 
 import numpy as np
@@ -13,76 +14,149 @@ from app.connect import solid
 from app.connect.vec import dot, sub
 
 TOOTHED = re.compile(r'^Technic Gear\s+(\d+) Tooth')
+WORM = re.compile(r'^Technic Worm Gear\b')
+# Racks whose highest point is not their teeth are left alone.
+RACK = re.compile(r'^Technic Gear Rack\b(?!.*(?:Towball|Ball Joint|Housing))')
 PITCH_PER_TOOTH = 1.25
+WORM_PITCH = 10.0
 # How far inside the pitch circle a tooth reaches.
 TOOTH_DEPTH = 4.0
+# A rack's pitch line below its tips, and how far down its teeth reach.
+RACK_ADDENDUM, RACK_TEETH = 2.5, 6.0
 # Side by side the distance is fixed; a bevel or crown gear may sit a little
-# in or out along its axle and still engage.
+# in or out along its axle and still engage, and a worm or rack has some play.
 SPUR_SLACK = 1.0
 BEVEL_SLACK = 3.0
+WORM_SLACK = 1.5
+RACK_SLACK = 2.5
 
 
-def _gear(mechanics, info, pose):
-    """(centre, axis, pitch radius, ends of the gear along the axis) or None."""
+@dataclass(frozen=True)
+class Wheel:
+    """A gear or worm turning about its axis."""
+
+    centre: tuple
+    axis: tuple
+    radius: float
+    ends: tuple  # Along the axis, from the centre.
+    worm: bool = False
+
+
+@dataclass(frozen=True)
+class Rack:
+    origin: tuple
+    along: tuple
+    up: tuple
+    width: tuple
+    length: tuple  # Extent along `along`, from the origin.
+    depth: tuple  # Extent along `width`, from the origin.
+    pitch: float  # Height of the pitch line along `up`.
+
+
+def _toothed(mechanics, info, pose):
+    """The wheel or rack this part is, or None."""
     part = mechanics.catalog_part(info.name.removesuffix('.dat'))
-    found = TOOTHED.match(part.description) if part is not None else None
+    if part is None or info.shape.bounds is None:
+        return None
+    low, high = info.shape.bounds
+    if RACK.match(part.description):
+        origin = pose.point((0, 0, 0))
+        return Rack(origin, *(sub(pose.point(v), origin) for v in ((1, 0, 0), (0, -1, 0), (0, 0, 1))),
+                    (low[0], high[0]), (low[2], high[2]), -low[1] - RACK_ADDENDUM)
+    gear, worm = TOOTHED.match(part.description), WORM.match(part.description)
     holes = [c for c in info.connectors if c.kind in ('axle_hole', 'pin_hole')]
-    if found is None or not holes or info.shape.bounds is None:
+    if not (gear or worm) or not holes:
         return None
     hole = min(holes, key=lambda c: dot(c.position, c.position)).placed(pose)
-    low, high = info.shape.bounds
     ends = [dot(sub(pose.point((x, y, z)), hole.position), hole.axis)
             for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
-    return hole.position, hole.axis, int(found.group(1)) * PITCH_PER_TOOTH, (min(ends), max(ends))
+    radius = WORM_PITCH if worm else int(gear.group(1)) * PITCH_PER_TOOTH
+    return Wheel(hole.position, hole.axis, radius, (min(ends), max(ends)), bool(worm))
 
 
-def in_mesh(first, second):
-    centre, axis, radius, ends = first
-    other_centre, other_axis, other_radius, other_ends = second
-    offset = sub(other_centre, centre)
-    cosine = dot(axis, other_axis)
+def _gears_mesh(first, second):
+    offset = sub(second.centre, first.centre)
+    cosine = dot(first.axis, second.axis)
     if abs(cosine) > .999:
-        along = dot(offset, axis)
+        along = dot(offset, first.axis)
         apart = max(dot(offset, offset) - along * along, 0) ** .5
-        turned = sorted(along + end * (1 if cosine > 0 else -1) for end in other_ends)
-        return (abs(apart - radius - other_radius) <= SPUR_SLACK
-                and min(ends[1], turned[1]) - max(ends[0], turned[0]) > 0)
+        turned = sorted(along + end * (1 if cosine > 0 else -1) for end in second.ends)
+        return (abs(apart - first.radius - second.radius) <= SPUR_SLACK
+                and min(first.ends[1], turned[1]) - max(first.ends[0], turned[0]) > 0)
     if abs(cosine) > .001:
         return False
     # Square axles must cross; each gear then stands off the crossing by the
     # other's pitch radius.
-    t, u = dot(offset, axis), -dot(offset, other_axis)
-    gap = sub(tuple(a + t * b for a, b in zip(centre, axis)),
-              tuple(a + u * b for a, b in zip(other_centre, other_axis)))
+    t, u = dot(offset, first.axis), -dot(offset, second.axis)
+    gap = sub(tuple(a + t * b for a, b in zip(first.centre, first.axis)),
+              tuple(a + u * b for a, b in zip(second.centre, second.axis)))
     if dot(gap, gap) > 1:
         return False
-    for (low, high), crossing, partner in ((ends, t, other_radius), (other_ends, u, radius)):
-        near, far = sorted((abs(low - crossing), abs(high - crossing)))
-        if (low - crossing) * (high - crossing) <= 0 or not near - BEVEL_SLACK <= partner <= far + BEVEL_SLACK:
+    for gear, crossing, partner in ((first, t, second.radius), (second, u, first.radius)):
+        low, high = gear.ends[0] - crossing, gear.ends[1] - crossing
+        near, far = sorted((abs(low), abs(high)))
+        if low * high <= 0 or not near - BEVEL_SLACK <= partner <= far + BEVEL_SLACK:
             return False
     return True
 
 
-def _without_rim(shape, pose, gear):
-    centre, axis, radius, _ = gear
+def _worm_mesh(worm, gear):
+    """The gear's axle passes the worm's at right angles without crossing it."""
+    if abs(dot(worm.axis, gear.axis)) > .001:
+        return False
+    offset = sub(gear.centre, worm.centre)
+    t, u = dot(offset, worm.axis), -dot(offset, gear.axis)
+    gap = sub(tuple(a + u * b for a, b in zip(gear.centre, gear.axis)),
+              tuple(a + t * b for a, b in zip(worm.centre, worm.axis)))
+    return (abs(dot(gap, gap) ** .5 - worm.radius - gear.radius) <= WORM_SLACK
+            and worm.ends[0] <= t <= worm.ends[1]
+            and gear.ends[0] - BEVEL_SLACK <= u <= gear.ends[1] + BEVEL_SLACK)
+
+
+def _rack_mesh(rack, gear):
+    if abs(dot(rack.width, gear.axis)) < .999:
+        return False
+    offset = sub(gear.centre, rack.origin)
+    turn = 1 if dot(rack.width, gear.axis) > 0 else -1
+    side = sorted(dot(offset, rack.width) + end * turn for end in gear.ends)
+    return (abs(dot(offset, rack.up) - rack.pitch - gear.radius) <= RACK_SLACK
+            and rack.length[0] <= dot(offset, rack.along) <= rack.length[1]
+            and min(rack.depth[1], side[1]) - max(rack.depth[0], side[0]) > 0)
+
+
+def in_mesh(first, second):
+    if isinstance(first, Rack) or isinstance(second, Rack):
+        rack, gear = (first, second) if isinstance(first, Rack) else (second, first)
+        return isinstance(gear, Wheel) and not gear.worm and _rack_mesh(rack, gear)
+    if first.worm or second.worm:
+        worm, gear = (first, second) if first.worm else (second, first)
+        return not gear.worm and _worm_mesh(worm, gear)
+    return _gears_mesh(first, second)
+
+
+def _without_teeth(shape, pose, body):
     filled = np.argwhere(shape.grid)
     cells = shape.origin + (filled + .5) * shape.step
-    world = cells @ np.array(pose.rotation).reshape(3, 3).T + np.array(pose.translation)
-    offset = world - np.array(centre)
-    along = offset @ np.array(axis)
-    radial = np.sum(offset**2, axis=1) - along**2
+    offset = cells @ np.array(pose.rotation).reshape(3, 3).T + np.array(pose.translation)
+    if isinstance(body, Rack):
+        height = (offset - np.array(body.origin)) @ np.array(body.up)
+        teeth = height > body.pitch + RACK_ADDENDUM - RACK_TEETH
+    else:
+        offset = offset - np.array(body.centre)
+        along = offset @ np.array(body.axis)
+        teeth = np.sum(offset**2, axis=1) - along**2 > max(body.radius - TOOTH_DEPTH, 0)**2
     grid = shape.grid.copy()
-    grid[tuple(filled[radial > max(radius - TOOTH_DEPTH, 0)**2].T)] = False
+    grid[tuple(filled[teeth].T)] = False
     return replace(shape, grid=grid)
 
 
 def mesh_overlap(mechanics, a, a_pose, b, b_pose, tolerance):
-    """False when two gears in mesh overlap only in their teeth."""
-    first, second = _gear(mechanics, a, a_pose), _gear(mechanics, b, b_pose)
+    """False when two parts in mesh overlap only in their teeth."""
+    first, second = _toothed(mechanics, a, a_pose), _toothed(mechanics, b, b_pose)
     if first is None or second is None or not in_mesh(first, second):
         return True
     a_solid, b_solid = mechanics.solids.get(a.name), mechanics.solids.get(b.name)
     if a_solid is None or b_solid is None:
         return True
-    return solid.meet(_without_rim(a_solid, a_pose, first), a_pose,
-                      _without_rim(b_solid, b_pose, second), b_pose).depth > tolerance
+    return solid.meet(_without_teeth(a_solid, a_pose, first), a_pose,
+                      _without_teeth(b_solid, b_pose, second), b_pose).depth > tolerance

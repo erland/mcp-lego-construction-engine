@@ -23,6 +23,15 @@ RECORDED_PINS = {
     '61184.dat': (((-20, 0, 0), (1, 0, 0), 20),),
 }
 
+# Gear hubs whose holes are drawn face by face: kind, centre, axis, length.
+_FOUR_PIN_HOLES = tuple(('pin_hole', (x, y, 0), (0, 0, 1), 20) for x in (-10, 10) for y in (-10, 10))
+RECORDED_HOLES = {
+    '3648a.dat': tuple(('axle_hole', (x, 0, 0), (0, 0, 1), 20) for x in (-16, 0, 16)) + _FOUR_PIN_HOLES,
+    '3648b.dat': (('axle_hole', (0, 0, 0), (0, 0, 1), 20),) + _FOUR_PIN_HOLES,
+    # A clutch turns freely on its axle, as a round hole does.
+    '6542a.dat': (('pin_hole', (0, 0, 0), (0, 0, 1), 20),),
+}
+
 
 @lru_cache(maxsize=4096)
 def _references(path):
@@ -186,6 +195,8 @@ def augment(root, info):
     found = tuple(_placed(root, path, identity, (0, 0, 0)))
     recorded = (make('pin', tip, axis, length=length, source=SOURCE)
                 for tip, axis, length in RECORDED_PINS.get(info.name, ()))
-    added = (*_axle_holes(found, info.connectors), *_pins(found, info.connectors), *recorded)
+    holes = (make(kind, centre, axis, length=length, source=SOURCE)
+             for kind, centre, axis, length in RECORDED_HOLES.get(info.name, ()))
+    added = (*_axle_holes(found, info.connectors), *_pins(found, info.connectors), *recorded, *holes)
     connectors = _join_notched_axles((*info.connectors, *added))
     return replace(info, connectors=connectors) if connectors != tuple(info.connectors) else info

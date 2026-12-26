@@ -63,8 +63,8 @@ class GearMeshTest(unittest.TestCase):
         self.assertIn('collision', self.diagnose('2471', (0, -20, -20), ALONG_Y)['reasons'])
 
     def test_the_rule_needs_crossing_axles_and_matching_distances(self):
-        def gear(centre, axis, radius):
-            return centre, axis, radius, (-5, 5)
+        def gear(centre, axis, radius, worm=False):
+            return gear_mesh.Wheel(centre, axis, radius, (-5, 5), worm)
 
         first = gear((0, 0, 0), (0, 0, 1), 10)
         self.assertTrue(gear_mesh.in_mesh(first, gear((20, 0, 0), (0, 0, 1), 10)))
@@ -74,6 +74,21 @@ class GearMeshTest(unittest.TestCase):
         self.assertTrue(gear_mesh.in_mesh(bevel, gear((0, -15, 0), (0, 1, 0), 15)))
         self.assertFalse(gear_mesh.in_mesh(bevel, gear((8, -15, 0), (0, 1, 0), 15)))
         self.assertFalse(gear_mesh.in_mesh(bevel, gear((0, -30, 0), (0, 1, 0), 15)))
+        # A worm along X under a 24 tooth wheel: the axles pass, they do not cross.
+        worm = gear((0, 0, 0), (1, 0, 0), 10, worm=True)
+        self.assertTrue(gear_mesh.in_mesh(worm, gear((0, -40, 0), (0, 0, 1), 30)))
+        self.assertFalse(gear_mesh.in_mesh(worm, gear((0, -35, 0), (0, 0, 1), 30)))
+        self.assertFalse(gear_mesh.in_mesh(worm, gear((0, -40, 0), (1, 0, 0), 30)))
+        rack = gear_mesh.Rack((0, 0, 0), (1, 0, 0), (0, -1, 0), (0, 0, 1), (-40, 40), (-10, 10), 3.5)
+        self.assertTrue(gear_mesh.in_mesh(rack, gear((0, -13.5, 0), (0, 0, 1), 10)))
+        self.assertFalse(gear_mesh.in_mesh(rack, gear((0, -8, 0), (0, 0, 1), 10)))
+        self.assertFalse(gear_mesh.in_mesh(rack, gear((0, -13.5, 30), (0, 0, 1), 10)))
+        self.assertFalse(gear_mesh.in_mesh(rack, gear((0, -13.5, 0), (1, 0, 0), 10)))
+
+    def test_recorded_holes_of_the_old_gears(self):
+        for part, axle, pin in (('3648a', 3, 4), ('3648b', 1, 4), ('6542a', 0, 1)):
+            kinds = [c.kind for c in self.engine.mechanics.info(part).connectors]
+            self.assertEqual((kinds.count('axle_hole'), kinds.count('pin_hole')), (axle, pin), part)
 
 
 if __name__ == '__main__':
