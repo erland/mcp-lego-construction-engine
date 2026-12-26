@@ -19,7 +19,7 @@ from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .tilted_rotations import inward, tilted_rotations
-from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+from . import (axle_engagement, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -139,6 +139,8 @@ class Mechanics:
         registry = Registry(dict(load().kinds))
         for kind in (city_wheels.WheelPin(), city_wheels.WheelBore(), city_wheels.TyreSeat(), city_wheels.TyreBore(), bar_sockets.BarSocket()):
             registry.register(kind)
+        # Replaces the pinned rule, so set it directly: register() refuses that.
+        registry.kinds['axle'] = axle_engagement.EngagedAxleKind()
         for kind in (minifig_body.Neck(), minifig_body.NeckSocket(), minifig_body.Hip(), minifig_body.Waist()):
             registry.register(kind)
         self.service = ConnectService(self.library, cache, registry=registry)
@@ -467,7 +469,8 @@ class Mechanics:
                         shaft = fixed if fixed.kind in SHAFT_KINDS else initial
                         connector = initial if shaft is fixed else fixed
                         direction = 1 if shaft is fixed else -1
-                        probes = placement_probes(shaft, connector, family)
+                        probes = (axle_engagement.probes(shaft, connector) if shaft.kind == 'axle' and family != 'clip'
+                                  else placement_probes(shaft, connector, family))
                         for distance in probes:
                             shift = scale(shaft.axis, direction * distance)
                             aligned = initial.moved(shift)
