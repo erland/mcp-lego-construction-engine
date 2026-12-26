@@ -61,7 +61,8 @@ def register(context):
         inspect_model(include_connectors=true) on each of the two models.
         source_connector_id (with source_profile_version) is optional. All
         requirements must hold in the same pose, and contact with anchor_id is
-        still required. Parts with approximate profiles cannot be named.
+        still required. Approximate parts can be named; their connectors come
+        from the reference geometry and the result says it is approximate.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
                                             bounds_ldu, quarter_turns, rotation_ldraw)

@@ -210,8 +210,9 @@ Om ankare utelämnas genereras förslag från de angivna målinstanserna;
 precis position och monteringshöjd behöver inte anges. Krav på punktstuds
 kan filtreras före mekaniska kontroller; andra kopplingsfamiljer verifieras
 i slutposekontrollen. Sökningen är fortfarande budgetbegränsad och inte
-uttömmande över alla tänkbara poser. Okänd, partiell, approximativ eller
-inaktuell profil och okänd eller inkompatibel explicit adress avvisas.
+uttömmande över alla tänkbara poser. Okänd, partiell eller inaktuell profil
+och okänd eller inkompatibel explicit adress avvisas. Delar med approximativ
+referensgeometri kan anges; svaret märks då som approximativt.
 
 Varje kandidat och exakt diagnos redovisar `connector_requirements` med
 `satisfied`, observerad `source_profile_version` samt respektive krav med

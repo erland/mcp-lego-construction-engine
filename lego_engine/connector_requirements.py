@@ -98,8 +98,6 @@ def prepare(mechanics, model, inventory, part_id, requirements, *, anchor_id=Non
     rows = tuple(ConnectorRequirement.model_validate(r) for r in requirements)
     if len(set(rows)) != len(rows):
         raise ValueError('Duplicate connector requirements')
-    if part_id in model.mold_references:
-        raise ValueError('Connector requirements do not support approximate source profiles')
     source_info = mechanics.info(inventory.geometry_id(model,part_id))
     sources, version = _identified(mechanics, source_info, 'source')
     if expected_source_version is not None and version != expected_source_version:
@@ -114,8 +112,6 @@ def prepare(mechanics, model, inventory, part_id, requirements, *, anchor_id=Non
             placed = model.index.get(instance)
             if placed is None or instance not in mounted:
                 raise ValueError('Unknown connector target instance')
-            if mounted[instance].part_id in model.mold_references:
-                raise ValueError('Connector requirements do not support approximate target profiles')
             connectors, target_version = _identified(mechanics, placed.info, 'target')
             targets[instance] = (placed, connectors, target_version)
         placed, connectors, target_version = targets[instance]
@@ -188,8 +184,6 @@ def prepare_submodel(mechanics, parent, source, inventory, requirements):
         placed = parent.index.get(row.target_instance_id)
         if target is None or placed is None:
             raise ValueError('Unknown connector target instance')
-        if piece.part_id in source.mold_references or target.part_id in parent.mold_references:
-            raise ValueError('Connector requirements do not support approximate profiles')
         targets, version = _identified(mechanics, placed.info, 'target')
         if version != row.target_profile_version:
             raise ValueError('Stale target connector profile version')
