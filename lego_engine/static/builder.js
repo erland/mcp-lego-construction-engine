@@ -717,6 +717,7 @@
   async function run(work) {
     if (busy) return;
     busy = true;
+    root.dataset.busy = "true";  // The browser tests wait for this to clear.
     // Quick work shows nothing, so the view does not flicker.
     const slow = setTimeout(() => root.classList.add("is-working"), 150);
     try { await work(); }
@@ -730,6 +731,7 @@
       clearTimeout(slow);
       root.classList.remove("is-working");
       busy = false;
+      delete root.dataset.busy;
     }
   }
   root.querySelectorAll("[data-action]").forEach(element =>

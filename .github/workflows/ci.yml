@@ -15,6 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  builder:
+    # The builder page in a real browser, beside the other tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Set up the test environment and Chromium
+        shell: bash
+        run: |
+          bash scripts/setup-dev.sh "$RUNNER_TEMP/dev"
+          source "$RUNNER_TEMP/dev/env.sh"
+          python -m pip install -r requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Verify the builder in the browser
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/dev/env.sh"
+          LEGO_TEST_BROWSER=1 python -m unittest discover -s tests -p test_builder_browser.py -v
   wall:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
