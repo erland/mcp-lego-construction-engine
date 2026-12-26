@@ -167,6 +167,10 @@ table.lots td{vertical-align:middle;white-space:normal}.lot-picture{display:bloc
 @media(max-width:480px){.lot-filter .lot-search{flex-basis:100%}}
 /* A phone on its side has no height for a filter that stays. */
 @media(max-height:500px){.lot-filter{position:static}}
+/* Without :has the set's fields simply stay visible. */
+form:has(input[value=unlimited]:checked) .set-fields{display:none}
+.set-fields{margin:0 0 8px;padding-left:28px}
+.model-search{flex-wrap:nowrap}.model-search input[type=text]{flex:0 1 320px;min-width:0;width:auto}.model-search a{white-space:nowrap}
 .swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #aeb8bf;margin-right:6px;vertical-align:-2px}
 details{font-size:.85rem;color:#546475}summary{cursor:pointer}.lot-filter label{display:inline;font-weight:400;margin:0}
 @media(max-width:480px){table.lots{font-size:.85rem}table.lots th,table.lots td{padding:8px 3px;white-space:normal}.lot-picture{width:48px;height:36px}.panel:has(table.lots){padding:12px}}
@@ -341,10 +345,12 @@ class Portal:
         subject, email = identity
         raw = request.query_params.get('page', '1')
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) < 1:
-            return page('Ogiltig sida', '<p><a href="/">Till modellöversikten</a></p>', status=400)
+            return page('Ogiltig sida', '<p><a href="/">Till modellöversikten</a></p>',
+                        self.account(request, email), status=400)
         number = int(raw)
-        rows = await to_thread.run_sync(lambda: self.engine.list_portal_models(PAGE_SIZE + 1, (number - 1) * PAGE_SIZE,
-                                                                        owner=subject))
+        query = request.query_params.get('q', '').strip()[:100]
+        rows = await to_thread.run_sync(lambda: self.engine.list_portal_models(
+            PAGE_SIZE + 1, (number - 1) * PAGE_SIZE, owner=subject, query=query or None))
         cards = []
         for row in rows[:PAGE_SIZE]:
             model_id = escape(row['model_id'])
@@ -358,20 +364,27 @@ class Portal:
             if row.get('mounted_source'):
                 roles.append('Källmodell till monterad delmodell')
             role_text = f'<p class="model-role">{escape(" · ".join(roles))}</p>' if roles else ''
-            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2>{role_text}<code>{model_id}</code>'
-                         f'<dl><div><dt>Delar</dt><dd>{row["piece_count"]}</dd></div>'
-                         f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
+            changed = (f' · ändrad {row["updated_at"]:%Y-%m-%d}' if row.get('updated_at') else '')
+            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2>{role_text}'
+                         f'<p class="model-role">{self.counted(row["piece_count"])}{changed}</p></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
-            '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
+            '<div class="empty">Ingen modell matchar sökningen.</div>' if query and number == 1
+            else '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
             else '<div class="empty">Du har inga modeller ännu. Skapa en här eller via MCP.</div>')
+        found = {'q': query} if query else {}
         links = []
         if number > 1:
-            links.append(f'<a href="/?page={number - 1}">Föregående</a>')
+            links.append(f'<a href="/?{escape(urlencode({**found, "page": number - 1}))}">Föregående</a>')
         if len(rows) > PAGE_SIZE:
-            links.append(f'<a href="/?page={number + 1}">Nästa</a>')
+            links.append(f'<a href="/?{escape(urlencode({**found, "page": number + 1}))}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
-        content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + content
+        search = ('<form class="actions model-search" method="get" action="/" role="search">'
+                  f'<input type="text" name="q" maxlength="100" value="{escape(query, quote=True)}" '
+                  'aria-label="Sök modell" placeholder="Sök modellnamn">'
+                  '<button type="submit" class="secondary">Sök</button>'
+                  + ('<a href="/">Visa alla</a>' if query else '') + '</form>') if cards or query or number > 1 else ''
+        content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + search + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
     async def catalog(self, request: Request):
@@ -539,17 +552,24 @@ class Portal:
                 f'<input type="hidden" name="revision" value="{revision}">')
 
     @staticmethod
+    def counted(count):
+        return f'{count} {"del" if count == 1 else "delar"}'
+
+    @staticmethod
     def title(model):
         return model['name'] or f'Modell {model["model_id"][:8]}'
 
-    @staticmethod
-    def model_error(error):
+    def model_error(self, error, request, identity):
         text = str(error)
+        back = '<p><a class="button" href="/">Till mina modeller</a></p>'
         if 'Unknown model' in text or 'Unknown mounted submodel' in text:
-            return page('Modellen finns inte', '<p><a href="/">Mina modeller</a></p>', status=404)
-        if 'Stale revision' in text:
-            return page('Modellen har ändrats', '<p>Ladda om modellen innan du försöker igen. <a href="/">Mina modeller</a></p>', status=409)
-        return page('Åtgärden kunde inte genomföras', f'<p>{escape(text)}</p><p><a href="/">Mina modeller</a></p>', status=400)
+            title, status, message = 'Modellen finns inte', 404, 'Den kan ha raderats.'
+        elif 'Stale revision' in text:
+            title, status, message = 'Modellen har ändrats', 409, 'Ladda om modellen innan du försöker igen.'
+        else:
+            title, status, message = 'Åtgärden kunde inte genomföras', 400, escape(text)
+        return page(title, f'<section class="panel"><p>{message}</p>{back}</section>',
+                    self.account(request, identity[1]), status=status)
 
     @staticmethod
     def table(headers, rows, keys):
@@ -568,7 +588,7 @@ class Portal:
             rows = await to_thread.run_sync(lambda: self.engine.list_model_revisions(
                 model_id, owner=identity[0], limit=21, before_revision=before))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id, quote=True)
         items = []
         for row in rows[:20]:
@@ -609,7 +629,7 @@ class Portal:
             rows = await to_thread.run_sync(lambda: web_inventory.lots(
                 self.engine, model_id, owner=subject, historical_revision=revision))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id)
         revision_base = f'{base}/revisions/{revision}' if historical else base
         query = '' if historical else f'?revision={model["revision"]}'
@@ -652,7 +672,7 @@ class Portal:
             draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
                      'Monterade kopior visas i respektive huvudmodell och ändras oberoende av utkastet.</p>')
         count = model['piece_count']
-        summary = f'<p class="summary">{count} {"del" if count == 1 else "delar"} i modellen</p>'
+        summary = f'<p class="summary">{self.counted(count)} i modellen</p>'
         details = (f'<details><summary>Detaljer</summary><p>Modell-ID <code>{escape(model_id)}</code><br>'
                    f'Revision {model["revision"]}</p></details>')
         # What can be done with the model comes first, what it is made of last.
@@ -713,7 +733,7 @@ class Portal:
                 historical_revision=revision if historical else None,
                 expected_revision=None if historical else revision))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = f'/models/{escape(model_id,quote=True)}'
         if historical:
             base += f'/revisions/{revision}'
@@ -755,7 +775,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error),status_code=422,headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data,media_type='application/octet-stream',headers=HEADERS)
 
     @staticmethod
@@ -779,7 +799,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data, media_type='image/png', headers=HEADERS)
 
     async def inventory_script(self, request: Request):
@@ -824,7 +844,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data, media_type='application/octet-stream', headers=HEADERS)
 
     async def download(self, request: Request):
@@ -843,7 +863,7 @@ class Portal:
             result = await to_thread.run_sync(lambda: self.engine.export_model(
                 model_id, revision, owner=identity[0], historical=historical))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         filename = self.title(model).replace('/', '_').replace(chr(92), '_') + (f'-rev-{revision}' if historical else '') + '.mpd'
         disposition = f"attachment; filename=\"{model_id}.mpd\"; filename*=UTF-8''{quote(filename, safe='')}"
         return Response(result['mpd'], media_type='application/octet-stream',
@@ -860,7 +880,7 @@ class Portal:
                 model_id, owner=identity[0], historical_revision=revision))
             current = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id, quote=True)
         if revision >= current['revision']:
             return page('Revisionen är redan aktuell',
@@ -903,7 +923,7 @@ class Portal:
             else:
                 return PlainTextResponse('Not found', 404, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
 
     async def confirm_delete(self, request: Request):
@@ -914,7 +934,7 @@ class Portal:
         try:
             model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         content = (f'<section class="panel"><p>Radera <strong>{escape(self.title(model))}</strong> '
                    'permanent? Det går inte att ångra.</p>'
                    f'<form class="actions" method="post" action="/models/{escape(model_id)}/delete">'
@@ -962,7 +982,7 @@ class Portal:
             else:
                 return PlainTextResponse('Not found', 404, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
 
     async def logout(self, request: Request):

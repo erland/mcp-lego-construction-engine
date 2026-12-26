@@ -2,7 +2,7 @@
 
 ## Privat webbportal
 
-Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas dina modell-ID:n, antal monterade delar och aktuella revisioner med paginering. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer och dellista.
+Öppna tjänstens HTTPS-adress, exempelvis `https://lego.example.org/`. Logga in med samma Google-konto och allowlista som för MCP. Portalen återanvänder den befintliga Google-callbacken; ingen ny callback behöver konfigureras. Under **Mina modeller** visas modellerna med namn, antal monterade delar och, med PostgreSQL, när de senast ändrades. De kan sökas på namn eller början av modell-ID och visas sidvis. MCP och portalen läser samma ägarisolerade modellager. Ge modellen ett valfritt namn vid `create_model(name="Min bil")` eller ändra namnet i portalen. Namn visas även av `list_models` när de är satta. Klicka på en modell för detaljer och dellista.
 
 Sidhuvudet har samma meny på alla inloggade sidor: **Modeller**, **Ny modell** och **Verktyg** (täckningsanalys och Rebrickable-katalogen). Byggsidan döljer menyn på smala skärmar. Knappar finns i tre utföranden: huvudåtgärd (fylld), övrig (vit) och farlig (röd). På pekskärm är knappar, fält och val minst 44 pixlar höga.
 
@@ -20,7 +20,8 @@ Välj **Delarna i ett LEGO-set** och ange setnumret (ändligt lager per del och
 färg, som `resolve_inventory` via MCP) eller **Alla delar, obegränsat antal**.
 Utan namn får en setmodell setets namn. Utelämnas delar, eller används liknande
 geometri, visas det först och modellen skapas när du bekräftar. Setval kräver
-att Rebrickable-katalogen är nedladdad på katalogsidan.
+att Rebrickable-katalogen är nedladdad på katalogsidan; saknas den sägs det
+redan i formuläret.
 
 ## Delar
 

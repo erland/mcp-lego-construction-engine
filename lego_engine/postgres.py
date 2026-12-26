@@ -197,19 +197,22 @@ class PostgresModels:
                     WHERE m.owner IS NOT DISTINCT FROM %s
                         AND g.value->>'source_model_id' = ANY(%s)
                 )
-                SELECT m.model_id, m.snapshot->'draft_origin', s.source_id IS NOT NULL
+                SELECT m.model_id, m.snapshot->'draft_origin', s.source_id IS NOT NULL, m.updated_at
                 FROM lego_models m LEFT JOIN sources s ON s.source_id=m.model_id
                 WHERE m.owner IS NOT DISTINCT FROM %s AND m.model_id = ANY(%s)
             """, (owner,model_ids,owner,model_ids)).fetchall()
-        return {key: {'draft_origin':origin,'mounted_source':used} for key,origin,used in rows}
+        return {key: {'draft_origin':origin,'mounted_source':used,'updated_at':updated}
+                for key,origin,used,updated in rows}
 
-    def list_models(self, owner, limit, offset):
+    def list_models(self, owner, limit, offset, query=None):
         with self.connect() as db:
             rows = db.execute("""
                 SELECT model_id, revision, jsonb_array_length(snapshot->'pieces'), snapshot->>'name'
                 FROM lego_models WHERE owner IS NOT DISTINCT FROM %s
+                    AND (%s::text IS NULL OR strpos(lower(coalesce(snapshot->>'name', '')), lower(%s)) > 0
+                         OR starts_with(model_id, lower(%s)))
                 ORDER BY updated_at DESC, model_id LIMIT %s OFFSET %s
-            """, (owner, limit, offset)).fetchall()
+            """, (owner, query, query, query, limit, offset)).fetchall()
         return [dict(model_id=model_id, revision=revision, piece_count=count,
                      **({'name': name} if name is not None else {}))
                 for model_id, revision, count, name in rows]

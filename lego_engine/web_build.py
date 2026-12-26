@@ -49,7 +49,7 @@ class ManualBuilder:
         try:
             model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
         except ValueError as error:
-            return self.portal.model_error(error)
+            return self.portal.model_error(error, request, identity)
         colours = await to_thread.run_sync(manual_build.colours, self.engine)
         options = ''.join(f'<option value="{c["code"]}"{" selected" if c["code"] == 4 else ""} '
                           f'data-hex="{escape(c["hex"])}">{escape(c["name"])} ({c["code"]})</option>'
