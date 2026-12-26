@@ -156,22 +156,24 @@ class ModelRegistry:
                 raise ValueError('Invalid revision')
             return self.storage.list_revisions(model_id, owner, limit, before_revision)
 
-    def list_models(self, limit=32, offset=0, *, owner=None):
+    def list_models(self, limit=32, offset=0, *, owner=None, query=None):
+        """Newest first; query keeps names containing it and ids starting with it."""
         with self.lock:
             if not 1 <= limit <= 64 or offset < 0:
                 raise ValueError('Limit must be between 1 and 64 and offset must be nonnegative')
             if self.storage is not None:
-                return self.storage.list_models(owner, limit, offset)
+                return self.storage.list_models(owner, limit, offset, **({'query': query} if query else {}))
             return list(islice(
                 ({'model_id': key, 'revision': model.revision, 'piece_count': len(model.pieces),
                   **({'name': model.name} if model.name is not None else {})}
-                 for key, model in reversed(self.models.items()) if model.owner == owner),
+                 for key, model in reversed(self.models.items()) if model.owner == owner
+                 and (not query or query.lower() in (model.name or '').lower() or key.startswith(query.lower()))),
                 offset, offset + limit))
 
-    def list_portal_models(self, limit=32, offset=0, *, owner=None):
+    def list_portal_models(self, limit=32, offset=0, *, owner=None, query=None):
         """Add display-only roles to the paginated list; never hide a model."""
         with self.lock:
-            rows = self.list_models(limit, offset, owner=owner)
+            rows = self.list_models(limit, offset, owner=owner, query=query)
             ids = [row['model_id'] for row in rows]
             if not ids:
                 return rows

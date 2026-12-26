@@ -61,7 +61,7 @@ def parse_job(form):
                 raise ValueError(f'Ange 1–{MAX_INPUT_ROWS} inventeringsrader')
             rows = [InventoryReference.model_validate(row).model_dump() for row in rows]
             if any(not row['id'].strip() for row in rows) or not 0 < sum(r['quantity'] for r in rows) <= MAX_QUANTITY:
-                raise ValueError('Ogiltigt inventarium eller antal')
+                raise ValueError('Ogiltig dellista eller antal')
         except (ValueError, TypeError, RecursionError) as exc:
             raise ValueError('Inventariet måste vara en JSON-lista med 1–256 giltiga rader och totalt högst 1 000 000 delar') from exc
         spec['rows'] = rows

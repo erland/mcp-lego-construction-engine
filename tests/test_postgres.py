@@ -191,6 +191,11 @@ class PostgresTest(unittest.TestCase):
             self.assertTrue(roles[outer]['mounted_source'])
             self.assertTrue(roles[inner]['mounted_source'])
             self.assertEqual(e.list_portal_models(owner='other-'+owner),[])
+            # The portal searches names and ids and knows when a model changed.
+            self.assertIsNotNone(roles[root]['updated_at'])
+            self.assertEqual([r['model_id'] for r in e.list_portal_models(owner=owner,query='inne')],[inner])
+            self.assertEqual([r['model_id'] for r in e.list_portal_models(owner=owner,query=root[:10].upper())],[root])
+            self.assertEqual(e.list_portal_models(owner=owner,query='%'),[])
             # A source without draft provenance is still recognizable through mounted metadata.
             legacy = e.storage.load(outer,owner)[1]
             legacy.pop('draft_origin')

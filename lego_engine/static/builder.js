@@ -237,7 +237,7 @@
             ? `${colourName(row.code)} · nuvarande` : `${colourName(row.code)} · ${row.remaining} kvar`]);
     if (current !== undefined && !rows.some(([code]) => code === wanted)) rows.push([wanted, swatch(wanted)]);
     menu.replaceChildren(...rows.map(([code, label]) => new Option(label, code)));
-    if (!rows.length) menu.add(new Option("Slut i inventory", ""));
+    if (!rows.length) menu.add(new Option("Slut i dellistan", ""));
     menu.value = rows.some(([code]) => code === wanted) ? wanted : menu.options[0].value;
     menu.disabled = !menu.value;
   }
@@ -255,6 +255,7 @@
   }
   function mark() {
     pressParts();
+    if (selected) colourSelect.hidden = false;
     describe(root.querySelector("#chosen"), selected, colourSelect.value,
              `Vald del: ${selected}, ${colourSelect.selectedOptions[0]?.textContent}`);
   }
@@ -511,7 +512,7 @@
     const geometry = await mesh(selected, colourSelect.value);
     const result = await search(hit.point);
     if (!pool.size) {
-      say(result.reason === "inventory" ? "Delen är slut i inventory." : "Ingen verifierad placering just där.");
+      say(result.reason === "inventory" ? "Delen är slut i dellistan." : "Ingen verifierad placering just där.");
       return;
     }
     // Prefer the side of the surface that was clicked.
@@ -934,7 +935,18 @@
       const label = document.createElement("span");
       const colour = part.color === undefined ? "" : ` · ${colourName(part.color)}`;
       const left = part.quantity_remaining === undefined ? "" : ` · ${part.quantity_remaining} kvar`;
-      label.textContent = `${part.part_id.replace(/^rebrickable:/, "")} ${part.description}${colour}${left}`;
+      // Two halves, so a narrow screen can shorten the name but never the count.
+      const name = document.createElement("span"), meta = document.createElement("span");
+      name.className = "part-name";
+      name.textContent = `${part.part_id.replace(/^rebrickable:/, "")} ${part.description}`;
+      meta.className = "part-meta";
+      if (colour || left) {
+        const dot = document.createElement("i");
+        dot.textContent = " · ";
+        meta.append(dot, `${colour}${left}`.replace(/^ · /, ""));
+      }
+      label.append(name, meta);
+      item.title = `${name.textContent}${colour}${left}`;
       item.append(picture(part.part_id), label);
       item.dataset.part = part.part_id;
       if (part.color !== undefined) item.dataset.colour = part.color;
@@ -947,6 +959,7 @@
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
     partList.scrollTop = scrolled;
+    colourSelect.hidden = !selected && parts.some(part => part.color !== undefined);
     pressParts();
     paintList();
   }

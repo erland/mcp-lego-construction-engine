@@ -6,7 +6,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse
 
 from .part_identity import resolve_inventory
-from .rebrickable_catalog import CatalogError
+from .rebrickable_catalog import CatalogError, snapshot_metadata
 from .set_inventory import SetInventoryError
 from .web import HEADERS, SESSION_COOKIE, page
 
@@ -46,16 +46,24 @@ class NewModel:
             '<label for="name">Modellnamn</label>'
             f'<input id="name" name="name" type="text" maxlength="100" value="{escape(values.get("name", ""), quote=True)}">'
             f'<p>Vilka delar får du bygga med?</p>{radio("set", "Delarna i ett LEGO-set")}'
+            f'<div class="set-fields">{self.catalog_note()}'
             '<label for="set_number">Setnummer</label>'
             f'<input id="set_number" name="set_number" type="text" inputmode="numeric" maxlength="14" '
             f'placeholder="t.ex. 60383" value="{escape(values.get("set_number", ""), quote=True)}">'
             '<label><input type="checkbox" name="spares" value="1"'
-            f'{" checked" if values.get("spares") else ""}> Ta med reservdelar</label>'
+            f'{" checked" if values.get("spares") else ""}> Ta med reservdelar</label></div>'
             f'{radio("unlimited", "Alla delar, obegränsat antal")}'
             '<p><button type="submit">Skapa modell</button></p>'
-            f'{busy_note("Arbetar… Att hämta ett sets delar kan ta en stund.")}</form></section>'
-            '<p><a href="/">Till modellöversikten</a></p>')
+            f'{busy_note("Arbetar… Att hämta ett sets delar kan ta en stund.")}</form></section>')
         return page('Ny modell', content, self.portal.account(request, email), status=status, forms=True)
+
+    def catalog_note(self):
+        try:
+            ready = snapshot_metadata(self.portal.catalog_refresh.database) is not None
+        except CatalogError:
+            ready = False
+        return '' if ready else ('<p role="status">Setens delar kan inte hämtas än. '
+                                 '<a href="/catalog">Ladda ned Rebrickable-katalogen</a> först.</p>')
 
     async def form(self, request: Request):
         identity = await self.portal.identity(request)

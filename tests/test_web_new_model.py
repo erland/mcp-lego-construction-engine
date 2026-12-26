@@ -51,6 +51,11 @@ class WebNewModelTest(FixtureMixin, unittest.TestCase):
                 # The form tells that it is working while a set is fetched.
                 page = http.get('/new')
                 self.assertIn('data-busy', page.text)
+                # A catalog is installed, so nothing says it is missing.
+                self.assertNotIn('Ladda ned Rebrickable-katalogen', page.text)
+                missing = http.get('/models/nothing')
+                self.assertEqual(missing.status_code, 404)
+                self.assertIn('aria-label="Huvudmeny"', missing.text)
                 self.assertIn("script-src 'self'", page.headers['content-security-policy'])
                 self.assertIn('busy-note', http.get('/static/forms.js').text)
                 csrf = re.search(r'name="csrf" value="([^"]+)"', http.get('/new').text).group(1)

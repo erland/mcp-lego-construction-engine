@@ -127,8 +127,8 @@ class Engine:
     def list_model_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
         return self._registry.list_revisions(model_id, owner=owner, limit=limit, before_revision=before_revision)
 
-    def list_portal_models(self, limit=32, offset=0, *, owner=None):
-        return self._registry.list_portal_models(limit, offset, owner=owner)
+    def list_portal_models(self, limit=32, offset=0, *, owner=None, query=None):
+        return self._registry.list_portal_models(limit, offset, owner=owner, query=query)
 
     def mounted_submodel_view(self, model_id, group_id, *, owner=None, expected_revision=None,
                               historical_revision=None):

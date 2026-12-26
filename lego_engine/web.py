@@ -54,6 +54,23 @@ h1{font-size:clamp(1.6rem,4vw,2.25rem);line-height:1.15;letter-spacing:-.035em;m
 a{color:#185b77}a:focus-visible,button:focus-visible{outline:3px solid #eaaa39;outline-offset:3px}
 button,.button{font:inherit;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;background:#235c72;color:#fff;text-decoration:none;display:inline-block;font-weight:650}
 button:disabled{opacity:.55;cursor:not-allowed}
+button.secondary,.button.secondary,.button.danger-link{background:#fff;color:#235c72;box-shadow:inset 0 0 0 1px #aeb8bf}
+.button.danger-link{color:#a22d36;box-shadow:inset 0 0 0 1px #a22d36}
+.menubar{display:flex;align-items:center;gap:4px;margin:0 auto 0 8px;font-weight:650}
+.menubar a,.menubar summary{display:flex;align-items:center;min-height:36px;padding:0 10px;border-radius:8px;color:#fff;text-decoration:none;cursor:pointer;white-space:nowrap;font-size:.95rem}
+.menubar summary{list-style:none}.menubar summary::-webkit-details-marker{display:none}
+.menubar a[aria-current]{background:rgba(255,255,255,.18)}
+.menubar .tools{position:relative;font-size:1rem;color:inherit}
+.menubar .tools div{position:absolute;right:0;top:40px;z-index:5;padding:6px;border-radius:8px;background:#152c3a;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+@media(max-width:640px){.menubar{order:3;width:100%;margin:0}.account span{display:none}.workbench .menubar{display:none}}
+/* A finger needs more room than a pointer. */
+@media(pointer:coarse){button,.button,select,input[type=text],summary,.menubar a,.menubar summary{min-height:44px}
+.button{display:inline-flex;align-items:center}details:not(.menu):not(.tools)>summary{padding:10px 0}
+.brand,.bench-title a{padding:10px 0}.bench-title a{margin:-10px 0}
+label:has(input[type=radio]),label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px}
+input[type=radio],input[type=checkbox]{width:22px;height:22px;flex:none}
+/* The build page has no height to spare. */
+.workbench header button,#part-fold{min-height:36px}}
 header button{background:#fff;color:#152c3a;padding:6px 12px;font-size:.9rem}
 .login,.empty{background:#fff;border:1px solid #dcded9;border-radius:12px;padding:28px;max-width:520px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
@@ -68,7 +85,7 @@ select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf
 .support-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:16px 0;background:#e1e4e6}.support-likely_supported{background:#21834c}.support-approximate{background:#4684ba}.support-partial{background:#d79b25}.support-unsupported{background:#bd3434}.support-unknown{background:#9299a3}
 .metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
-label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}.danger-link{color:#a22d36}
+label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}
 [hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}.busy-note{display:flex;align-items:center;gap:8px;font-weight:600}.busy-note[hidden]{display:none}.spinner{width:18px;height:18px;flex:none;border:3px solid #c5d5db;border-top-color:#235c72;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.stage{position:relative}.stage .working{display:none;position:absolute;top:10px;left:10px;margin:0;padding:8px 12px;border-radius:8px;background:#fffffff0;pointer-events:none}.is-working .stage .working{display:flex}.is-working #build-canvas{cursor:progress}#builder [hidden]{display:none!important}.modes button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer #edited canvas{width:48px;height:48px;flex:none}#edited{display:flex;align-items:center;gap:8px;width:100%;margin:0;font-weight:600}#part-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;max-height:340px;overflow:auto;margin:12px 0}#part-list button{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;overflow-wrap:anywhere}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}#chosen{display:flex;align-items:center;gap:10px}#chosen[hidden]{display:none}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}#alone,#only-remaining{font-weight:400;margin:0}
 .viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
 .pad{position:absolute;display:flex;gap:4px;pointer-events:none}
@@ -79,7 +96,7 @@ label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36
 .pad.view{left:8px;top:60px}.pad.view,.pad.top{z-index:3}
 .choices{position:absolute;left:0;top:48px;display:grid;grid-template-columns:repeat(2,max-content);gap:4px;padding:8px;border:1px solid #c9d1d6;border-radius:8px;background:#fff;white-space:nowrap}
 .help p{position:absolute;right:0;top:48px;width:min(280px,80vw);margin:0;padding:12px;border:1px solid #c9d1d6;border-radius:8px;background:#fff;z-index:2}
-#build-status{position:absolute;left:76px;top:60px;max-width:calc(100% - 84px);margin:0;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#51616d;font-size:.82rem;pointer-events:none}
+#build-status{position:absolute;left:76px;top:60px;max-width:calc(100% - 84px);margin:0;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#51616d;font-size:.82rem;pointer-events:none;z-index:1}
 .pad.turn{left:8px;bottom:8px;display:grid;grid-template-columns:repeat(2,44px);font-size:1.15rem}
 .pad.move{right:8px;bottom:8px;display:grid;grid-template-columns:repeat(4,44px)}
 .pad.turn button,.pad.move button{padding:0}
@@ -96,7 +113,7 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 .bench-title h1{font-size:1rem;margin:0;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
 #builder{flex:1;min-height:0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(240px,340px);grid-template-rows:minmax(0,1fr)}
 #builder .panel{margin:0;min-height:0}
-#builder .viewer{display:flex;flex-direction:column;overflow:visible}
+#builder .viewer{display:flex;flex-direction:column;overflow:visible;position:relative}
 #builder:has(#part-panel[hidden]) .viewer{grid-column:1/-1}
 #builder .stage{flex:1;min-height:150px}
 #builder .stage .working{top:45%;left:50%;transform:translateX(-50%);white-space:nowrap}
@@ -115,6 +132,17 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 #part-panel{max-height:42vh;max-height:42dvh}
 #part-fold{display:block;width:100%;margin-bottom:8px;padding:3px}
 #part-panel.folded>:not(#part-fold){display:none!important}}
+/* A narrow screen: the status gets a line above the view instead of covering the
+   model, and the parts stand three abreast. */
+@media(orientation:portrait) and (max-width:560px){
+#part-panel #part-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#part-panel #part-list button{flex-direction:column;justify-content:flex-start;gap:2px;padding:4px;text-align:center;font-size:.74rem;line-height:1.25}
+#part-list .part-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#part-list .part-meta{display:block}#part-list .part-meta>i{display:none}
+#part-panel select{min-width:120px}}
+/* A very short screen keeps the status on the view: it has no line to spare. */
+@media(orientation:portrait) and (max-width:560px) and (min-height:640px){
+#builder #build-status{position:static;max-width:100%;min-height:2.9em;margin:0;padding:2px 8px;line-height:1.35;background:none}}
 @media(max-width:560px){.workbench .account span,.workbench .account>:not(form):not(button){display:none}#edited span{display:none}}
 /* A proposal brings the mount buttons to that row, so the status moves below. */
 #builder:has([data-action=place]:not(:disabled),[data-action=seed]:not([hidden])) #build-status{left:8px;top:112px;max-width:calc(100% - 16px)}
@@ -134,11 +162,34 @@ dl{margin:18px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 dt{font-size:.84rem;color:#546475}dd{margin:0;font-size:1.35rem;font-weight:700}
 nav{display:flex;align-items:center;gap:20px;margin-top:24px}
 table.lots td{vertical-align:middle;white-space:normal}.lot-picture{display:block;width:64px;height:48px;border-radius:6px;background:#e8f0f3}
+.lot-filter{position:sticky;top:0;z-index:2;margin:0 0 8px;padding:8px 0;gap:4px 14px;background:#fff;border-bottom:1px solid #e1e4e6}
+.lot-filter .lot-search{flex:1;min-width:180px}.summary{margin:-10px 0 0;color:#546475}
+@media(max-width:480px){.lot-filter .lot-search{flex-basis:100%}}
+/* A phone on its side has no height for a filter that stays. */
+@media(max-height:500px){.lot-filter{position:static}}
+/* Without :has the set's fields simply stay visible. */
+form:has(input[value=unlimited]:checked) .set-fields{display:none}
+.set-fields{margin:0 0 8px;padding-left:28px}
+.model-search{flex-wrap:nowrap}.model-search input[type=text]{flex:0 1 320px;min-width:0;width:auto}.model-search a{white-space:nowrap}
 .swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #aeb8bf;margin-right:6px;vertical-align:-2px}
 details{font-size:.85rem;color:#546475}summary{cursor:pointer}.lot-filter label{display:inline;font-weight:400;margin:0}
 @media(max-width:480px){table.lots{font-size:.85rem}table.lots th,table.lots td{padding:8px 3px;white-space:normal}.lot-picture{width:48px;height:36px}.panel:has(table.lots){padding:12px}}
-@media(max-width:480px){main{padding-top:24px}.account{width:100%;justify-content:space-between}}
+@media(max-width:480px){main{padding-top:24px}}
 """
+
+
+MENU = (('/', 'Modeller', 'Mina modeller'), ('/new', 'Ny modell', 'Ny modell'))
+TOOLS = (('/coverage', 'Täckningsanalys'), ('/catalog', 'Rebrickable-katalog'))
+
+
+def menu(title):
+    """The same way around on every page; only signed-in pages have it."""
+    def link(href, label, current):
+        return f'<a href="{href}"{" aria-current=\"page\"" if current else ""}>{label}</a>'
+    tools = ''.join(link(href, label, title == label) for href, label in TOOLS)
+    return ('<nav class="menubar" aria-label="Huvudmeny">'
+            + ''.join(link(href, label, title == heading) for href, label, heading in MENU)
+            + f'<details class="tools"><summary>Verktyg ▾</summary><div>{tools}</div></details></nav>')
 
 
 def page(title, content, account='', status=200, *, viewer=False, thumbnails=False, lots=False, forms=False,
@@ -150,7 +201,7 @@ def page(title, content, account='', status=200, *, viewer=False, thumbnails=Fal
         + ('<body class="workbench">' if workbench else '<body>') +
         '<header><a class="brand" href="/">LEGO Construction Engine</a>'
         # A workbench fills the screen and places its own heading.
-        f'{account}</header><main>' + ('' if workbench else f'<h1>{escape(title)}</h1>') + f'{content}</main>'
+        f'{menu(title) if account else ""}{account}</header><main>' + ('' if workbench else f'<h1>{escape(title)}</h1>') + f'{content}</main>'
         + ('<script src="/static/viewer.js" defer></script>' if viewer else '')
         + ('<script src="/static/inventory.js" defer></script>' if lots else '')
         + ('<script src="/static/forms.js" defer></script>' if forms else '') + '</body></html>',
@@ -294,10 +345,12 @@ class Portal:
         subject, email = identity
         raw = request.query_params.get('page', '1')
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) < 1:
-            return page('Ogiltig sida', '<p><a href="/">Till modellöversikten</a></p>', status=400)
+            return page('Ogiltig sida', '<p><a href="/">Till modellöversikten</a></p>',
+                        self.account(request, email), status=400)
         number = int(raw)
-        rows = await to_thread.run_sync(lambda: self.engine.list_portal_models(PAGE_SIZE + 1, (number - 1) * PAGE_SIZE,
-                                                                        owner=subject))
+        query = request.query_params.get('q', '').strip()[:100]
+        rows = await to_thread.run_sync(lambda: self.engine.list_portal_models(
+            PAGE_SIZE + 1, (number - 1) * PAGE_SIZE, owner=subject, query=query or None))
         cards = []
         for row in rows[:PAGE_SIZE]:
             model_id = escape(row['model_id'])
@@ -311,21 +364,27 @@ class Portal:
             if row.get('mounted_source'):
                 roles.append('Källmodell till monterad delmodell')
             role_text = f'<p class="model-role">{escape(" · ".join(roles))}</p>' if roles else ''
-            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2>{role_text}<code>{model_id}</code>'
-                         f'<dl><div><dt>Delar</dt><dd>{row["piece_count"]}</dd></div>'
-                         f'<div><dt>Revision</dt><dd>{row["revision"]}</dd></div></dl></a></article>')
+            changed = (f' · ändrad {row["updated_at"]:%Y-%m-%d}' if row.get('updated_at') else '')
+            cards.append(f'<article class="card"><a class="card-link" href="/models/{model_id}">{thumb}<h2>{name}</h2>{role_text}'
+                         f'<p class="model-role">{self.counted(row["piece_count"])}{changed}</p></a></article>')
         content = '<section class="grid">' + ''.join(cards) + '</section>' if cards else (
-            '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
+            '<div class="empty">Ingen modell matchar sökningen.</div>' if query and number == 1
+            else '<div class="empty">Inga modeller på den här sidan.</div>' if number > 1
             else '<div class="empty">Du har inga modeller ännu. Skapa en här eller via MCP.</div>')
+        found = {'q': query} if query else {}
         links = []
         if number > 1:
-            links.append(f'<a href="/?page={number - 1}">Föregående</a>')
+            links.append(f'<a href="/?{escape(urlencode({**found, "page": number - 1}))}">Föregående</a>')
         if len(rows) > PAGE_SIZE:
-            links.append(f'<a href="/?page={number + 1}">Nästa</a>')
+            links.append(f'<a href="/?{escape(urlencode({**found, "page": number + 1}))}">Nästa</a>')
         if links:
             content += '<nav aria-label="Modellsidor">' + ''.join(links) + '</nav>'
-        content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + content
-        content = '<p><a href="/coverage">Täckningsanalys</a> · <a href="/catalog">Rebrickable-katalog</a></p>' + content
+        search = ('<form class="actions model-search" method="get" action="/" role="search">'
+                  f'<input type="text" name="q" maxlength="100" value="{escape(query, quote=True)}" '
+                  'aria-label="Sök modell" placeholder="Sök modellnamn">'
+                  '<button type="submit" class="secondary">Sök</button>'
+                  + ('<a href="/">Visa alla</a>' if query else '') + '</form>') if cards or query or number > 1 else ''
+        content = '<p class="actions"><a class="button" href="/new">Ny modell</a></p>' + search + content
         return page('Mina modeller', content, self.account(request, email), thumbnails=True)
 
     async def catalog(self, request: Request):
@@ -364,9 +423,8 @@ class Portal:
                    f'<form class="actions" method="post" action="/catalog/refresh">'
                    f'<input type="hidden" name="csrf" value="{csrf}">'
                    f'<button type="submit" name="action" value="download"{disabled}>Uppdatera katalog</button>'
-                   f'<button type="submit" name="action" value="cached"{cached_disabled}>Importera om sparade CSV-filer</button>'
-                   '<a href="/catalog">Ladda om status</a></form></section>'
-                   '<p><a href="/">Till modellöversikten</a></p>')
+                   f'<button type="submit" class="secondary" name="action" value="cached"{cached_disabled}>Importera om sparade CSV-filer</button>'
+                   '<a class="button secondary" href="/catalog">Ladda om status</a></form></section>')
         return page('Rebrickable-katalog', content, self.account(request, identity[1]))
 
     async def refresh_catalog(self, request: Request):
@@ -494,17 +552,24 @@ class Portal:
                 f'<input type="hidden" name="revision" value="{revision}">')
 
     @staticmethod
+    def counted(count):
+        return f'{count} {"del" if count == 1 else "delar"}'
+
+    @staticmethod
     def title(model):
         return model['name'] or f'Modell {model["model_id"][:8]}'
 
-    @staticmethod
-    def model_error(error):
+    def model_error(self, error, request, identity):
         text = str(error)
+        back = '<p><a class="button" href="/">Till mina modeller</a></p>'
         if 'Unknown model' in text or 'Unknown mounted submodel' in text:
-            return page('Modellen finns inte', '<p><a href="/">Mina modeller</a></p>', status=404)
-        if 'Stale revision' in text:
-            return page('Modellen har ändrats', '<p>Ladda om modellen innan du försöker igen. <a href="/">Mina modeller</a></p>', status=409)
-        return page('Åtgärden kunde inte genomföras', f'<p>{escape(text)}</p><p><a href="/">Mina modeller</a></p>', status=400)
+            title, status, message = 'Modellen finns inte', 404, 'Den kan ha raderats.'
+        elif 'Stale revision' in text:
+            title, status, message = 'Modellen har ändrats', 409, 'Ladda om modellen innan du försöker igen.'
+        else:
+            title, status, message = 'Åtgärden kunde inte genomföras', 400, escape(text)
+        return page(title, f'<section class="panel"><p>{message}</p>{back}</section>',
+                    self.account(request, identity[1]), status=status)
 
     @staticmethod
     def table(headers, rows, keys):
@@ -523,7 +588,7 @@ class Portal:
             rows = await to_thread.run_sync(lambda: self.engine.list_model_revisions(
                 model_id, owner=identity[0], limit=21, before_revision=before))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id, quote=True)
         items = []
         for row in rows[:20]:
@@ -564,32 +629,35 @@ class Portal:
             rows = await to_thread.run_sync(lambda: web_inventory.lots(
                 self.engine, model_id, owner=subject, historical_revision=revision))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id)
         revision_base = f'{base}/revisions/{revision}' if historical else base
         query = '' if historical else f'?revision={model["revision"]}'
-        history = (f'<a class="button" href="{base}/history">Versionshistorik</a>'
+        history = (f'<a class="button secondary" href="{base}/history">Versionshistorik</a>'
                    if self.engine.storage is not None else '')
         if historical:
             actions = (f'<a class="button" href="{base}">Visa aktuell modell</a>' + history
                        + f'<form method="post" action="{revision_base}/copy">{self.fields(request, revision)}'
-                       '<button type="submit">Skapa kopia från revision</button></form>'
-                       f'<a class="button" href="{revision_base}/restore">Återställ revision</a>')
+                       '<button type="submit" class="secondary">Skapa kopia från revision</button></form>'
+                       f'<a class="button secondary" href="{revision_base}/restore">Återställ revision</a>')
             edit = '<p>Historisk revision – skrivskyddad.</p>'
         else:
             fields = self.fields(request, model['revision'])
             name = escape(model['name'] or '', quote=True)
-            actions = (f'<a class="button" href="{base}/build">Bygg manuellt</a>'
-                       f'<form method="post" action="{base}/duplicate">{fields}<button type="submit">Duplicera</button></form>'
-                       f'<a class="danger-link" href="{base}/delete">Radera modell</a>' + history)
+            actions = (f'<a class="button" href="{base}/build">Bygg</a>'
+                       f'<form method="post" action="{base}/duplicate">{fields}<button type="submit" class="secondary">Duplicera</button></form>'
+                       f'<a class="button danger-link" href="{base}/delete">Radera modell</a>' + history)
             edit = (f'<section class="panel"><form method="post" action="{base}/rename">{fields}'
                     f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
-                    '<button type="submit">Spara namn</button></div></form></section>')
+                    '<button type="submit" class="secondary">Spara namn</button></div></form></section>')
         if model['piece_count']:
-            actions = f'<a class="button" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
+            # After the main action, which comes first.
+            end = actions.index('</a>') + len('</a>')
+            actions = (actions[:end] + f'<a class="button secondary" href="{revision_base}/download{query}">'
+                       'Ladda ned MPD</a>' + actions[end:])
         stock = model['inventory']
         if stock is not None and not stock and not rows:
-            inventory = '<p>Tomt inventory.</p>'
+            inventory = '<p>Inga delar att bygga med.</p>'
         else:
             inventory = (('<p>Obegränsat antal.</p>' if stock is None else '')
                          + web_inventory.table(rows, stock=stock is not None))
@@ -603,11 +671,14 @@ class Portal:
         if model.get('draft_origin'):
             draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
                      'Monterade kopior visas i respektive huvudmodell och ändras oberoende av utkastet.</p>')
-        content = (f'<p><a href="/">← Mina modeller</a></p><code>{escape(model_id)}</code>{draft}'
-                   f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
-                   f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
-                   f'{viewer}<div class="actions">{actions}</div>{edit}'
-                   f'{groups}<section class="panel"><h2>Inventory</h2>{inventory}</section>')
+        count = model['piece_count']
+        summary = f'<p class="summary">{self.counted(count)} i modellen</p>'
+        details = (f'<details><summary>Detaljer</summary><p>Modell-ID <code>{escape(model_id)}</code><br>'
+                   f'Revision {model["revision"]}</p></details>')
+        # What can be done with the model comes first, what it is made of last.
+        content = (f'{summary}{draft}{edit if historical else ""}<div class="actions">{actions}</div>{viewer}'
+                   f'{"" if historical else edit}{groups}'
+                   f'<section class="panel"><h2>Delar</h2>{inventory}</section>{details}')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer), lots=True)
 
     @staticmethod
@@ -662,7 +733,7 @@ class Portal:
                 historical_revision=revision if historical else None,
                 expected_revision=None if historical else revision))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = f'/models/{escape(model_id,quote=True)}'
         if historical:
             base += f'/revisions/{revision}'
@@ -704,7 +775,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error),status_code=422,headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data,media_type='application/octet-stream',headers=HEADERS)
 
     @staticmethod
@@ -728,7 +799,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data, media_type='image/png', headers=HEADERS)
 
     async def inventory_script(self, request: Request):
@@ -773,7 +844,7 @@ class Portal:
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return Response(data, media_type='application/octet-stream', headers=HEADERS)
 
     async def download(self, request: Request):
@@ -792,7 +863,7 @@ class Portal:
             result = await to_thread.run_sync(lambda: self.engine.export_model(
                 model_id, revision, owner=identity[0], historical=historical))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         filename = self.title(model).replace('/', '_').replace(chr(92), '_') + (f'-rev-{revision}' if historical else '') + '.mpd'
         disposition = f"attachment; filename=\"{model_id}.mpd\"; filename*=UTF-8''{quote(filename, safe='')}"
         return Response(result['mpd'], media_type='application/octet-stream',
@@ -809,7 +880,7 @@ class Portal:
                 model_id, owner=identity[0], historical_revision=revision))
             current = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         base = '/models/' + escape(model_id, quote=True)
         if revision >= current['revision']:
             return page('Revisionen är redan aktuell',
@@ -818,11 +889,11 @@ class Portal:
                    f'från revision {revision} ({source["piece_count"]} delar)?</p>'
                    f'<p>Aktuell revision {current["revision"]} ({current["piece_count"]} delar) '
                    'ersätts av en ny revision. Alla tidigare revisioner bevaras, inklusive den nuvarande. '
-                   'Modellnamn, delar, inventory och andra sparade inställningar återställs.</p>'
+                   'Modellnamn, dellista och andra sparade inställningar återställs.</p>'
                    f'<form class="actions" method="post" action="{base}/revisions/{revision}/restore">'
                    f'{self.fields(request, current["revision"])}'
                    '<button type="submit">Bekräfta återställning</button>'
-                   f'<a href="{base}/revisions/{revision}">Avbryt</a></form></section>')
+                   f'<a class="button secondary" href="{base}/revisions/{revision}">Avbryt</a></form></section>')
         return page('Återställ revision', content, self.account(request, identity[1]))
 
     async def change_revision(self, request: Request):
@@ -852,7 +923,7 @@ class Portal:
             else:
                 return PlainTextResponse('Not found', 404, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
 
     async def confirm_delete(self, request: Request):
@@ -863,13 +934,13 @@ class Portal:
         try:
             model = await to_thread.run_sync(lambda: self.engine.model_details(model_id, owner=identity[0]))
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         content = (f'<section class="panel"><p>Radera <strong>{escape(self.title(model))}</strong> '
                    'permanent? Det går inte att ångra.</p>'
                    f'<form class="actions" method="post" action="/models/{escape(model_id)}/delete">'
                    f'{self.fields(request, model["revision"])}'
                    f'<button type="submit" class="danger">Radera permanent</button>'
-                   f'<a href="/models/{escape(model_id)}">Avbryt</a></form></section>')
+                   f'<a class="button secondary" href="/models/{escape(model_id)}">Avbryt</a></form></section>')
         return page('Radera modell', content, self.account(request, identity[1]))
 
     async def read_form(self, request, *, max_bytes=4096):
@@ -911,7 +982,7 @@ class Portal:
             else:
                 return PlainTextResponse('Not found', 404, headers=HEADERS)
         except ValueError as error:
-            return self.model_error(error)
+            return self.model_error(error, request, identity)
         return RedirectResponse('/models/' + model_id, status_code=303, headers=HEADERS)
 
     async def logout(self, request: Request):

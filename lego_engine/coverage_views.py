@@ -19,12 +19,12 @@ def form(csrf, latest):
         '<section class="panel"><form method="post" action="/coverage">'
         f'<input type="hidden" name="csrf" value="{h(csrf)}">'
         '<label for="scope">Analysomfattning</label><select id="scope" name="scope">'
-        '<option value="set">LEGO-set (Rebrickable)</option><option value="inventory">Eget inventarium</option>'
+        '<option value="set">LEGO-set (Rebrickable)</option><option value="inventory">Egen dellista</option>'
         '<option value="catalog">Hela LDraw-katalogen</option></select>'
         '<p><label for="set_number">Setnummer (för LEGO-set)</label>'
         '<input type="text" id="set_number" name="set_number" placeholder="60383" maxlength="14"></p>'
         '<p><label><input type="checkbox" name="include_spares" value="1"> Inkludera reservdelar</label></p>'
-        '<p><label for="inventory">Eget inventarium (JSON, max 256 rader)</label>'
+        '<p><label for="inventory">Egen dellista (JSON, max 256 rader)</label>'
         '<textarea id="inventory" name="inventory" rows="4" placeholder="'
         + h('[{"source":"ldraw","id":"3023","quantity":4}]') + '"></textarea></p>'
         '<details><summary>Komplettera automatiska LDraw-förväntningar (valfritt)</summary>'
@@ -32,14 +32,13 @@ def form(csrf, latest):
         + h('{"3004":{"connections":["top_stud"],"source":"oberoende facit"}}') + '"></textarea></details>'
         '<p>En analys åt gången. Hela katalogen kan ta lång tid; den körs i bakgrunden.</p>'
         '<button type="submit">Starta analys</button></form></section>'
-        + ('<section class="panel"><h2>Senaste analyser</h2><ul>' + previous + '</ul></section>' if previous else '')
-        + '<p><a href="/catalog">Rebrickable-katalogens status</a> · <a href="/">Mina modeller</a></p>')
+        + ('<section class="panel"><h2>Senaste analyser</h2><ul>' + previous + '</ul></section>' if previous else ''))
 
 
 def status_page(job, key):
     if job.state == 'running':
         return (f'<section class="panel"><p role="status">Analyserar {h(job.label)}…</p>'
-                f'<a class="button" href="/coverage/{h(key)}">Ladda om status</a></section>'
+                f'<a class="button secondary" href="/coverage/{h(key)}">Ladda om status</a></section>'
                 '<p>Analysen fortsätter även om du lämnar sidan.</p>')
     return f'<section class="panel"><p role="alert">{h(job.error)}</p><a href="/coverage">Starta ny analys</a></section>'
 
@@ -74,7 +73,7 @@ def render_result(report, key, status='', category='', number=1, support=None):
     inv = report.get('set_inventory')
     physical_label = 'Antal delar' if scope != 'canonical_ldraw_parts' else 'Katalogposter'
     title = f'{inv["set_number"]} – {inv["set_name"]}' if inv else (
-        'Hela LDraw-katalogen' if scope == 'canonical_ldraw_parts' else 'Eget inventarium')
+        'Hela LDraw-katalogen' if scope == 'canonical_ldraw_parts' else 'Egen dellista')
     metrics = support_summary(summary)
     qty, unique = summary['quantity'], summary['unique_parts']
     by = metrics['by_support']
