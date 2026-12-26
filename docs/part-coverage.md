@@ -114,3 +114,5 @@ i det, även där den förenklade kroppen har fyllt igen det (till exempel mitth
 liksom försänkningen för pinnens krage vid hålets mynningar.
 Sökningen vrider även axlar och pinnar till vinklade hål (till exempel 32015), som inga
 kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur och ordning.
+
+Kugghjul i ingrepp får överlappa i kuggkransen (från 4 LDU innanför delningsradien), eftersom kollisionsmodellen inte kan väva kuggarna i varandra. Delningsradien är 1,25 LDU per kugg enligt antalet i katalognamnet. Raka kugghjul ska ha parallella axlar på avståndet r1+r2 (±1 LDU). Vinkelställda (koniska och kronhjul) ska ha axlar som korsar varandra, och vart och ett stå på den andres delningsradie från korsningen (±3 LDU). Allt innanför kransen kontrolleras som vanligt. Snäckor och kuggstänger ingår inte, och kuggarnas inbördes vinkelläge kontrolleras inte.
