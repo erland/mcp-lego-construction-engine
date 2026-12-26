@@ -273,6 +273,33 @@ class BuilderBrowserTest(unittest.TestCase):
         after = self.engine.inspect_model(model, owner='alice')['pieces'][-1]['rotation_ldraw']
         self.assertNotEqual(after, before)
 
+    def test_a_new_colour_keeps_the_proposal_and_leaving_mounts_it(self):
+        model = self.model(('3001', 4, None))
+        page = self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.view('Uppifrån')
+        self.click_view()
+        canvas = page.locator('#build-canvas')
+        proposed = canvas.get_attribute('data-position')
+        page.locator('#colour').select_option('14')
+        self.idle()
+        self.assertEqual(canvas.get_attribute('data-position'), proposed)
+        page.get_by_role('link', name='← Modellen').click()
+        page.wait_for_url(f'{ORIGIN}/models/{model}')
+        self.assertEqual([colour for _, colour, _ in self.pieces(model)], [4, 14])
+
+    def test_choosing_a_category_fills_the_list(self):
+        page = self.open(self.model(('3001', 4, None)))
+        listed = page.locator('#part-list button')
+        page.locator('#part-category').select_option('Plate')
+        self.idle()
+        self.expect(listed.first).to_contain_text('Plate')
+        before = listed.count()
+        page.get_by_role('button', name='Visa fler').click()
+        self.idle()
+        self.assertGreater(listed.count(), before)
+
     # The page around the view.
 
     def test_stock_limits_the_list_and_the_colours(self):

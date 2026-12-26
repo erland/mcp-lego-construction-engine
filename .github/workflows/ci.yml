@@ -63,7 +63,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: node --check lego_engine/static/viewer.js && node --check lego_engine/static/builder.js && node --check lego_engine/static/inventory.js
+      - run: node --check lego_engine/static/viewer.js && node --check lego_engine/static/inventory.js
+      - name: Check the builder's modules
+        run: for file in lego_engine/static/builder.js lego_engine/static/builder/*.js; do echo "$file" && node --input-type=module --check < "$file"; done
       - run: bash scripts/fetch-formblocks.sh "$RUNNER_TEMP"
       - run: bash scripts/fetch-test-ldraw.sh "$RUNNER_TEMP"
       - name: Verify construction and account access over MCP
