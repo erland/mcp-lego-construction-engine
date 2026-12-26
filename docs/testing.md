@@ -6,6 +6,8 @@
 
 ## Verifiera exempelmodellerna
 
+`bash scripts/setup-dev.sh` hämtar samma FormBlocks och LDraw som CI, skapar en virtuell miljö och skriver ut hur miljön aktiveras. Allt hamnar i `.cache/dev` om ingen annan mapp anges.
+
 Hela sviten körs med `scripts/run-tests.py`, som CI gör: varje testfil körs i
 en egen process, en per processorkärna. Kommandot nedan kör dem i stället i en
 följd.
