@@ -114,18 +114,19 @@ def suggest_nearby_origin(engine, model_id, model, part_id, color, anchor_id, op
 
 
 def _spread_shaft_directions(found):
-    """Take shaft placements in turn from each direction, so a cut keeps every hole.
+    """Take shaft placements in turn from each place and direction, so a cut keeps them all.
 
-    Otherwise the many ways along one hole fill the limit and a hole at another
-    angle, as on 32015, is never offered. Ranking holds within each direction,
-    and stud placements keep their places.
+    Otherwise the quarter turns of one place fill the limit, and the rest of a
+    long axle or a hole at another angle, as on 32015, is never offered. Ranking
+    holds within each place, and stud placements keep their places.
     """
     queues = {}
     for result in found:
         proposal = result[0].proposal
         if proposal.kind is ProposalKind.LINEAR:
             turned = tuple(round(abs(value), 2) for value in proposal.pose.rotation)
-            queues.setdefault(turned, []).append(result)
+            place = tuple(round(value, 1) for value in proposal.pose.translation)
+            queues.setdefault((place, turned), []).append(result)
     turns = iter([result for row in zip_longest(*queues.values()) for result in row if result is not None])
     return [next(turns) if result[0].proposal.kind is ProposalKind.LINEAR else result for result in found]
 

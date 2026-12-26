@@ -440,6 +440,7 @@ class Mechanics:
             return
 
         registry = self.service.registry
+        further = []
         for anchor in anchors:
             for fixed in anchor.model_connectors:
                 for moving in connectors:
@@ -471,19 +472,11 @@ class Mechanics:
                         direction = 1 if shaft is fixed else -1
                         probes = (axle_engagement.probes(shaft, connector) if shaft.kind == 'axle' and family != 'clip'
                                   else placement_probes(shaft, connector, family))
-                        for distance in probes:
-                            shift = scale(shaft.axis, direction * distance)
-                            aligned = initial.moved(shift)
-                            mate = registry.mate(aligned, fixed)
-                            if mate is None:
-                                continue
-                            position = add(add(start, shift), mate.correction.translation)
-                            if rotation in tilted:
-                                position = add(position, scale(shaft.axis, direction * inward(distance, probes)))
-                            pose = Pose(rotation, position)
-                            if pose not in seen:
-                                seen.add(pose)
-                                yield PlacementProposal(pose, ProposalKind.LINEAR)
+                        ends = dict(family=family, shaft=shaft, fixed=fixed, rotation=rotation, start=start,
+                                    initial=initial, direction=direction, probes=probes, tilted=rotation in tilted)
+                        yield from self._along_shaft(probes, seen=seen, **ends)
+                        if family != 'clip' and shaft.length > connector.length:
+                            further.append((connector, ends))
 
         hinges = [c for c in connectors if c.kind in click_hinges.CLICK_KINDS]
         if hinges:
@@ -509,3 +502,28 @@ class Mechanics:
                             if pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.REVERSE_STUD)
+
+        # Last, so that a search that runs out of budget keeps the usual places.
+        neighbours = tuple(c for anchor in anchors for c in anchor.model_connectors
+                           if c.kind.endswith('hole'))
+        for connector, ends in further:
+            fixed_shaft = ends['shaft'] is ends['fixed']
+            stations = axle_engagement.stations(ends['shaft'], connector, neighbours if fixed_shaft else ())
+            yield from self._along_shaft(stations, seen=seen, **ends)
+
+    def _along_shaft(self, distances, *, seen, family, shaft, fixed, rotation, start, initial,
+                     direction, probes, tilted):
+        """Poses that slide the moving part along a shaft to the given places."""
+        for distance in distances:
+            shift = scale(shaft.axis, direction * distance)
+            aligned = initial.moved(shift)
+            mate = self.service.registry.mate(aligned, fixed)
+            if mate is None:
+                continue
+            position = add(add(start, shift), mate.correction.translation)
+            if tilted:
+                position = add(position, scale(shaft.axis, direction * inward(distance, probes)))
+            pose = Pose(rotation, position)
+            if pose not in seen:
+                seen.add(pose)
+                yield PlacementProposal(pose, ProposalKind.LINEAR)
