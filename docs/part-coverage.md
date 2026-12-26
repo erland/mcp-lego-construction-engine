@@ -114,3 +114,16 @@ i det, även där den förenklade kroppen har fyllt igen det (till exempel mitth
 liksom försänkningen för pinnens krage vid hålets mynningar.
 Sökningen vrider även axlar och pinnar till vinklade hål (till exempel 32015), som inga
 kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur och ordning.
+
+Kugghjul, snäckor och kuggstänger i ingrepp får överlappa i kuggarna, eftersom kollisionsmodellen inte kan väva dem i varandra. Allt annat kontrolleras som vanligt. Delens slag läses ur katalognamnet, och kuggarnas inbördes vinkelläge kontrolleras inte.
+
+| Ingrepp | Krav |
+| --- | --- |
+| Kugghjul bredvid varandra | Parallella axlar på avståndet r1+r2 (±1 LDU), där r är 1,25 LDU per kugg |
+| Koniska kugghjul och kronhjul | Axlar som korsar varandra, vart och ett på den andres delningsradie från korsningen (±3 LDU) |
+| Snäcka och kugghjul | Vinkelräta axlar som passerar varandra på 10 LDU + kugghjulets radie (±1,5 LDU) |
+| Kuggstång och kugghjul | Kugghjulets axel tvärs stången, delningsradien ovanför stångens delningslinje, 2,5 LDU under kuggtopparna (±2,5 LDU) |
+
+Kuggstänger med kulled, dragkula eller hus ingår inte.
+
+De gamla kugghjulen 3648a och 3648b (24 kuggar) och kopplingsdrevet 6542a (16 kuggar) har sina hål inskrivna för hand, eftersom LDraw ritar dem yta för yta. 6542a sitter löst på axeln och har därför ett runt hål.
