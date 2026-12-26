@@ -24,7 +24,12 @@ att Rebrickable-katalogen är nedladdad på katalogsidan.
 
 ## Delar
 
-Modellsidan har en enda tabell med en rad per del och färg: bild, delnummer och
+Modellsidan visar åtgärderna överst, med **Bygg** som huvudåtgärd, därefter
+3D-vyn, namnet och delarna. Modell-ID och revision finns under **Detaljer**.
+Tabellen visar 30 rader åt gången med **Visa fler**, och sök och filter ligger
+kvar överst när man skrollar.
+
+Det är en enda tabell med en rad per del och färg: bild, delnummer och
 namn, färg, antal **I modellen** och, när lagret är ändligt, antal **Kvar**.
 LDraw-färgkod, totalt antal och eventuell referensgeometri visas under **Mer**.
 ≈ markerar approximativ gjutformsgeometri. Med obegränsat lager listas bara

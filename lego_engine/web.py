@@ -151,6 +151,11 @@ dl{margin:18px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 dt{font-size:.84rem;color:#546475}dd{margin:0;font-size:1.35rem;font-weight:700}
 nav{display:flex;align-items:center;gap:20px;margin-top:24px}
 table.lots td{vertical-align:middle;white-space:normal}.lot-picture{display:block;width:64px;height:48px;border-radius:6px;background:#e8f0f3}
+.lot-filter{position:sticky;top:0;z-index:2;margin:0 0 8px;padding:8px 0;gap:4px 14px;background:#fff;border-bottom:1px solid #e1e4e6}
+.lot-filter .lot-search{flex:1;min-width:180px}.summary{margin:-10px 0 0;color:#546475}
+@media(max-width:480px){.lot-filter .lot-search{flex-basis:100%}}
+/* A phone on its side has no height for a filter that stays. */
+@media(max-height:500px){.lot-filter{position:static}}
 .swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #aeb8bf;margin-right:6px;vertical-align:-2px}
 details{font-size:.85rem;color:#546475}summary{cursor:pointer}.lot-filter label{display:inline;font-weight:400;margin:0}
 @media(max-width:480px){table.lots{font-size:.85rem}table.lots th,table.lots td{padding:8px 3px;white-space:normal}.lot-picture{width:48px;height:36px}.panel:has(table.lots){padding:12px}}
@@ -615,7 +620,10 @@ class Portal:
                     f'<label for="name">Modellnamn</label><div class="actions"><input id="name" name="name" type="text" maxlength="100" value="{name}">'
                     '<button type="submit" class="secondary">Spara namn</button></div></form></section>')
         if model['piece_count']:
-            actions = f'<a class="button secondary" href="{revision_base}/download{query}">Ladda ned MPD</a>' + actions
+            # After the main action, which comes first.
+            end = actions.index('</a>') + len('</a>')
+            actions = (actions[:end] + f'<a class="button secondary" href="{revision_base}/download{query}">'
+                       'Ladda ned MPD</a>' + actions[end:])
         stock = model['inventory']
         if stock is not None and not stock and not rows:
             inventory = '<p>Inga delar att bygga med.</p>'
@@ -632,11 +640,14 @@ class Portal:
         if model.get('draft_origin'):
             draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
                      'Monterade kopior visas i respektive huvudmodell och ändras oberoende av utkastet.</p>')
-        content = (f'<code>{escape(model_id)}</code>{draft}'
-                   f'<dl><div><dt>Delar</dt><dd>{model["piece_count"]}</dd></div>'
-                   f'<div><dt>Revision</dt><dd>{model["revision"]}</dd></div></dl>'
-                   f'{viewer}<div class="actions">{actions}</div>{edit}'
-                   f'{groups}<section class="panel"><h2>Delar</h2>{inventory}</section>')
+        count = model['piece_count']
+        summary = f'<p class="summary">{count} {"del" if count == 1 else "delar"} i modellen</p>'
+        details = (f'<details><summary>Detaljer</summary><p>Modell-ID <code>{escape(model_id)}</code><br>'
+                   f'Revision {model["revision"]}</p></details>')
+        # What can be done with the model comes first, what it is made of last.
+        content = (f'{summary}{draft}{edit if historical else ""}<div class="actions">{actions}</div>{viewer}'
+                   f'{"" if historical else edit}{groups}'
+                   f'<section class="panel"><h2>Delar</h2>{inventory}</section>{details}')
         return page(self.title(model), content, self.account(request, email), viewer=bool(viewer), lots=True)
 
     @staticmethod
