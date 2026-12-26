@@ -226,7 +226,8 @@ Kandidat-ID:t binds till kraven och profilversionen. `add_part`
 kontrollerar dem igen före montering och återger verifieringen i svaret;
 ingen extra parameter behövs vid commit. Kandidater utan krav och
 tidigare anrop fungerar som förut. Funktionen gäller enskild placering,
-inte par, byggsteg, delval eller delmodeller. Den bevisar inte fysisk monteringsväg.
+inte par, byggsteg eller delval. Delmodeller har motsvarande krav i
+`find_submodel_placements`, se [delmodeller](submodels.md). Den bevisar inte fysisk monteringsväg.
 
 ### Förklara en exakt placering utan att montera
 

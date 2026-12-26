@@ -26,6 +26,7 @@ class SubmodelCandidate:
     anchor_id: str
     pose: Pose
     source_anchor_id: str | None = None
+    requirements: object = None
 
 
 def validate_source(engine, parent, source):
@@ -49,7 +50,7 @@ def validate_source(engine, parent, source):
             for key, count in sorted(needed.items()) if count > stock.get(key, 0) - used[key]]
 
 
-def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_anchor_id=None):
+def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_anchor_id=None, required=None):
     """Replay the source build order while checking all parent interference.
 
     The first source part need not itself touch the parent. Every later
@@ -61,13 +62,19 @@ def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_an
     internal = set()
     pieces = []
     inserted = []
+    missing = set(range(len(required.rows))) if required is not None else set()
     try:
         for i, original in enumerate(source.pieces):
             position = pose.compose(original.pose)
             if failure := construction_space.check(engine,parent,original.part_id,position):
                 return None,failure['reason']
             part_id = engine._inventory_rules.piece_geometry(parent, original)
-            contacts, collision, kinds, hinges = engine.mechanics.check(part_id, position, trial)
+            pairs = set()
+            contacts, collision, kinds, hinges = engine.mechanics.check(
+                part_id, position, trial, **({'matched_pairs': pairs} if original.id in
+                                             (required.moving() if required else ()) else {}))
+            if pairs:
+                missing -= required.matched(original.id, pairs)
             if collision != 'verified':
                 return None, 'collision' if collision == 'rejected' else 'collision_unknown'
             # A nested group's first piece may attach through a later member.
@@ -89,13 +96,34 @@ def evaluate(engine, parent, source, pose, anchor_id, trial, group_id, source_an
             pieces.append(piece)
         if anchor_id not in external:
             return None, 'no_free_anchor_contact'
+        if missing:
+            return None, 'required_connector_missing'
         return (pieces, sorted(external)), None
     finally:
         for instance_id in reversed(inserted):
             trial.remove(instance_id)
 
 
-def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor_id, placement_filter, frame_filter, limit):
+def proposed_poses(engine, parent, part, anchor, required):
+    """Poses that bring one draft part to the parent.
+
+    With requirements, only towards the connectors they name, so the check
+    budget is not spent elsewhere on the parent.
+    """
+    geometry = engine._geometry_id(parent, part.part_id)
+    if required is None:
+        yield from engine.mechanics.proposals(geometry, [anchor])
+        return
+    for source, target, index, _ in required.addresses:
+        if source != part.id:
+            continue
+        placed = parent.index.get(target)
+        only = replace(placed, model_connectors=(placed.model_connectors[index],))
+        yield from engine.mechanics.proposals(geometry, [only], include_reverse=True)
+
+
+def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor_id, placement_filter, frame_filter, limit,
+           required=None):
     if not 1 <= limit <= MAX_SUBMODEL_RESULTS:
         raise ValueError(f'Limit must be 1–{MAX_SUBMODEL_RESULTS}')
     if frame_filter is not None and parent.reference_frame is None:
@@ -105,6 +133,8 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
     if anchor is None:
         raise ValueError('Unknown parent anchor instance')
     moving = [p for p in source.pieces if source_anchor_id is None or p.id == source_anchor_id]
+    if required is not None:
+        moving = [p for p in source.pieces if p.id in required.moving()]
     if not moving:
         raise ValueError('Unknown submodel anchor instance')
     parent.submodel_candidates.clear()
@@ -119,7 +149,7 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
     checked = proposals = filtered = 0
     truncated = None
     for part in moving:
-        for proposed in engine.mechanics.proposals(engine._geometry_id(parent, part.part_id), [anchor]):
+        for proposed in proposed_poses(engine, parent, part, anchor, required):
             proposals += 1
             if proposals > MAX_SUBMODEL_PROPOSALS:
                 truncated = 'proposal_budget'
@@ -141,7 +171,8 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
                 truncated = 'pose_budget'
                 break
             checked += 1
-            evaluated, reason = evaluate(engine, parent, source, pose, anchor_id, trial, None, source_anchor_id)
+            evaluated, reason = evaluate(engine, parent, source, pose, anchor_id, trial, None, source_anchor_id,
+                                         required)
             if evaluated is None:
                 rejected[reason] += 1
                 continue
@@ -151,12 +182,13 @@ def search(engine, model_id, parent, source_id, source, anchor_id, source_anchor
             break
     found.sort(key=lambda result: (sum(v*v for v in result[0].translation), result[0].as_list()))
     for pose, contacts in found[:limit]:
-        candidate = SubmodelCandidate(source_id, source.revision, anchor_id, pose, source_anchor_id)
+        candidate = SubmodelCandidate(source_id, source.revision, anchor_id, pose, source_anchor_id, required)
         placement_id = sha256(repr((model_id, parent.revision, candidate)).encode()).hexdigest()
         parent.submodel_candidates[placement_id] = candidate
         base['candidates'].append({'placement_id': placement_id, 'position_ldu': pose.translation,
             'rotation_ldraw': pose.rotation, 'quarter_turns': quarter_turns(pose),
             'anchor_id': anchor_id, 'contacts': contacts, 'piece_count': len(source.pieces),
+            **({'connector_requirements': required.report()} if required else {}),
             'checks': {'collision': 'verified', 'internal_contacts': 'verified',
                        'external_contact': 'verified', 'assembly_path': 'unknown', 'physical_build': 'not_tested'},
             **(parent.reference_frame.pose_data(pose) if parent.reference_frame else {})})

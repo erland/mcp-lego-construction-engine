@@ -215,14 +215,17 @@ class Engine:
         return self._registry.create_submodel(model_id, expected_revision, name, owner=owner)
 
     def find_submodel_placements(self, model_id, expected_revision, submodel_id, submodel_revision,
-                                 anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None):
+                                 anchor_id, *, source_anchor_id=None, placement_filter=None, frame_filter=None, limit=8, owner=None,
+                                 connector_requirements=None):
         with self.lock:
             if model_id == submodel_id:
                 raise ValueError('Cannot mount a model on itself')
             parent = self._registry.get(model_id, expected_revision, owner=owner)
             source = self._registry.get(submodel_id, submodel_revision, owner=owner)
+            required = connector_rules.prepare_submodel(self.mechanics, parent, source, self._inventory_rules,
+                                                        connector_requirements)
             return submodels.search(self, model_id, parent, submodel_id, source, anchor_id,
-                                    source_anchor_id, placement_filter, frame_filter, limit)
+                                    source_anchor_id, placement_filter, frame_filter, limit, required)
 
     def add_submodel(self, model_id, expected_revision, placement_id, *, owner=None):
         """Atomically mount a revision-bound, independently validated copy."""
@@ -240,7 +243,8 @@ class Engine:
             trial = SpatialHash()
             trial.extend(parent.index.all())
             evaluated, reason = submodels.evaluate(self, parent, source, candidate.pose,
-                                                candidate.anchor_id, trial, group_id, candidate.source_anchor_id)
+                                                candidate.anchor_id, trial, group_id, candidate.source_anchor_id,
+                                                candidate.requirements)
             if evaluated is None:
                 raise ValueError(f'Submodel placement no longer passes validation: {reason}')
             pieces, contacts = evaluated
@@ -374,7 +378,7 @@ class Engine:
                     trial = SpatialHash()
                     trial.extend(model.index.all())
                     evaluated, reason = submodels.evaluate(self, model, source, candidate.pose,
-                        candidate.anchor_id, trial, None, candidate.source_anchor_id)
+                        candidate.anchor_id, trial, None, candidate.source_anchor_id, candidate.requirements)
                     if evaluated is None:
                         raise ValueError(f'Submodel placement no longer passes validation: {reason}')
                     kind, pieces = 'submodel', evaluated[0]

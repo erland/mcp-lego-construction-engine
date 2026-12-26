@@ -36,6 +36,13 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    specifik ankarinstans i utkastet. Hårda positions-/rotationsfilter
    gäller utkastets lokala origo i huvudmodellens koordinater, råa LDraw
    eller dess definierade semantiska ram.
+   Med `connector_requirements` bestäms exakt vilka kopplingar som ska göras:
+   `source_instance_id` är en del i utkastet, `target_instance_id` en del i
+   huvudmodellen, och kopplings-ID och profilversion hämtas med
+   `inspect_model(include_connectors=true)` i respektive modell.
+   `source_connector_id` med `source_profile_version` är valfria. Alla krav ska
+   gälla i samma läge, kontakt med ankaret krävs fortfarande och delar med
+   approximativ profil kan inte anges. Kraven kontrolleras igen vid montering.
 4. Motorn härleder en rigid transformation från kontaktförslag och
    använder den på varje del: T = föreslagen delpose × invers(lokal delpose).
    Alla delar, även delar i nästlade grupper, kontrolleras mot huvudmodellen och varandra i en privat
