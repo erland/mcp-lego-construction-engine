@@ -126,8 +126,8 @@ flytt. Ångra återställer en sparad borttagning, flytt eller färgbyte.
 Riktningarna utgår från kamerans läge, snäppta till modellens axlar. En
 vridning eller tippning går till ett halvt varv om ett kvarts varv inte går
 att montera där; att
-tippa en del kräver knoppar på sidan att fästa mot. Utan
-spökdel, eller med Skift, vrider piltangenterna kameran. Dra för att
+tippa en del kräver knoppar på sidan att fästa mot. Utan spökdel eller
+markerad del, eller med Skift, vrider piltangenterna kameran. Dra för att
 vrida, skift-dra för att flytta vyn och scrolla eller nyp för att zooma.
 
 Delistan söker av sig själv när du slutat skriva. Den visar 24 träffar i

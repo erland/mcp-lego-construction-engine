@@ -1,5 +1,6 @@
 """The portal builder mounts only what the ordinary search has verified."""
 import os
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -40,7 +41,13 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertIn('data-action="pick"', page.text)
                     self.assertIn("connect-src 'self'", page.headers['content-security-policy'])
                     self.assertIn(base, http.get(f'/models/{model}').text)
-                    self.assertEqual(http.get('/static/builder.js').status_code, 200)
+                    script = http.get('/static/builder.js')
+                    self.assertEqual(script.status_code, 200)
+                    modules = re.findall(r'from "\./(builder/\w+\.js)"', script.text)
+                    self.assertGreater(len(modules), 3)
+                    for module in modules:
+                        self.assertEqual(http.get(f'/static/{module}').status_code, 200, module)
+                    self.assertEqual(http.get('/static/builder/missing.js').status_code, 404)
                     listed = http.get(base+'/parts?q=3001').json()['parts']
                     self.assertEqual([(p['part_id'], p['quantity_remaining']) for p in listed], [('3001', 2)])
                     mesh = http.get(base+'/geometry?part=3001&color=4')

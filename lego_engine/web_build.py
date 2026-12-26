@@ -11,6 +11,9 @@ from .preview import PreviewUnavailable
 from .web import HEADERS, SESSION_COOKIE, page
 
 PART_PAGE = 24
+SCRIPTS = Path(__file__).parent / 'static'
+# The modules builder.js imports; nothing else under that folder is served.
+MODULES = frozenset(path.name for path in (SCRIPTS / 'builder').glob('*.js'))
 
 
 class ManualBuilder:
@@ -128,14 +131,17 @@ class ManualBuilder:
             '<div id="part-list"></div>'
             '<p><button type="button" id="part-more" hidden>Visa fler</button></p></section>'
             '<noscript><p>Aktivera JavaScript för att bygga manuellt.</p></noscript></div>'
-            '<script src="/static/builder.js" defer></script>')
+            '<script src="/static/builder.js" type="module"></script>')
         title = 'Bygg: ' + self.portal.title(model)
         response = page(title, content, self.portal.account(request, identity[1]), viewer=True, workbench=True)
         return response
 
     async def script(self, request: Request):
-        return Response((Path(__file__).parent / 'static' / 'builder.js').read_bytes(),
-                        media_type='application/javascript', headers=HEADERS)
+        name = request.path_params.get('module')
+        path = SCRIPTS / 'builder.js' if name is None else SCRIPTS / 'builder' / name
+        if name is not None and name not in MODULES:
+            return PlainTextResponse('Not found', status_code=404, headers=HEADERS)
+        return Response(path.read_bytes(), media_type='application/javascript', headers=HEADERS)
 
     async def state(self, request: Request):
         return await self.respond(request, lambda model_id, owner:

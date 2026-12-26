@@ -40,6 +40,7 @@ def register(server, oauth, portal):
     server.custom_route('/new', methods=['POST'])(new_model.create)
     builder = ManualBuilder(portal)
     server.custom_route('/static/builder.js', methods=['GET'])(builder.script)
+    server.custom_route('/static/builder/{module}', methods=['GET'])(builder.script)
     server.custom_route('/models/{model_id}/build', methods=['GET'])(builder.builder)
     server.custom_route('/models/{model_id}/build/state', methods=['GET'])(builder.state)
     server.custom_route('/models/{model_id}/build/parts', methods=['GET'])(builder.parts)

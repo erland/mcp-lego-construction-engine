@@ -227,6 +227,96 @@ class BuilderBrowserTest(unittest.TestCase):
         self.press('✓ Montera')
         self.assertEqual([p[2][0] for p in self.pieces(model)], [0, 40, 20])
 
+    # Other ways to work.
+
+    def test_keyboard_moves_mounts_undoes_and_changes_mode(self):
+        model = self.model(('3001', 4, None))
+        self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.view('Uppifrån')
+        self.click_view()
+        canvas = self.page.locator('#build-canvas')
+        proposed = canvas.get_attribute('data-position')
+
+        def key(name):
+            self.page.keyboard.press(name)
+            self.idle()
+
+        key('ArrowRight')
+        self.assertNotEqual(canvas.get_attribute('data-position'), proposed)
+        key('Enter')
+        self.assertEqual(len(self.pieces(model)), 2)
+        key('Control+z')
+        self.assertEqual(len(self.pieces(model)), 1)
+        key('e')
+        self.expect(self.button('Ändra del')).to_have_attribute('aria-pressed', 'true')
+        key('b')
+        self.expect(self.button('Bygg')).to_have_attribute('aria-pressed', 'true')
+
+    def test_arrow_keys_move_the_marked_part(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.mark_top_part(model)
+        canvas = self.page.locator('#build-canvas')
+
+        def key(name):
+            self.page.keyboard.press(name)
+            self.idle()
+
+        key('Shift+ArrowRight')  # With Shift the view turns instead.
+        self.assertIsNone(canvas.get_attribute('data-pending'))
+        self.view('Uppifrån')
+        key('ArrowRight')
+        self.assertEqual(canvas.get_attribute('data-pending'), '20,-24,0')
+        key('Enter')
+        self.assertIn(('3001', 1, (20, -24, 0)), self.pieces(model))
+
+    def test_eyedropper_picks_part_and_colour(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.open(model)
+        self.view('Uppifrån')
+        self.press('Pipett')
+        self.click_view()
+        self.expect(self.page.locator('#chosen')).to_contain_text('3001')
+        self.expect(self.page.locator('#colour')).to_have_value('1')
+        self.assertEqual(len(self.pieces(model)), 2)
+
+    def test_turning_a_joint(self):
+        model = self.model(('3005', 4, None), ('3024', 1, (0, -8, 0)))
+        self.mark_top_part(model)
+        before = self.engine.inspect_model(model, owner='alice')['pieces'][-1]['rotation_ldraw']
+        self.press('Vrid led')
+        self.press('↻ +22,5°')
+        after = self.engine.inspect_model(model, owner='alice')['pieces'][-1]['rotation_ldraw']
+        self.assertNotEqual(after, before)
+
+    def test_a_new_colour_keeps_the_proposal_and_leaving_mounts_it(self):
+        model = self.model(('3001', 4, None))
+        page = self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.view('Uppifrån')
+        self.click_view()
+        canvas = page.locator('#build-canvas')
+        proposed = canvas.get_attribute('data-position')
+        page.locator('#colour').select_option('14')
+        self.idle()
+        self.assertEqual(canvas.get_attribute('data-position'), proposed)
+        page.get_by_role('link', name='← Modellen').click()
+        page.wait_for_url(f'{ORIGIN}/models/{model}')
+        self.assertEqual([colour for _, colour, _ in self.pieces(model)], [4, 14])
+
+    def test_choosing_a_category_fills_the_list(self):
+        page = self.open(self.model(('3001', 4, None)))
+        listed = page.locator('#part-list button')
+        page.locator('#part-category').select_option('Plate')
+        self.idle()
+        self.expect(listed.first).to_contain_text('Plate')
+        before = listed.count()
+        page.get_by_role('button', name='Visa fler').click()
+        self.idle()
+        self.assertGreater(listed.count(), before)
+
     # The page around the view.
 
     def test_stock_limits_the_list_and_the_colours(self):
