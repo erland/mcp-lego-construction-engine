@@ -1,5 +1,10 @@
 # Placeringssökning och diagnostik
 
+Längs en lång axel, pinne eller stång föreslår sökningen ändarna, mitten,
+varje stud och lägen dikt an mot det som redan sitter där. Anges en position,
+som filter eller önskemål (rå eller i modellens ram), provas även den platsen
+längs skaftet. Koordinater får lämnas öppna med `null`.
+
 Med `find_placements` anger `anchor_id` vilken befintlig del den nya delen ska ha kontakt med. Ange `position_ldu` för önskat delorigo med `position_tolerance_ldu` per axel (standard 0,001 LDU), eller `bounds_ldu: [[xmin, ymin, zmin], [xmax, ymax, zmax]]` för ett inklusivt område i modellkoordinater. Använd `quarter_turns` (0–3 runt modellens Y-axel) eller en niovärdig `rotation_ldraw` från en tidigare kandidat. Filtren kan kombineras och tillämpas före budgeten för kollisionskontroll och resultatgränsen. `filtered_out` räknar förslag som filtrerades bort under sökningen. `rejected` beskriver kontrollerade placeringar som avvisades. Övriga delar i modellen ingår fortfarande i kollisionskontrollen.
 
 

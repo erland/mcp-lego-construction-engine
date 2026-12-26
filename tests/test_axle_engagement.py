@@ -5,7 +5,8 @@ from pathlib import Path
 
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
-from lego_engine.placement_validation import PlacementFilter
+from lego_engine.model_frame import FrameFilter, ModelFrame
+from lego_engine.placement_validation import PlacementFilter, PositionPreference
 
 # Joiner and axle stand upright: their own Z and X turned to the model's Y.
 UPRIGHT_JOINER = (1, 0, 0, 0, 0, 1, 0, -1, 0)
@@ -95,6 +96,26 @@ class AxleEngagementTest(unittest.TestCase):
         beside = half['position_ldu'][0] + 15  # Half its 10 and half the bush's 20.
         self.assertNotIn(beside, range(-80, 81, 20))
         self.assertIn(beside, places('3713', 64)[1])
+
+    def test_search_offers_the_asked_position_along_an_axle(self):
+        model = self.engine.create_model()['model_id']
+        revision = self.engine.seed_part(model, 0, '60485', 0)['revision']
+        self.engine.set_model_frame(model, revision, ModelFrame(forward='-z', up='-y', right='+x'))
+        revision += 1
+
+        def positions(**options):
+            found = self.engine.find_placements(model, revision, '3713', 0, **options)
+            return [tuple(round(v, 1) for v in c['position_ldu']) for c in found['candidates']]
+
+        for x in (7, -47):  # Neither a stud place nor flush against anything.
+            for asked in ([x, 0, 0], [x, None, None]):
+                found = positions(placement_filter=PlacementFilter(position_ldu=asked))
+                self.assertTrue(found, asked)
+                self.assertEqual(set(found), {(x, 0, 0)})
+        self.assertEqual(positions(frame_filter=FrameFilter(position=(33, None, None)))[0], (33, 0, 0))
+        self.assertEqual(positions(position_preference=PositionPreference(raw=[33, None, None]))[0], (33, 0, 0))
+        # Off the axle nothing is invented.
+        self.assertEqual(positions(placement_filter=PlacementFilter(position_ldu=[7, 7, 0])), [])
 
 
 if __name__ == '__main__':
