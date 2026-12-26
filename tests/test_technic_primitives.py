@@ -77,6 +77,15 @@ class TechnicPrimitivesTest(unittest.TestCase):
         for part in ('24014', '41666', '32090'):
             self.assertTrue(self.places(part, '2780'), part)
 
+    def test_search_offers_the_angled_axle_hole_both_ways(self):
+        # No quarter turn lines an axle up with the angled hole of an angle connector.
+        for base, part in (('32015', '32062'), ('32016', '32062'), ('32192', '32062'), ('32062', '32015')):
+            engine = Engine(self.mechanics)
+            model = engine.create_model()['model_id']
+            engine.seed_part(model, 0, base, 4)
+            rows = engine.find_placements(model, 1, part, 4)['candidates']
+            self.assertTrue(any(.01 < abs(v) < .99 for row in rows for v in row['rotation_ldraw']), f'{part} on {base}')
+
     def test_axle_hole_does_not_excuse_an_offset_axle(self):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']

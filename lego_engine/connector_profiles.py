@@ -57,7 +57,8 @@ def oblique_stud_pair(moving, anchor):
 
 def linear_connection(moving, anchor):
     shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
-    if not shaft.length >= bore.length > 0:
+    # A hole at an odd angle can come out a hair longer than the shaft that fits it.
+    if not shaft.length + .01 >= bore.length > 0:
         return None
     if shaft.kind == 'axle' and bore.kind in AXLE_RECEPTACLES:
         return 'axle'

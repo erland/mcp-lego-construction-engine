@@ -18,6 +18,7 @@ from app.library.categories import category_of
 from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
+from .tilted_rotations import inward, tilted_rotations
 from . import (bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
@@ -456,6 +457,8 @@ class Mechanics:
                     if family is None:
                         continue
                     rotations = ORTHOGONAL_ROTATIONS
+                    tilted = tilted_rotations(moving, fixed, ORTHOGONAL_ROTATIONS)
+                    rotations = (*rotations, *tilted)
                     if family == 'clip' and minifig_body.grip_pair(moving, fixed):
                         rotations = (*rotations, *minifig_body.aligned_rotations(moving, fixed))
                     for rotation in rotations:
@@ -464,13 +467,16 @@ class Mechanics:
                         shaft = fixed if fixed.kind in SHAFT_KINDS else initial
                         connector = initial if shaft is fixed else fixed
                         direction = 1 if shaft is fixed else -1
-                        for distance in placement_probes(shaft, connector, family):
+                        probes = placement_probes(shaft, connector, family)
+                        for distance in probes:
                             shift = scale(shaft.axis, direction * distance)
                             aligned = initial.moved(shift)
                             mate = registry.mate(aligned, fixed)
                             if mate is None:
                                 continue
                             position = add(add(start, shift), mate.correction.translation)
+                            if rotation in tilted:
+                                position = add(position, scale(shaft.axis, direction * inward(distance, probes)))
                             pose = Pose(rotation, position)
                             if pose not in seen:
                                 seen.add(pose)

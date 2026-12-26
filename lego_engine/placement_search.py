@@ -3,14 +3,14 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from heapq import nsmallest
-from itertools import islice
+from itertools import islice, zip_longest
 from math import isfinite, dist
 
 from app.connect import Pose
 
 from .model_state import Piece
 from . import construction_space, connector_requirements as connector_rules, search_diagnostics
-from .mechanics import ROTATIONS
+from .mechanics import ROTATIONS, ProposalKind
 from .placement_ranking import EligiblePlacement, PlacementRanking
 from .model_frame import FrameFilter
 from .placement_intent import AnchorIntent
@@ -111,6 +111,23 @@ def suggest_nearby_origin(engine, model_id, model, part_id, color, anchor_id, op
     result['suggestions'] = nearby.pop('candidates')
     result['suggestion_search'] = nearby
     result['relaxed_filter'] = 'position_ldu' if raw_position is not None else 'position_frame_ldu'
+
+
+def _spread_shaft_directions(found):
+    """Take shaft placements in turn from each direction, so a cut keeps every hole.
+
+    Otherwise the many ways along one hole fill the limit and a hole at another
+    angle, as on 32015, is never offered. Ranking holds within each direction,
+    and stud placements keep their places.
+    """
+    queues = {}
+    for result in found:
+        proposal = result[0].proposal
+        if proposal.kind is ProposalKind.LINEAR:
+            turned = tuple(round(abs(value), 2) for value in proposal.pose.rotation)
+            queues.setdefault(turned, []).append(result)
+    turns = iter([result for row in zip_longest(*queues.values()) for result in row if result is not None])
+    return [next(turns) if result[0].proposal.kind is ProposalKind.LINEAR else result for result in found]
 
 
 def _candidate_row(model, options, identified, option, contacts, connection_types, hinge_angles, connector_report):
@@ -259,6 +276,8 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
             found.append((option, contacts, connection_types, hinge_angles, connector_report))
 
     found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
+    if len(found) > limit:
+        found = _spread_shaft_directions(found)
     guard = required.guard if required is not None else None
     candidates = []
     for option, contacts, connection_types, hinge_angles, connector_report in found[:limit]:
