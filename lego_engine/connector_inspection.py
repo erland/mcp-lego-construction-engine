@@ -38,6 +38,21 @@ def profile_identity(mechanics, info):
     return valid, version, status
 
 
+def hole_numbers(connectors):
+    """Stable numbers for the holes of a part, keyed by connector index.
+
+    Counted from 1 along the direction the holes are most spread out in the
+    part's own frame, so the numbers do not change with pose or colour.
+    """
+    holes = [(i, c.position) for i, c in connectors if c.kind.endswith('_hole')]
+    if not holes:
+        return {}
+    spread = [max(p[axis] for _, p in holes) - min(p[axis] for _, p in holes) for axis in range(3)]
+    order = sorted(range(3), key=lambda axis: -round(spread[axis], 3))
+    holes.sort(key=lambda hole: ([round(hole[1][axis], 3) for axis in order], hole[0]))
+    return {i: number for number, (i, _) in enumerate(holes, 1)}
+
+
 def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None, approximate=False, connector_indices=None, mate_budget=MAX_MATE_CHECKS):
     # IDs refer to the ordered effective profile including derived connectors.
     registry = mechanics.service.registry
@@ -54,12 +69,15 @@ def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None
 
     rows = []
     remaining = mate_budget
+    numbers = hole_numbers(valid)
     selected = valid if connector_indices is None else [(i,c) for i,c in valid if i in connector_indices]
     for i, c in selected[:MAX_CONNECTORS]:
         partners = sorted(registry.partners(c.kind))
         row = {'connector_id': f'c{i+1}', 'profile_version': version,
                'kind': c.kind, 'position_local_ldu': c.position, 'axis_local_ldu': c.axis,
                'length_ldu': c.length, 'compatible_kinds': partners, 'occupancy': 'unknown'}
+        if i in numbers:
+            row['hole_number'] = numbers[i]
         if pose is not None:
             row.update(position_ldu=pose.point(c.position), axis_ldu=pose.direction(c.axis))
         if instance_id is not None:
@@ -68,6 +86,7 @@ def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None
             moving = c.placed(pose)
             complete = True
             occupied = False
+            holders = []
             for other in near:
                 for target in other.model_connectors:
                     if remaining <= 0:
@@ -79,12 +98,16 @@ def describe_profile(mechanics, info, *, pose=None, instance_id=None, index=None
                     mate = registry.mate(moving, target)
                     if mate is not None and mate.residual <= SNAP.mate_distance:
                         occupied = True
+                        holders.append(other.key)
                         break
-                if occupied or not complete:
+                # A long hole can hold several parts: name all of them.
+                if (occupied and i not in numbers) or not complete:
                     break
             if occupied:
                 # A shaft may still admit another connection on a free segment.
                 row['occupancy'] = 'occupied_segment' if registry.spans(c.kind) and c.length > 0 else 'occupied'
+                if i in numbers:
+                    row['occupied_by'] = sorted(holders)
             elif complete:
                 row['occupancy'] = 'free'
         rows.append(row)

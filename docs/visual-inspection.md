@@ -132,9 +132,19 @@ upp till 128 kopplingar per profil visas, med explicit truncering.
   utrymme). `free` betyder att ingen sådan matchning hittades bland kända
   närliggande delar inom kontrollbudgeten; det är **inte** ett godkännande
   av en ny del, som fortfarande kan ha fysisk blockering eller filterfel.
-  `unknown` används för katalogdelar, kandidater, approximativa profiler,
+  `unknown` används för katalogdelar, kandidater, delar med approximativ profil,
   otillräckliga källuppgifter och ofullständig kontroll. Okänt behandlas
   inte som ledigt. Detta är inspektion, inte ny mekanisk validering.
+- Hål (`pin_hole`, `axle_hole`) har dessutom `hole_number`, räknat från 1
+  längs den riktning där delens hål är mest utspridda i delens egen ram.
+  Numret ändras inte med läge eller färg. `occupied_by` anger vilka
+  instanser som sitter i ett upptaget hål. Kravet på en viss koppling anges
+  fortfarande med `connector_id` från samma rad.
+- `preview_model` med `selection={"number_holes_of": "<instance_id>"}`
+  markerar den delen och skriver hålnumren i bilden; svaret listar raderna
+  i `hole_numbers`. Högst 32 hål numreras, och valet kan inte kombineras med
+  `show_connectors` eller andra markeringar. I `preview_placements` kan
+  `candidate-1` anges för den nya delen.
 - `connector_metadata` skiljer identifierad, partiell, saknad
   (`unavailable`) och ej identifierad (`not_identified`) metadata.
   `connectors_truncated` signalerar begränsning till 128 rader.

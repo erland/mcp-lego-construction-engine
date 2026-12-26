@@ -101,3 +101,33 @@ class ConnectorMCPTest(MCPScenarioTestCase):
                 self.assertTrue(any(c['occupancy'] in ('occupied','occupied_segment') for c in row['connectors']),
                                 (kind,row))
                 self.assertTrue(any(c['compatible_kinds'] for c in row['connectors']))
+
+    @mcp_scenario
+    async def test_numbered_holes_and_who_sits_in_them(self, call, session, ldraw):
+        model = (await call('create_model'))['model_id']
+        beam = (await call('seed_part', model_id=model, expected_revision=0, part_id='32316'))['instance_id']
+        options = await call('find_placements', model_id=model, expected_revision=1, part_id='2780',
+                             anchor_id=beam, position_ldu=[None, None, 20])
+        pin = (await call('add_part', model_id=model, expected_revision=1,
+                          placement_id=options['candidates'][0]['placement_id']))['instance_id']
+        args = {'model_id': model, 'expected_revision': 2}
+        rows = (await call('inspect_model', **args, include_connectors=True))['pieces']
+        holes = sorted(rows[0]['connectors'], key=lambda c: c['hole_number'])
+        self.assertEqual([c['hole_number'] for c in holes], [1, 2, 3, 4, 5])
+        self.assertEqual([c['position_local_ldu'][2] for c in holes], [-40, -20, 0, 20, 40])
+        self.assertEqual({c['hole_number']: c['occupied_by'] for c in holes if 'occupied_by' in c}, {4: [pin]})
+
+        async def preview(**selection):
+            return await session.call_tool('preview_model', {**args, 'selection': selection})
+
+        image = await preview(number_holes_of=beam)
+        self.assertFalse(image.isError, image.content)
+        shown = json.loads(image.content[0].text)
+        self.assertEqual([c['connector_id'] for c in shown['hole_numbers']], [c['connector_id'] for c in holes])
+        self.assertEqual(shown['labels'], [])
+        self.assertEqual(shown['image_count'], 1)
+        for selection, message in (({'number_holes_of': pin}, 'no known holes'),
+                                   ({'number_holes_of': beam, 'show_connectors': True}, 'alone')):
+            refused = await preview(**selection)
+            self.assertTrue(refused.isError)
+            self.assertIn(message, refused.content[0].text)

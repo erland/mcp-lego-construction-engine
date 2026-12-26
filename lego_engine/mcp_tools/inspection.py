@@ -27,7 +27,9 @@ def register(context):
         Bounds select whole instances intersecting the LDraw region; selection reports match count,
         unknown bounds and whether more rows remain. include_connectors returns versioned
         connector addresses and observed model mating (not placement validation), paginated
-        with at most 16 instances per page.
+        with at most 16 instances per page. Holes also carry hole_number, counted
+        along the part's holes, and occupied_by when something sits in them;
+        see them in a picture with preview_model(selection={"number_holes_of": id}).
         historical_revision explicitly reads a saved, read-only snapshot instead of
         the current model (mutually exclusive with expected_revision).
         Unfiltered legacy response is unchanged.

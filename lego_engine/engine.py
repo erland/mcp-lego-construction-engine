@@ -444,12 +444,11 @@ class Engine:
             ]}
             if include_connectors:
                 from .connector_inspection import describe_profile
-                approximate = any(p.part_id in model.mold_references for p in model.pieces)
                 for piece, row in zip(pieces, result['pieces']):
                     placed = model.index.get(piece.id)
                     row.update(describe_profile(self.mechanics, placed.info, pose=piece.pose,
                                instance_id=piece.id, index=model.index,
-                               approximate=approximate))
+                               approximate=piece.part_id in model.mold_references))
             if filtered:
                 result['selection'] = {'total_matches':total,'offset':offset,'returned':len(pieces),
                                        'has_more':offset+len(pieces)<total,'unknown_bounds':unknown_bounds}

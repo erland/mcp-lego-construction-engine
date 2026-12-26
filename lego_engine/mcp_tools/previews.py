@@ -42,6 +42,8 @@ def register(context):
         two images. selection can highlight up to 16 selected/recent instances with
         numbered x-ray labels, hide up to 64 instances visually, select whole parts
         intersecting focus_bounds_ldu, and show numbered, versioned connector addresses on highlighted parts.
+        selection.number_holes_of=<instance_id> instead writes each hole's
+        hole_number on that one part and lists the rows in hole_numbers.
         Provide exactly one of expected_revision (current) or historical_revision
         (saved snapshot). submodel_id isolates a mounted group including nested
         groups from that parent revision, not the independent source model.
