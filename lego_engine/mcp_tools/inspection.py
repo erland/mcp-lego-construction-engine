@@ -45,6 +45,24 @@ def register(context):
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
+    def compare_model_revisions(model_id: str,
+                                from_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)],
+                                to_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)]
+                                ) -> dict[str, object]:
+        """What changed between two saved revisions, without reading the whole model.
+
+        Use after the user has edited in the web portal: from_revision is the last
+        one you saw, to_revision the current one. Returns added and removed pieces,
+        and for changed pieces the old and new part, color, position, rotation,
+        joint angle or submodel plus contacts gained or lost. A contact is listed on
+        the later-mounted of its two parts. Lists hold at most 128
+        rows and counts gives the totals. Read only; requires PostgreSQL.
+        """
+        return engine.compare_model_revisions(model_id, from_revision, to_revision, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
     def inspect_mounted_submodel(model_id: str, submodel_id: str,
                                  expected_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
                                  historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None

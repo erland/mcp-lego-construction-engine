@@ -16,7 +16,7 @@ from .placement_intent import geometry
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw, PreparedPlacementFilters,
     mechanical_rejection, PositionPreference)
 from .placement_report import checks, quarter_turns
-from . import model_edits, placement_diagnosis, placement_search, symmetric_placement
+from . import model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
 
 
 class Engine:
@@ -126,6 +126,13 @@ class Engine:
 
     def list_model_revisions(self, model_id, *, owner=None, limit=21, before_revision=None):
         return self._registry.list_revisions(model_id, owner=owner, limit=limit, before_revision=before_revision)
+
+    def compare_model_revisions(self, model_id, from_revision, to_revision, *, owner=None):
+        with self.lock:
+            before, after = (self._registry.get_revision(model_id, revision, owner=owner)
+                             for revision in (from_revision, to_revision))
+            return {'model_id': model_id, 'from_revision': from_revision, 'to_revision': to_revision,
+                    **revision_diff.compare(before, after)}
 
     def list_portal_models(self, limit=32, offset=0, *, owner=None, query=None):
         return self._registry.list_portal_models(limit, offset, owner=owner, query=query)
