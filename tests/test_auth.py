@@ -332,7 +332,7 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertIn('Mina modeller', overview.text)
                 self.assertIn(mine, overview.text)
                 self.assertNotIn(other, overview.text)
-                self.assertIn('1 del</p>', overview.text)
+                self.assertRegex(overview.text, '>1 del( · ändrad [0-9-]+)?</p>')
                 found = http.get('/', params={'q': mine[:12]})
                 self.assertIn(mine, found.text)
                 self.assertIn('Ingen modell matchar', http.get('/', params={'q': other[:12]}).text)
