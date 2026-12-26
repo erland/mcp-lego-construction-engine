@@ -4,6 +4,15 @@
 
 `tests/fixtures/catalog-connectors.txt` innehåller alla katalogdelars fästen. Arbetsflödet `catalog.yml` jämför koden med den, i fyra parallella jobb, vid PR:er som rör motorn och visar vad som lagts till eller försvunnit; nya undersidesfästen provmonteras med en 1×1-platta (resultatet redovisas men fäller inte bygget i sig). Är skillnaden avsedd, kör `python scripts/catalog-connectors.py update --mount` med testmiljön (cirka 5 minuter på fyra kärnor) och checka in filen. Ändringar i kollisionskontrollen syns bara på de nya fästena.
 
+## Byggsidan i webbläsare
+
+`tests/test_builder_browser.py` kör byggsidan i Chromium: montera, ångra, flytta, vrida, byta färg, ta bort, dra, delar som följer med och mobilbredd. CI kör dem i det egna jobbet `builder`. Annars hoppas de över. Lokalt, efter `setup-dev.sh`:
+
+```bash
+python -m pip install -r requirements-browser.txt && python -m playwright install chromium
+LEGO_TEST_BROWSER=1 python -m unittest discover -s tests -p test_builder_browser.py -v
+```
+
 ## Verifiera exempelmodellerna
 
 `bash scripts/setup-dev.sh` hämtar samma FormBlocks och LDraw som CI, skapar en virtuell miljö och skriver ut hur miljön aktiveras. Allt hamnar i `.cache/dev` om ingen annan mapp anges.

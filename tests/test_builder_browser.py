@@ -1,0 +1,254 @@
+"""The builder page in a real browser: build, change, cancel, drag and search.
+
+Set LEGO_TEST_BROWSER=1 with requirements-browser.txt installed and a Chromium
+that Playwright can find. The page is served by the application itself; the
+browser's requests are handed to it without opening a port.
+"""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from starlette.testclient import TestClient
+
+from lego_engine import manual_build
+from lego_engine.auth import Config, GoogleOAuth
+from lego_engine.engine import Engine
+from lego_engine.mcp_server import http_app
+from lego_engine.mechanics import Mechanics
+from lego_engine.web import Portal, SESSION_COOKIE
+from test_auth import ORIGIN, SignedIdentity
+
+ENABLED = os.environ.get('LEGO_TEST_BROWSER') == '1'
+UPRIGHT = 1  # The first entry of an unturned part's rotation.
+
+
+@unittest.skipUnless(ENABLED, 'Requires LEGO_TEST_BROWSER=1, LDraw and Chromium')
+class BuilderBrowserTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from playwright.sync_api import expect, sync_playwright
+        cls.expect = staticmethod(expect)
+        expect.set_options(timeout=30_000)
+        cache = TemporaryDirectory()
+        cls.addClassCleanup(cache.cleanup)
+        config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())
+        oauth = GoogleOAuth(config, Path(cache.name) / 'oauth', SignedIdentity(config))
+        cls.engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache.name)))
+        identity = patch.object(Portal, 'identity', new=AsyncMock(return_value=('alice', 'alice@example.org')))
+        identity.start()
+        cls.addClassCleanup(identity.stop)
+        cls.http = TestClient(http_app(cls.engine, oauth), base_url=ORIGIN, follow_redirects=False)
+        cls.http.__enter__()
+        cls.addClassCleanup(cls.http.__exit__, None, None, None)
+        cls.http.cookies.set(SESSION_COOKIE, 'session-test')
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        cls.browser = playwright.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
+        cls.addClassCleanup(cls.browser.close)
+
+    # The model, built directly in the engine before the page is opened.
+
+    def model(self, *pieces, stock=None):
+        options = {} if stock is None else {'inventory': stock}
+        model = self.engine.create_model(owner='alice', **options)['model_id']
+        revision = 0
+        for number, (part, colour, position) in enumerate(pieces):
+            if not number:
+                revision = self.engine.seed_part(model, 0, part, color=colour, owner='alice')['revision']
+                continue
+            found = manual_build.placements(self.engine, model, revision, part, colour, position, owner='alice')
+            chosen = next(c for c in found['candidates']
+                          if tuple(c['position']) == position and c['rotation'][0] == UPRIGHT)
+            revision = self.engine.add_part(model, revision, chosen['id'], owner='alice')['revision']
+        return model
+
+    def pieces(self, model):
+        return [(p['part_id'], p['color'], tuple(round(v) for v in p['position_ldu']))
+                for p in self.engine.inspect_model(model, owner='alice')['pieces']]
+
+    def revision(self, model):
+        return self.engine.inspect_model(model, owner='alice')['revision']
+
+    # The page.
+
+    def open(self, model, width=1200, height=800):
+        page = self.browser.new_page(viewport={'width': width, 'height': height})
+        self.addCleanup(page.close)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+
+        def serve(route):
+            request = route.request
+            headers = {k: v for k, v in request.headers.items() if k in ('content-type', 'origin')}
+            answer = self.http.request(request.method, request.url.removeprefix(ORIGIN),
+                                       content=request.post_data_buffer, headers=headers)
+            route.fulfill(status=answer.status_code, body=answer.content, headers=dict(answer.headers))
+
+        page.route('**/*', serve)
+        page.goto(f'{ORIGIN}/models/{model}/build')
+        page.wait_for_selector('#build-canvas[data-ready]', timeout=120_000)
+        self.page = page
+        return page
+
+    def idle(self):
+        self.page.wait_for_selector('#builder:not([data-busy])', timeout=60_000)
+
+    def button(self, name):
+        return self.page.get_by_role('button', name=name, exact=True)
+
+    def press(self, name):
+        self.button(name).click()
+        self.idle()
+
+    def view(self, name):
+        self.page.locator('#view-menu summary').click()
+        self.press(name)
+
+    def point(self, below=0.0, right=0.0):
+        """A point in the view, in fractions of half its height and width from the middle."""
+        box = self.page.locator('#build-canvas').bounding_box()
+        return (box['x'] + box['width'] * (1 + right) / 2, box['y'] + box['height'] * (1 + below) / 2)
+
+    def click_view(self, below=0.0, right=0.0):
+        self.page.mouse.click(*self.point(below, right))
+        self.idle()
+
+    def select_part(self, part):
+        self.page.locator(f'#part-list button[data-part="{part}"]').click()
+        self.idle()
+
+    def find(self, part):
+        self.page.get_by_role('textbox', name='Del').fill(part)
+        # The list searches by itself once the typing pauses.
+        self.expect(self.page.locator(f'#part-list button[data-part="{part}"]')).to_be_visible()
+        self.idle()
+
+    def status(self, text):
+        self.expect(self.page.locator('#build-status')).to_contain_text(text)
+
+    # Building.
+
+    def test_first_part_proposal_cancel_mount_and_undo(self):
+        model = self.model()
+        self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.press('Montera första delen')
+        self.assertEqual(len(self.pieces(model)), 1)
+        self.view('Uppifrån')
+        self.click_view()
+        self.expect(self.button('✓ Montera')).to_be_enabled()
+        self.press('✕ Avbryt')
+        self.expect(self.button('✓ Montera')).to_be_hidden()  # Nothing is left to mount.
+        self.assertEqual(self.revision(model), 1)
+        self.click_view()
+        self.press('✓ Montera')
+        self.assertEqual(len(self.pieces(model)), 2)
+        self.press('Ångra senaste')
+        self.assertEqual(len(self.pieces(model)), 1)
+
+    def test_leaving_build_mode_mounts_the_proposal(self):
+        model = self.model(('3001', 4, None))
+        self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.view('Uppifrån')
+        self.click_view()
+        self.assertEqual(len(self.pieces(model)), 1)
+        self.press('Ändra del')
+        self.assertEqual(len(self.pieces(model)), 2)
+
+    # Changing a mounted part.
+
+    def mark_top_part(self, model):
+        self.open(model)
+        self.view('Uppifrån')
+        self.press('Ändra del')
+        self.click_view()
+        self.expect(self.button('Ta bort')).to_be_enabled()
+
+    def test_a_move_is_saved_only_when_mounted(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        before = self.pieces(model)
+        self.mark_top_part(model)
+        self.press('Höger')
+        self.press('✕ Avbryt')
+        self.assertEqual(self.pieces(model), before)
+        self.press('Höger')
+        self.assertEqual(self.pieces(model), before)
+        self.press('✓ Montera')
+        self.assertIn(('3001', 1, (20, -24, 0)), self.pieces(model))
+
+    def test_turn_colour_and_removal(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.mark_top_part(model)
+        self.page.get_by_role('combobox', name='Färg').filter(visible=True).select_option('14')
+        self.idle()
+        self.press('Vrid höger')
+        self.press('✓ Montera')
+        top = self.engine.inspect_model(model, owner='alice')['pieces'][-1]
+        self.assertEqual(top['color'], 14)
+        self.assertNotEqual(round(top['rotation_ldraw'][0]), UPRIGHT)
+        self.press('Ta bort')
+        self.assertEqual(len(self.pieces(model)), 1)
+
+    def test_dragging_the_marked_part(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        before = self.pieces(model)
+        self.mark_top_part(model)
+        self.page.mouse.move(*self.point())
+        self.page.mouse.down()
+        self.page.mouse.move(*self.point(right=0.25), steps=8)
+        self.page.mouse.up()
+        self.expect(self.button('✓ Montera')).to_be_enabled()
+        self.idle()
+        self.assertEqual(self.pieces(model), before)
+        self.press('✓ Montera')
+        moved = self.pieces(model)[-1][2]
+        self.assertGreater(moved[0], 0)
+
+    def test_parts_hanging_on_the_moved_one_follow_unless_told_otherwise(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)), ('3001', 14, (0, -48, 0)))
+        self.open(model)
+        self.view('Framifrån')
+        self.press('Ändra del')
+        self.click_view(below=0.02)  # The middle brick of the three.
+        self.expect(self.page.locator('#edited')).to_contain_text('3001')
+        self.status('följer med')
+        self.press('Höger')
+        self.press('✓ Montera')
+        self.assertEqual([p[2][0] for p in self.pieces(model)], [0, 20, 20])
+        self.page.get_by_label('Flytta bara den här delen').check()
+        self.idle()
+        self.press('Höger')
+        self.press('✓ Montera')
+        self.assertEqual([p[2][0] for p in self.pieces(model)], [0, 40, 20])
+
+    # The page around the view.
+
+    def test_stock_limits_the_list_and_the_colours(self):
+        model = self.model(('3001', 4, None), stock={'3001': 2, '3024': 1})
+        self.open(model)
+        self.expect(self.page.locator('#part-list button[data-part="3001"]')).to_contain_text('1 kvar')
+        self.expect(self.page.locator('#part-list button')).to_have_count(2)
+
+    def test_the_tools_are_within_reach_on_a_phone(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.open(model, width=390, height=740)
+        self.press('Ändra del')
+        self.view('Uppifrån')
+        self.click_view()
+        self.press('Höger')  # A change to save brings out Montera and Avbryt.
+        for name in ('Bygg', 'Ändra del', 'Ångra senaste', '✓ Montera', '✕ Avbryt',
+                     'Vänster', 'Höger', 'Upp', 'Ner', 'Vrid höger', 'Ta bort'):
+            self.expect(self.button(name)).to_be_in_viewport(ratio=1)
+        self.page.locator('#view-menu summary').click()
+        self.press('Underifrån')
+        self.expect(self.page.locator('#view-menu')).not_to_have_attribute('open', '')
+
+
+if __name__ == '__main__':
+    unittest.main()
