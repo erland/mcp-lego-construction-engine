@@ -105,3 +105,5 @@ En axel med skåror, som 32062, läses som en enda axel i stället för korta st
 I kollisionskontrollen räknas ett hål som tomt för en axel eller pinne som sitter exakt
 i det, även där den förenklade kroppen har fyllt igen det (till exempel mitthålet i 32034),
 liksom försänkningen för pinnens krage vid hålets mynningar.
+Sökningen vrider även axlar och pinnar till vinklade hål (till exempel 32015), som inga
+kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur och ordning.
