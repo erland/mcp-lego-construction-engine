@@ -47,6 +47,10 @@ de senaste 1024 i minnet.
 
 ## Manuell byggning
 
+På en smal, stående skärm visar dellistan tre delar i bredd, och statusraden står
+ovanför vyn om skärmen är hög nog. I en modell med lager per färg visas färgvalet först när en del är
+vald, eftersom varje rad i listan redan har sin färg.
+
 **Bygg** på en modells detaljsida (inte historiska revisioner)
 öppnar en byggvy. Sök fram en del, välj färg och klicka på den monterade
 del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste

@@ -96,7 +96,7 @@ label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36
 .pad.view{left:8px;top:60px}.pad.view,.pad.top{z-index:3}
 .choices{position:absolute;left:0;top:48px;display:grid;grid-template-columns:repeat(2,max-content);gap:4px;padding:8px;border:1px solid #c9d1d6;border-radius:8px;background:#fff;white-space:nowrap}
 .help p{position:absolute;right:0;top:48px;width:min(280px,80vw);margin:0;padding:12px;border:1px solid #c9d1d6;border-radius:8px;background:#fff;z-index:2}
-#build-status{position:absolute;left:76px;top:60px;max-width:calc(100% - 84px);margin:0;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#51616d;font-size:.82rem;pointer-events:none}
+#build-status{position:absolute;left:76px;top:60px;max-width:calc(100% - 84px);margin:0;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#51616d;font-size:.82rem;pointer-events:none;z-index:1}
 .pad.turn{left:8px;bottom:8px;display:grid;grid-template-columns:repeat(2,44px);font-size:1.15rem}
 .pad.move{right:8px;bottom:8px;display:grid;grid-template-columns:repeat(4,44px)}
 .pad.turn button,.pad.move button{padding:0}
@@ -113,7 +113,7 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 .bench-title h1{font-size:1rem;margin:0;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
 #builder{flex:1;min-height:0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(240px,340px);grid-template-rows:minmax(0,1fr)}
 #builder .panel{margin:0;min-height:0}
-#builder .viewer{display:flex;flex-direction:column;overflow:visible}
+#builder .viewer{display:flex;flex-direction:column;overflow:visible;position:relative}
 #builder:has(#part-panel[hidden]) .viewer{grid-column:1/-1}
 #builder .stage{flex:1;min-height:150px}
 #builder .stage .working{top:45%;left:50%;transform:translateX(-50%);white-space:nowrap}
@@ -132,6 +132,17 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 #part-panel{max-height:42vh;max-height:42dvh}
 #part-fold{display:block;width:100%;margin-bottom:8px;padding:3px}
 #part-panel.folded>:not(#part-fold){display:none!important}}
+/* A narrow screen: the status gets a line above the view instead of covering the
+   model, and the parts stand three abreast. */
+@media(orientation:portrait) and (max-width:560px){
+#part-panel #part-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#part-panel #part-list button{flex-direction:column;justify-content:flex-start;gap:2px;padding:4px;text-align:center;font-size:.74rem;line-height:1.25}
+#part-list .part-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#part-list .part-meta{display:block}#part-list .part-meta>i{display:none}
+#part-panel select{min-width:120px}}
+/* A very short screen keeps the status on the view: it has no line to spare. */
+@media(orientation:portrait) and (max-width:560px) and (min-height:640px){
+#builder #build-status{position:static;max-width:100%;min-height:2.9em;margin:0;padding:2px 8px;line-height:1.35;background:none}}
 @media(max-width:560px){.workbench .account span,.workbench .account>:not(form):not(button){display:none}#edited span{display:none}}
 /* A proposal brings the mount buttons to that row, so the status moves below. */
 #builder:has([data-action=place]:not(:disabled),[data-action=seed]:not([hidden])) #build-status{left:8px;top:112px;max-width:calc(100% - 16px)}
