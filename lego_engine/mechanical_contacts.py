@@ -1,6 +1,6 @@
 """Exact-pose seating, connector occupancy and supported contact verification."""
 from collections import OrderedDict
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import ceil
 
 import numpy as np
@@ -150,6 +150,106 @@ def off_grid(connector):
     return not (top_stud(connector) or underside_stud_socket(connector) or side_axis(connector.axis))
 
 
+def _cleared(mechanics, info, pose, nearby, options):
+    """Lift stud footprint blocks that the exact geometry shows to be free."""
+    def clears(block):
+        piece = nearby[block.key]
+        if block.side == 'placed':
+            stud = piece.model_connectors[block.index]
+            other, other_pose = info, pose
+            owner, owner_pose = piece.info, piece.pose
+        else:
+            stud = info.connectors[block.index].placed(pose)
+            other, other_pose = piece.info, piece.pose
+            owner, owner_pose = info, pose
+        return (curved_sockets.clears_lower_stud(other, other_pose, stud)
+            or stud_clearance.clears_footprint(
+            stud, other, other_pose, mechanics.solids.get(other.name),
+            mechanics.service.registry, SNAP.mate_distance,
+            service=mechanics.service, stud_owner=owner, stud_owner_pose=owner_pose)
+            or brick_sockets.clears_passive(mechanics, other, other_pose, stud, SNAP.mate_distance))
+
+    return [replace(option, rejected=False, blocked=())
+            if option.rejected and option.blocked
+            and all(abs(v) <= 1e-6 for v in option.correction)
+            and all(clears(block) for block in option.blocked)
+            else option for option in options]
+
+
+def _exact(seat, info, pose, nearby):
+    """Whether the seat holds the part where it is, within the rounding its connectors allow."""
+    # FormBlocks rounds transformed connector positions to 0.001 LDU.
+    # Angled minifig grips use that numeric resolution, only for a
+    # grip/bar-only seat. Other contacts retain the original exact gate.
+    paired = bool(seat.pairs) and all(pair.key is not None for pair in seat.pairs)
+    if paired and all(minifig_body.grip_pair(info.connectors[pair.held],
+                                             nearby[pair.key].model_connectors[pair.index])
+                      for pair in seat.pairs):
+        limit = minifig_body.GRIP_POSITION_EPSILON
+    elif paired and all(off_grid(info.connectors[pair.held].placed(pose))
+                        or info.connectors[pair.held].kind in {'ball', BALL_SOCKET}
+                        for pair in seat.pairs):
+        limit = OBLIQUE_POSITION_EPSILON
+    else:
+        return all(abs(value) <= 1e-6 for value in seat.correction)
+    return sum(value**2 for value in seat.correction) <= limit**2
+
+
+@dataclass(frozen=True)
+class _Contact:
+    """What one paired connector of the part and its neighbour amounts to."""
+
+    kind: str                  # how evidence names the pair
+    families: tuple[str, ...]  # the connection types the placement reports
+    on_top: bool = False       # the part's underside sits on the neighbour's stud
+    on_side: bool = False
+    hinge_angle: float | None = None
+
+
+def _mated(mechanics, moving, anchor, tolerance=1e-6):
+    mate = mechanics.service.registry.mate(moving, anchor)
+    return mate if mate is not None and mate.residual < tolerance else None
+
+
+def _contact(mechanics, moving, anchor):
+    """The supported connection between two connectors, or None. The order of the families matters."""
+    if underside_stud_socket(moving) and top_stud(anchor):
+        return _Contact('stud', ('stud',), on_top=True)
+    if top_stud(moving) and underside_stud_socket(anchor):
+        return _Contact('stud', ('stud',))
+    if side_stud_pair(moving, anchor):
+        if _mated(mechanics, moving, anchor):
+            return _Contact('side_stud', ('stud', 'side_stud'), on_side=True)
+        return None
+    if off_grid(anchor) and oblique_stud_pair(moving, anchor):
+        if _mated(mechanics, moving, anchor, OBLIQUE_POSITION_EPSILON):
+            return _Contact('stud', ('stud',), on_top=moving.kind == 'anti_stud')
+        return None
+    kinds = frozenset({moving.kind, anchor.kind})
+    if seated := (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS).get(kinds):
+        return _Contact(seated, (seated,)) if _mated(mechanics, moving, anchor) else None
+    if kinds in PIVOT_PAIRS:
+        if not _mated(mechanics, moving, anchor, OBLIQUE_POSITION_EPSILON) or connector_registry.vetoes(moving, anchor):
+            return None
+        if BALL_SOCKET not in kinds:
+            return _Contact('hinge', ('hinge',))
+        # A slotted friction socket only lets the stem lean so far.
+        socket, ball = (moving, anchor) if moving.kind == BALL_SOCKET else (anchor, moving)
+        leaning = lean(socket, ball)
+        return None if leaning is not None and not leaning.within else _Contact('ball', ('hinge',))
+    if kind := linear_connection(moving, anchor):
+        if kind == bar_sockets.SOCKET and not _mated(mechanics, moving, anchor):
+            return None
+        if minifig_body.grip_pair(moving, anchor):
+            mate = mechanics.service.registry.mate(moving, anchor)
+            if (mate is None or mate.residual > minifig_body.GRIP_POSITION_EPSILON
+                    or abs(dot(moving.axis, anchor.axis)) < 1-1e-8):
+                return None
+        return _Contact(kind, (kind,))
+    angle = click_hinges.seated_angle(mechanics.root, moving, anchor)
+    return None if angle is None else _Contact('hinge', ('hinge',), hinge_angle=angle)
+
+
 def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anchor, evidence, record, matched_pairs=None):
     """Verify occupancy and supported contacts at the actual pose, not a snap suggestion."""
     # Test the actual pose, before the editor snap rounds translations for display.
@@ -158,28 +258,7 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
     # collision checks. Preserve all other connector/occupancy checks.
     nearby = {piece.key: piece for piece in near}
     if collision == 'verified':
-        def clears(block):
-            piece = nearby[block.key]
-            if block.side == 'placed':
-                stud = piece.model_connectors[block.index]
-                other, other_pose = info, pose
-                owner, owner_pose = piece.info, piece.pose
-            else:
-                stud = info.connectors[block.index].placed(pose)
-                other, other_pose = piece.info, piece.pose
-                owner, owner_pose = info, pose
-            return (curved_sockets.clears_lower_stud(other, other_pose, stud)
-                or stud_clearance.clears_footprint(
-                stud, other, other_pose, mechanics.solids.get(other.name),
-                mechanics.service.registry, SNAP.mate_distance,
-                service=mechanics.service, stud_owner=owner, stud_owner_pose=owner_pose)
-                or brick_sockets.clears_passive(mechanics, other, other_pose, stud, SNAP.mate_distance))
-
-        options = [replace(option, rejected=False, blocked=())
-                   if option.rejected and option.blocked
-                   and all(abs(v) <= 1e-6 for v in option.correction)
-                   and all(clears(block) for block in option.blocked)
-                   else option for option in options]
+        options = _cleared(mechanics, info, pose, nearby, options)
     seat = choose(options, settings=SNAP)
     if evidence is not None:
         evidence['connector_options'] = len(options)
@@ -188,93 +267,31 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
                 for block in option.blocked:
                     record('blocked_connectors', block.as_dict())
         evidence['seat_correction_ldu'] = None if seat is None else seat.correction
-    # FormBlocks rounds transformed connector positions to 0.001 LDU.
-    # Angled minifig grips use that numeric resolution, only for a
-    # grip/bar-only seat. Other contacts retain the original exact gate.
-    grip_seat = seat is not None and bool(seat.pairs) and all(
-        pair.key is not None and minifig_body.grip_pair(
-            info.connectors[pair.held], nearby[pair.key].model_connectors[pair.index])
-        for pair in seat.pairs)
-    oblique_seat = seat is not None and bool(seat.pairs) and all(
-        pair.key is not None and (off_grid(info.connectors[pair.held].placed(pose))
-                                  or info.connectors[pair.held].kind in {'ball', BALL_SOCKET})
-        for pair in seat.pairs)
-    correction_limit = (minifig_body.GRIP_POSITION_EPSILON if grip_seat
-                        else OBLIQUE_POSITION_EPSILON if oblique_seat else 1e-6)
-    if seat is None or (sum(value**2 for value in seat.correction) > correction_limit**2
-                        if grip_seat or oblique_seat else any(abs(value) > 1e-6 for value in seat.correction)):
+    if seat is None or not _exact(seat, info, pose, nearby):
         if evidence is not None:
             evidence['contact_check'] = 'no_seat' if seat is None else 'nonzero_correction'
         return (), collision, (), ()
-    contacts, kinds, hinge_angles, side_contacts = set(), set(), set(), set()
+    contacts, families, hinge_angles, side_contacts = set(), set(), set(), set()
     touches_top_anchor = False
     for pair in seat.pairs:
         if pair.key is None:
             continue
         moving = info.connectors[pair.held].placed(pose)
         anchor = nearby[pair.key].model_connectors[pair.index]
-        if underside_stud_socket(moving) and top_stud(anchor):
-            kinds.add('stud')
-            pair_kind = 'stud'
-            touches_top_anchor |= pair.key == top_anchor
-        elif top_stud(moving) and underside_stud_socket(anchor):
-            kinds.add('stud')
-            pair_kind = 'stud'
-        elif side_stud_pair(moving, anchor):
-            mate = mechanics.service.registry.mate(moving, anchor)
-            if mate is None or mate.residual >= 1e-6:
-                continue
-            kinds.update(('stud', 'side_stud'))
-            pair_kind = 'side_stud'
-            side_contacts.add(pair.key)
-        elif off_grid(anchor) and oblique_stud_pair(moving, anchor):
-            mate = mechanics.service.registry.mate(moving, anchor)
-            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON:
-                continue
-            kinds.add('stud')
-            pair_kind = 'stud'
-            touches_top_anchor |= moving.kind == 'anti_stud' and pair.key == top_anchor
-        elif seated_family := (city_wheels.WHEEL_PAIRS | minifig_body.PAIRS).get(frozenset({moving.kind, anchor.kind})):
-            mate = mechanics.service.registry.mate(moving, anchor)
-            if mate is None or mate.residual >= 1e-6:
-                continue
-            kinds.add(seated_family)
-            pair_kind = seated_family
-        elif frozenset({moving.kind, anchor.kind}) in PIVOT_PAIRS:
-            mate = mechanics.service.registry.mate(moving, anchor)
-            if mate is None or mate.residual >= OBLIQUE_POSITION_EPSILON or connector_registry.vetoes(moving, anchor):
-                continue
-            if BALL_SOCKET in {moving.kind, anchor.kind}:
-                # A slotted friction socket only lets the stem lean so far.
-                socket, ball = (moving, anchor) if moving.kind == BALL_SOCKET else (anchor, moving)
-                leaning = lean(socket, ball)
-                if leaning is not None and not leaning.within:
-                    continue
-            kinds.add('hinge')
-            pair_kind = 'ball' if BALL_SOCKET in {moving.kind, anchor.kind} else 'hinge'
-        elif kind := linear_connection(moving, anchor):
-            if kind == bar_sockets.SOCKET:
-                mate = mechanics.service.registry.mate(moving, anchor)
-                if mate is None or mate.residual >= 1e-6:
-                    continue
-            if minifig_body.grip_pair(moving,anchor):
-                mate = mechanics.service.registry.mate(moving,anchor)
-                if (mate is None or mate.residual > minifig_body.GRIP_POSITION_EPSILON
-                        or abs(dot(moving.axis,anchor.axis)) < 1-1e-8):
-                    continue
-            kinds.add(kind)
-            pair_kind = kind
-        elif (angle := click_hinges.seated_angle(mechanics.root, moving, anchor)) is not None:
-            kinds.add('hinge')
-            pair_kind = 'hinge'
-            hinge_angles.add(angle)
-        else:
+        contact = _contact(mechanics, moving, anchor)
+        if contact is None:
             continue
+        families.update(contact.families)
+        touches_top_anchor |= contact.on_top and pair.key == top_anchor
+        if contact.on_side:
+            side_contacts.add(pair.key)
+        if contact.hinge_angle is not None:
+            hinge_angles.add(contact.hinge_angle)
         contacts.add(pair.key)
         if matched_pairs is not None:
             matched_pairs.add((pair.key, pair.index, pair.held))
         if evidence is not None:
-            record('matched_connections', {'instance_id':pair.key, 'kind':pair_kind,
+            record('matched_connections', {'instance_id':pair.key, 'kind':contact.kind,
                    'moving_connector_index':pair.held, 'existing_connector_index':pair.index,
                    'moving_kind':moving.kind, 'existing_kind':anchor.kind,
                    'moving_position_ldu':moving.position, 'existing_position_ldu':anchor.position,
@@ -286,4 +303,4 @@ def verify_contacts(mechanics, info, pose, near, collision, side_anchor, top_anc
         return (), collision, (), ()
     if evidence is not None:
         evidence['contact_check'] = 'matched' if contacts else 'no_supported_contact'
-    return tuple(sorted(contacts)), collision, tuple(sorted(kinds)), tuple(sorted(hinge_angles))
+    return tuple(sorted(contacts)), collision, tuple(sorted(families)), tuple(sorted(hinge_angles))
