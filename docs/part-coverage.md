@@ -102,3 +102,6 @@ ingrepp och rörelse kontrolleras inte.
 49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
 gjutningar 18352 och 48496.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
+I kollisionskontrollen räknas ett hål som tomt för en axel eller pinne som sitter exakt
+i det, även där den förenklade kroppen har fyllt igen det (till exempel mitthålet i 32034),
+liksom försänkningen för pinnens krage vid hålets mynningar.

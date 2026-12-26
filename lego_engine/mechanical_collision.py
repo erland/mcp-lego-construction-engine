@@ -12,8 +12,13 @@ from . import city_wheels, connector_registry, joints, stud_cavities
 OVERLAP = OverlapSettings(enabled=True)
 # Socket material this close to a seated ball is its snap grip, not a clash.
 BALL_GRIP_RADIUS = 14.0
-# The arms of an axle reach this far from its centre line.
-AXLE_RADIUS = 6.5
+# An axle's arms and a pin reach this far from their centre line.
+SHAFT_RADIUS = 6.5
+# The recess for a pin's collar around the mouth of a pin hole.
+COLLAR_RADIUS = 8.5
+COLLAR_DEPTH = 4
+# What each hole takes.
+SHAFTS = {'axle_hole': ('axle',), 'pin_hole': ('axle', 'pin', 'pin_friction')}
 _SOLID_LOCK = RLock()
 
 
@@ -117,17 +122,17 @@ def ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
     return True
 
 
-def axle_bore_overlap(mechanics, a, a_pose, b, b_pose):
-    """False when an axle only overlaps the voxel fill of the hole it sits in."""
+def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
+    """False when an axle or pin only overlaps the voxel fill of the hole it sits in."""
     registry = mechanics.service.registry
-    for holed, holed_pose, axled, axled_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
-        bores = [hole for hole in holed.connectors if hole.kind in ('axle_hole', 'pin_hole')
-                 for axle in axled.connectors if axle.kind == 'axle'
-                 for mate in (registry.mate(axle.placed(axled_pose), hole.placed(holed_pose)),)
+    for holed, holed_pose, shafted, shafted_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
+        bores = [hole for hole in holed.connectors if hole.kind in SHAFTS
+                 for shaft in shafted.connectors if shaft.kind in SHAFTS[hole.kind]
+                 for mate in (registry.mate(shaft.placed(shafted_pose), hole.placed(holed_pose)),)
                  if mate is not None and mate.residual < .005]
         if not bores:
             continue
-        shape, other = mechanics.solids.get(holed.name), mechanics.solids.get(axled.name)
+        shape, other = mechanics.solids.get(holed.name), mechanics.solids.get(shafted.name)
         if shape is None or other is None:
             return True
         filled = np.argwhere(shape.grid)
@@ -135,10 +140,15 @@ def axle_bore_overlap(mechanics, a, a_pose, b, b_pose):
         grid = shape.grid.copy()
         for hole in bores:
             offset = cells - hole.position
-            along = offset @ np.asarray(hole.axis)
+            along = np.abs(offset @ np.asarray(hole.axis))
             radial = np.sum(offset**2, axis=1) - along**2
-            grid[tuple(filled[(np.abs(along) <= hole.length / 2) & (radial <= AXLE_RADIUS**2)].T)] = False
-        return solid.meet(replace(shape, grid=grid), holed_pose, other, axled_pose).depth > OVERLAP.tolerance
+            half = hole.length / 2
+            empty = (along <= half) & (radial <= SHAFT_RADIUS**2)
+            if hole.kind == 'pin_hole':
+                # A pin's collar sits in the recess at either mouth of the hole.
+                empty |= (along <= half) & (along >= half - COLLAR_DEPTH) & (radial <= COLLAR_RADIUS**2)
+            grid[tuple(filled[empty].T)] = False
+        return solid.meet(replace(shape, grid=grid), holed_pose, other, shafted_pose).depth > OVERLAP.tolerance
     return True
 
 
@@ -154,8 +164,8 @@ def clearing_refinement(mechanics, a, a_pose, b, b_pose):
         return 'ball_seat'
     if name := connector_registry.grip_refinement(mechanics, a, a_pose, b, b_pose, OVERLAP.tolerance):
         return name
-    if not axle_bore_overlap(mechanics, a, a_pose, b, b_pose):
-        return 'axle_bore'
+    if not shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
+        return 'shaft_bore'
     if not mechanics.tyre_overlap(a, a_pose, b, b_pose):
         return 'tyre_bore'
     if not mechanics.bracket_overlap(a, a_pose, b, b_pose):
