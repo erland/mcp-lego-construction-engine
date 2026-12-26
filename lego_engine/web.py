@@ -61,7 +61,7 @@ button.secondary,.button.secondary,.button.danger-link{background:#fff;color:#23
 .menubar summary{list-style:none}.menubar summary::-webkit-details-marker{display:none}
 .menubar a[aria-current]{background:rgba(255,255,255,.18)}
 .menubar .tools{position:relative;font-size:1rem;color:inherit}
-.menubar .tools div{position:absolute;left:0;top:40px;z-index:5;padding:6px;border-radius:8px;background:#152c3a;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.menubar .tools div{position:absolute;right:0;top:40px;z-index:5;padding:6px;border-radius:8px;background:#152c3a;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 @media(max-width:640px){.menubar{order:3;width:100%;margin:0}.account span{display:none}.workbench .menubar{display:none}}
 /* A finger needs more room than a pointer. */
 @media(pointer:coarse){button,.button,select,input[type=text],summary,.menubar a,.menubar summary{min-height:44px}
