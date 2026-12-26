@@ -8,7 +8,8 @@ from starlette.responses import PlainTextResponse, RedirectResponse
 from .part_identity import resolve_inventory
 from .rebrickable_catalog import CatalogError, snapshot_metadata
 from .set_inventory import SetInventoryError
-from .web import HEADERS, SESSION_COOKIE, page
+from .web_page import HEADERS, page
+from .web_session import SESSION_COOKIE
 
 REASONS = {
     'unknown_id': 'Delnumret finns inte',

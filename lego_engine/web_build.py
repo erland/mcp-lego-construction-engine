@@ -8,7 +8,8 @@ from starlette.responses import JSONResponse, PlainTextResponse, RedirectRespons
 
 from . import manual_build
 from .preview import PreviewUnavailable
-from .web import HEADERS, SESSION_COOKIE, page
+from .web_page import HEADERS, page
+from .web_session import SESSION_COOKIE
 
 PART_PAGE = 24
 SCRIPTS = Path(__file__).parent / 'static'

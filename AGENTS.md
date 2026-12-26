@@ -30,7 +30,7 @@ Python 3.12 MCP construction service using pinned FormBlocks and LDraw; PostgreS
 | Parts table and part pictures in the portal | `web_inventory.py`, `static/inventory.js` | `test_web_inventory.py`, `test_auth.py` |
 | New model page in the portal | `web_new_model.py` | `test_web_new_model.py` |
 | Manual building in the portal | `manual_build.py`, `web_build.py`, `static/builder.js` (state and editing) with `static/builder/`: `view.js` (WebGL, camera, picking), `places.js` (search and moves), `input.js` (pointer, keys), `parts.js` (part list), `api.js`, `math.js` | `test_manual_build.py`, `test_builder_browser.py` (Chromium, `LEGO_TEST_BROWSER=1`) |
-| Persistence, auth, portal | `postgres.py`, `migrate.py`, `oauth_store.py`, `auth.py`, `web.py`, `static/viewer.js` | `test_postgres.py`, `test_model_history.py`, `test_mcp_model_history.py`, `test_submodel_portal.py`, `test_auth.py`, `test_coverage_portal.py` |
+| Persistence, auth, portal | `postgres.py`, `migrate.py`, `oauth_store.py`, `auth.py`; portal: `web.py` (sign-in, sessions, shared services), `web_page.py` (page frame, headers), `static/portal.css`, `web_models.py`, `web_coverage.py`, `web_session.py`, `static/viewer.js` | `test_postgres.py`, `test_model_history.py`, `test_mcp_model_history.py`, `test_submodel_portal.py`, `test_auth.py`, `test_coverage_portal.py` |
 | CI, deployment, release | `.github/workflows/ci.yml`, `release-image.yml` in same directory, `Dockerfile`, `compose.yaml`, `scripts/` | CI and container smoke test |
 
 ## Construction invariants
