@@ -49,7 +49,9 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             self.assertGreater(right['rejected']['collision'], 0)
             self.assertFalse(any(c['position_ldu'] == wheel['position_ldu'] for c in right['candidates']))
             await place(right, lambda c: c['position_ldu'][2] > center + 30 and c['rotation_ldraw'][4] == 1)
-            self.assertFalse((await options('3482c01', axle_id))['candidates'])
+            # The ends are taken. A wheel still fits on the bare stretch beside the brick.
+            further = (await options('3482c01', axle_id))['candidates']
+            self.assertTrue(all(abs(c['position_ldu'][2] - center) <= 30 for c in further), further[:2])
 
         export = await call('export_model', expected_revision=revision, **ref)
         self.assertEqual({row['part_id']: row['quantity'] for row in export['bom']}, {

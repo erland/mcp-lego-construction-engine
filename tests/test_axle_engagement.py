@@ -77,6 +77,25 @@ class AxleEngagementTest(unittest.TestCase):
         # Its 40 LDU then start where the first axle ends, not inside it.
         self.assertGreaterEqual(min(c['position_ldu'][1] for c in upright) - 20, 29 - 1e-6)
 
+    def test_search_offers_the_places_between_the_ends_of_a_long_axle(self):
+        model = self.engine.create_model()['model_id']
+        revision = self.engine.seed_part(model, 0, '60485', 0)['revision']  # 9L axle along X
+
+        def places(part, limit=20):
+            found = self.engine.find_placements(model, revision, part, 0, limit=limit)
+            return found, {c['position_ldu'][0] for c in found['candidates']
+                           if abs(c['position_ldu'][1]) < .1 and abs(c['position_ldu'][2]) < .1}
+
+        # Every stud along it, also in the default number of results.
+        self.assertLessEqual({-80, -60, -40, -20, 0, 20, 40, 60, 80}, places('3713')[1])
+        # And against whatever already sits on it, off the stud grid too.
+        half = min(self.engine.find_placements(model, revision, '32123b', 0, limit=64)['candidates'],
+                   key=lambda c: c['position_ldu'][0])
+        revision = self.engine.add_part(model, revision, half['placement_id'])['revision']
+        beside = half['position_ldu'][0] + 15  # Half its 10 and half the bush's 20.
+        self.assertNotIn(beside, range(-80, 81, 20))
+        self.assertIn(beside, places('3713', 64)[1])
+
 
 if __name__ == '__main__':
     unittest.main()

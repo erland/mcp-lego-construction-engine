@@ -168,3 +168,32 @@ def _filled(hole, axles):
 def _stretch(hole, low, high):
     return make(hole.kind, add(hole.position, scale(hole.axis, (low + high) / 2)), hole.axis,
                 ref=hole.ref, length=high - low, source=hole.source)
+
+
+# One stud along a shaft.
+MODULE = 20.0
+
+
+def stations(shaft, part, neighbours):
+    """Places along a long shaft besides its ends and middle.
+
+    Every stud counted from either end, and against whatever already sits on
+    the shaft. Measured from the shaft's start to the middle of the part.
+    """
+    half, full = part.length / 2, shaft.length
+    last = full - half
+    found = []
+    step = half
+    while step <= last + .001:
+        found += [step, full - step]
+        step += MODULE
+    for other in neighbours:
+        if other.length <= 0 or not parallel(shaft.axis, other.axis):
+            continue
+        offset = sub(other.position, shaft.position)
+        along = dot(offset, shaft.axis)
+        across = sub(offset, scale(shaft.axis, along))
+        if dot(across, across) <= .25:
+            reach = other.length / 2 + half
+            found += [along - reach, along + reach]
+    return tuple(dict.fromkeys(round(d, 4) for d in found if -.001 <= d <= full + .001))
