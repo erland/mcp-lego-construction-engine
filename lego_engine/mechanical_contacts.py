@@ -11,7 +11,7 @@ from app.connect.snap import candidates, choose
 from app.connect.spatial import placed_box
 from app.connect.vec import dot
 
-from . import bar_sockets, brick_sockets, city_wheels, click_hinges, connector_registry, curved_sockets, minifig_body, stud_clearance
+from . import axle_engagement, bar_sockets, brick_sockets, city_wheels, click_hinges, connector_registry, curved_sockets, minifig_body, stud_clearance
 from .connector_profiles import top_stud, underside_stud_socket, side_axis, side_stud_pair, oblique_stud_pair, linear_connection, PIVOT_PAIRS
 
 SNAP = SnapSettings(reach=0.1, ground=False)
@@ -91,14 +91,21 @@ def _narrowed(info, pose, near):
     return narrowed, indices
 
 
-def _original(option, indices):
-    """Report a candidate with the neighbors' own connector indices."""
+def _original(option, held, split, indices):
+    """Report a candidate with the parts' own connector indices."""
+    def neighbour(key, index):
+        index = split.get(key, {}).get(index, index)
+        return indices[key][index] if key in indices else index
+
     def restore(pair):
-        return replace(pair, index=indices[pair.key][pair.index]) if pair.key in indices else pair
+        if pair.key is None:
+            return replace(pair, held=held.get(pair.held, pair.held))
+        return replace(pair, held=held.get(pair.held, pair.held), index=neighbour(pair.key, pair.index))
 
     def restore_block(block):
-        return (replace(block, index=indices[block.key][block.index])
-                if block.side == 'placed' and block.key in indices else block)
+        if block.side == 'placed':
+            return replace(block, index=neighbour(block.key, block.index))
+        return replace(block, index=held.get(block.index, block.index))
 
     return replace(option, pairs=type(option.pairs)(map(restore, option.pairs)),
                    blocked=type(option.blocked)(map(restore_block, option.blocked)))
@@ -131,8 +138,11 @@ def _groundless_candidates(info, pose, near, registry):
         pose = pose.moved(shift)
         near = [_moved(piece, shift) for piece in near]
     near, indices = _narrowed(info, pose, near)
+    info, near, held, split = axle_engagement.fitted(info, pose, near)
     options = candidates(info, pose, near, registry=registry, settings=SNAP)
-    return [_original(option, indices) for option in options] if indices else options
+    if not (held or split or indices):
+        return options
+    return [_original(option, held, split, indices) for option in options]
 
 
 def off_grid(connector):

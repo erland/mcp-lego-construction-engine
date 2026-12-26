@@ -7,7 +7,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
+from . import (axle_engagement, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
                headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -58,7 +58,10 @@ def oblique_stud_pair(moving, anchor):
 def linear_connection(moving, anchor):
     shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
     # A hole at an odd angle can come out a hair longer than the shaft that fits it.
-    if not shaft.length + .01 >= bore.length > 0:
+    # An axle may end inside a hole; a pin, a bar and a clip span theirs.
+    long_enough = (axle_engagement.reaches(shaft, bore) if shaft.kind == 'axle'
+                   else shaft.length + .01 >= bore.length > 0)
+    if not long_enough:
         return None
     if shaft.kind == 'axle' and bore.kind in AXLE_RECEPTACLES:
         return 'axle'

@@ -102,6 +102,10 @@ ingrepp och rörelse kontrolleras inte.
 49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
 gjutningar 18352 och 48496.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
+En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
+grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en
+axel med stopp, där stoppet tar 2 LDU av sista studsen. Resten av hålet är ledigt för en
+annan axel. Kollisionskontrollen och krocken mellan axlarna gäller som förut.
 I kollisionskontrollen räknas ett hål som tomt för en axel eller pinne som sitter exakt
 i det, även där den förenklade kroppen har fyllt igen det (till exempel mitthålet i 32034),
 liksom försänkningen för pinnens krage vid hålets mynningar.
