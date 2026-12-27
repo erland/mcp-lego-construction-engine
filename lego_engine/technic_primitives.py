@@ -12,8 +12,9 @@ from pathlib import Path
 from app.connect.connector import make
 
 QUARTER_TEETH = frozenset({'axlehol6.dat', 'axl3hol6.dat'})
-# The perimeter of a reduced hole. The plain one, axlehol8, also draws axles.
-HOLE_PERIMETERS = frozenset({'axl2hol8.dat', 'axl3hol8.dat'})
+# The perimeter of a reduced or rounded hole, as under the round 2x2 plate.
+# The plain one, axlehol8, also draws axles.
+HOLE_PERIMETERS = frozenset({'axl2hol8.dat', 'axl3hol8.dat', 'axl5hol8.dat'})
 END_COLLARS = 'connectcollar'
 STOP_COLLAR = '3-16cylo.dat'
 FRICTION_RIB = 'confricrib'

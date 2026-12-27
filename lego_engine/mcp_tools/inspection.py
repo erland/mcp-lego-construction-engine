@@ -23,16 +23,11 @@ def register(context):
                       include_connectors: bool = False,
                       historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
                       ) -> dict[str, object]:
-        """Inspect assembly/inventory. Optional instance or world bounds filter and bounded pagination.
-        Bounds select whole instances intersecting the LDraw region; selection reports match count,
-        unknown bounds and whether more rows remain. include_connectors returns versioned
-        connector addresses and observed model mating (not placement validation), paginated
-        with at most 16 instances per page. Holes also carry hole_number, counted
-        along the part's holes, and occupied_by when something sits in them;
-        see them in a picture with preview_model(selection={"number_holes_of": id}).
-        historical_revision explicitly reads a saved, read-only snapshot instead of
-        the current model (mutually exclusive with expected_revision).
-        Unfiltered legacy response is unchanged.
+        """Read the model: pieces, inventory and, when asked, geometry and connectors.
+
+        Filter by instance_ids or bounds_ldu and page with limit/offset.
+        include_connectors gives versioned connector addresses, hole_number and what
+        occupies them. historical_revision reads a saved state.
         """
         result = engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
                                       expected_revision=expected_revision,instance_ids=instance_ids,

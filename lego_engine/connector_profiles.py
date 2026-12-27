@@ -7,7 +7,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (axle_engagement, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
+from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
                headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
@@ -69,6 +69,8 @@ def linear_connection(moving, anchor):
         return 'pin'
     if shaft.kind == 'bar' and bore.kind in {'clip', bar_sockets.SOCKET}:
         return bore.kind
+    if shaft.kind == 'bar' and bore.kind == 'axle_hole':
+        return bar_holes.FAMILY
     return None
 
 

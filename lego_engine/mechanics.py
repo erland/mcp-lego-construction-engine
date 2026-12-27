@@ -19,7 +19,7 @@ from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .tilted_rotations import inward, tilted_rotations
-from . import (axle_engagement, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+from . import (axle_engagement, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -158,6 +158,7 @@ class Mechanics:
             registry.register(kind)
         # Replaces the pinned rule, so set it directly: register() refuses that.
         registry.kinds['axle'] = axle_engagement.EngagedAxleKind()
+        registry.kinds['axle_hole'] = bar_holes.AxleHoleWithBar()
         for kind in (minifig_body.Neck(), minifig_body.NeckSocket(), minifig_body.Hip(), minifig_body.Waist()):
             registry.register(kind)
         self.service = ConnectService(self.library, cache, registry=registry)

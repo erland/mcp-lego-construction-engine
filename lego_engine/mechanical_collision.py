@@ -18,7 +18,7 @@ SHAFT_RADIUS = 6.5
 COLLAR_RADIUS = 8.5
 COLLAR_DEPTH = 4
 # What each hole takes.
-SHAFTS = {'axle_hole': ('axle',), 'pin_hole': ('axle', 'pin', 'pin_friction')}
+SHAFTS = {'axle_hole': ('axle', 'bar'), 'pin_hole': ('axle', 'pin', 'pin_friction')}
 _SOLID_LOCK = RLock()
 
 

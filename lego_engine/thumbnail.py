@@ -17,6 +17,8 @@ WIDTH, HEIGHT = 320, 200
 DETAIL_WIDTH, DETAIL_HEIGHT = 640, 400
 # A large preview takes the model's own proportions within these sides.
 LARGE_SIDE, FIT_SIDE = 1200, 240
+# Tried in turn, largest first, until the model can be drawn within the work limit.
+LARGE_SIDES = (LARGE_SIDE, 1000, 840, 720)
 PreviewView = Literal['isometric', 'opposite', 'top', 'bottom', 'positive_x',
                       'negative_x', 'positive_z', 'negative_z']
 # Camera angles in scene coordinates, named by the direction in LDraw coordinates

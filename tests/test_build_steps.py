@@ -213,7 +213,7 @@ class BuildOnStudTest(unittest.TestCase):
         self.assertTrue(self.e.build_step(self.m, 0, rows[:3])['valid'])
 
     def test_a_part_that_connects_to_nothing_there_says_so(self):
-        self.e.seed_part(self.m, 0, '4032a')
+        self.e.seed_part(self.m, 0, '3022')
         result = self.e.find_placements(self.m, 1, '30374')
         self.assertEqual(result['diagnostic'], 'no_compatible_connectors')
         self.assertEqual(result['connector_kinds']['part'], ['bar'])
@@ -238,6 +238,54 @@ class BuildOnStudTest(unittest.TestCase):
             row = {'ref':'new','part_id':'3024','color':4,
                    'on':{'instance_id':part['instance_id'],'stud':part['studs'][0]}}
             self.assertTrue(self.e.build_step(self.m, 1, [row])['valid'])
+
+    def test_a_part_hangs_under_another(self):
+        self.e.build_step(self.m, 0, [{'ref':'base','part_id':'3020','color':7}], dry_run=False)
+        base = self.e.inspect_model(self.m)['pieces'][0]['instance_id']
+        free = model_overview.free_studs(self.e, self.m, 1, direction='down')
+        self.assertEqual(free['fits_part'], '6141')
+        # Eight sockets under the studs and three between them.
+        self.assertEqual(sum(len(p['studs']) for p in free['levels'][0]['parts']), 11)
+        self.assertEqual(free['levels'][0]['character_studs'], .5)
+        result = self.e.build_step(self.m, 1, [{'ref':'ball','part_id':'6141','color':4,
+            'on':{'instance_id':base,'stud':[1,0],'under':True}}], dry_run=False)
+        self.assertTrue(result['applied'], result)
+        self.assertEqual(result['parts'][0]['position_ldu'][1], 8)
+        free = model_overview.free_studs(self.e, self.m, 2, direction='down', instance_ids=[base])
+        left = [cell for p in free['levels'][0]['parts'] for cell in p['studs']]
+        self.assertNotIn([1, 0], left)
+        self.assertLess(len(left), 11)
+
+    def test_several_steps_keep_those_before_the_first_refused(self):
+        stack = self.stack()
+        steps = [stack[:2], stack[2:], [{'ref':'hit','part_id':'3003','color':4,'position_ldu':[0,-24,0]}]]
+        dry = self.e.build_step(self.m, 0, steps=steps)
+        self.assertEqual((dry['valid'], dry['applied'], dry['failed_step']), (False, False, 3))
+        self.assertEqual(dry['diagnostic']['blocked_by'], {'ref':'core'})
+        self.assertEqual(self.e.inspect_model(self.m)['revision'], 0)
+        result = self.e.build_step(self.m, 0, steps=steps, dry_run=False)
+        self.assertEqual((result['applied'], result['revision'], len(result['steps'])), (True, 2, 2))
+        self.assertEqual(len(self.e.inspect_model(self.m)['pieces']), 4)
+        self.assertEqual(self.e.undo(self.m, 2)['undone'], 'build_step')
+        self.assertEqual(len(self.e.inspect_model(self.m)['pieces']), 2)
+        with self.assertRaisesRegex(ValueError, 'exactly one'):
+            self.e.build_step(self.m, 3)
+
+    def test_finite_stock_is_counted_down(self):
+        m = self.e.create_model(inventory={'3020': 1, '3024': 3})['model_id']
+        result = self.e.build_step(m, 0, [{'ref':'a','part_id':'3020'}], dry_run=False)
+        self.assertEqual(result['remaining_parts'], 3)
+
+    def test_a_bar_and_an_axle_go_into_the_hole_of_a_round_plate(self):
+        self.e.seed_part(self.m, 0, '4032a')
+        for part, contact in (('30374', 'bar_hole_contact'), ('3704', 'axle_contact')):
+            found = self.e.find_placements(self.m, 1, part)
+            self.assertTrue(found['candidates'], (part, found))
+            self.assertEqual(found['candidates'][0]['checks'][contact], 'verified')
+        # A plate without a hole still takes neither.
+        other = self.e.create_model()['model_id']
+        self.e.seed_part(other, 0, '3022')
+        self.assertEqual(self.e.find_placements(other, 1, '30374')['diagnostic'], 'no_compatible_connectors')
 
     def test_profile_against_a_target(self):
         self.e.build_step(self.m, 0, self.stack()[:2], dry_run=False)
@@ -277,6 +325,7 @@ class BuildStepMCPTest(MCPScenarioTestCase):
         plate=[{'ref':'base','part_id':'3031','color':2}]
         result=await call('build_step',model_id=model,expected_revision=2,parts=plate,dry_run=False,compact=True)
         self.assertEqual(set(result['parts'][0]),{'ref','instance_id','position_ldu','rotation_ldraw'})
+        self.assertNotIn('contacts',result['parts'][0])
         args={'model_id':model,'expected_revision':3}
         found=await call('find_placements',**args,part_id='3001',compact=True,limit=2)
         self.assertNotIn('checks',found['candidates'][0])

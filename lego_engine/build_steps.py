@@ -13,6 +13,7 @@ from .model_state import Piece
 from .part_transform import LDU
 
 MAX_STEP_PARTS = 16
+MAX_STEPS = 8
 MAX_STEP_PIECES = 64  # After repeating.
 MAX_FAILURES = 8
 # How far from a refused pose a free one is looked for.
@@ -32,6 +33,7 @@ class OnStud(BaseModel):
     ref: LocalRef | None = None
     instance_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
     own_stud: StudCell = (0, 0)
+    under: bool = False  # Hang below the part instead of building on it.
 
     @model_validator(mode='after')
     def validate_request(self):
@@ -144,14 +146,18 @@ def _nearby(engine, model_id, model, pieces, trial, row, pose):
     return None
 
 
-def evaluate(engine, model, parts, *, repeat=None, model_id=None):
-    """Return all validated pieces and a private index, or the failures."""
+def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
+    """Return all validated pieces and a private index, or the failures.
+
+    known maps the refs of earlier steps in the same call to their pieces.
+    """
     if not 1 <= len(parts) <= MAX_STEP_PARTS:
         raise ValueError(f'Provide one to {MAX_STEP_PARTS} parts')
     parts = [BuildStepPart.model_validate(row) for row in parts]
     if len({row.ref for row in parts}) != len(parts):
         raise ValueError('Build step refs must be unique')
     repeat = None if repeat is None else Repeat.model_validate(repeat)
+    known = known or {}
     expanded = _expand(parts, repeat)
     repeated = {row.ref for row, k in expanded if k}
     frame = step_placement.frame_of(model)
@@ -170,7 +176,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None):
             failures.append({'ref': name, 'reason': reason, **details})
 
     def names():
-        return {value: key for key, value in refs.items()}
+        return {value: key for key, value in (*known.items(), *refs.items())}
 
     def info_of(part_id):
         return engine.mechanics.info(engine._geometry_id(model, part_id))
@@ -179,15 +185,17 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None):
         name = _copy_name(row.ref, k)
         earlier = {other.ref for other, turn in expanded[:position] if not turn}
         target = row.anchor_ref or (row.on.ref if row.on else None)
-        if target is not None and target not in earlier:
-            raise ValueError('anchor_ref and on.ref must name an earlier part in this step')
+        if target is not None and target not in earlier and target not in known:
+            raise ValueError('anchor_ref and on.ref must name an earlier part')
         anchor = row.anchor_id or (row.on.instance_id if row.on else None)
         if anchor is not None and model.index.get(anchor) is None:
             raise ValueError('anchor_id and on.instance_id must name a mounted instance')
         # A copy keeps its anchor only when that was copied along with it.
         if k:
             anchor = None
-        if target is not None:
+        if target is not None and target not in earlier:
+            anchor = known.get(_copy_name(target, k), None if k else known[target])
+        elif target is not None:
             anchor_name = _copy_name(target, k) if target in repeated else (target if not k else None)
             if anchor_name in failed or (anchor_name is not None and anchor_name not in refs):
                 fail(name, 'depends_on_failed_ref', depends_on=anchor_name)
@@ -209,7 +217,8 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None):
             try:
                 pose = step_placement.on_stud(
                     frame, info_of(anchor_piece.part_id), anchor_piece.pose, info_of(row.part_id),
-                    row.rotation(model.reference_frame), row.on.stud, row.on.own_stud)
+                    row.rotation(model.reference_frame), row.on.stud, row.on.own_stud,
+                    under=row.on.under)
             except ValueError as exc:
                 fail(name, 'no_such_seat', message=str(exc))
                 continue
@@ -256,8 +265,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None):
                     if blocker := (evidence.get('blocking_collision') or {}).get('instance_id'):
                         other = names().get(blocker)
                         details['blocked_by'] = {'ref': other} if other else {'instance_id': blocker}
-                # One suggestion is enough to show the way, and keeps a failure quick.
-                if model_id is not None and not any('nearby' in f for f in failures):
+                if model_id is not None and len(failures) < MAX_FAILURES:
                     if free := _nearby(engine, model_id, model, pieces, trial, row, pose):
                         details['nearby'] = free
                 fail(name, reason, **details)
@@ -281,3 +289,50 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None):
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,
             **engine._geometry_notice(model), 'physical_build': 'not_tested'}, pieces, trial
+
+
+def run(engine, model_id, model, groups, *, dry_run, repeat=None):
+    """Several steps in order; each valid one is committed before the next is tried."""
+    if not 1 <= len(groups) <= MAX_STEPS:
+        raise ValueError(f'Provide one to {MAX_STEPS} steps')
+    groups = [[BuildStepPart.model_validate(row) for row in group] for group in groups]
+    all_refs = [row.ref for group in groups for row in group]
+    if len(set(all_refs)) != len(all_refs):
+        raise ValueError('Build step refs must be unique over all steps')
+    repeat = None if repeat is None else Repeat.model_validate(repeat)
+    if repeat is not None and repeat.refs is not None and not set(repeat.refs) <= set(all_refs):
+        raise ValueError('repeat.refs must name parts in these steps')
+    known, done, branch = {}, [], model
+    for number, group in enumerate(groups):
+        own = repeat
+        if repeat is not None and repeat.refs is not None:
+            chosen = [row.ref for row in group if row.ref in repeat.refs]
+            own = repeat.model_copy(update={'refs': chosen}) if chosen else None
+        result, pieces, trial = evaluate(engine, branch, group, repeat=own, model_id=model_id, known=known)
+        if not result['valid']:
+            return {'valid': False, 'applied': bool(done) and not dry_run, 'revision': model.revision,
+                    'steps': done, 'failed_step': number + 1,
+                    'diagnostic': result['diagnostic'], 'diagnostics': result['diagnostics']}
+        known.update({row['ref']: piece.id for row, piece in zip(result['parts'], pieces)})
+        step = {'parts': result['parts']}
+        if dry_run:
+            branch = replace(branch, pieces=[*branch.pieces, *pieces], index=trial, candidates={})
+        else:
+            model.pieces.extend(pieces)
+            model.index = trial
+            for row, piece in zip(result['parts'], pieces):
+                row['instance_id'] = piece.id
+            step['build_step_id'] = pieces[0].build_step_id
+            engine._registry.changed(model_id, model)
+        done.append(step)
+    return {'valid': True, 'applied': not dry_run, 'revision': model.revision, 'steps': done,
+            **engine._geometry_notice(model), 'physical_build': 'not_tested'}
+
+
+def remaining_parts(engine, model):
+    """How many pieces a finite inventory still holds, or None when unlimited."""
+    stock = engine._inventory_rules.stock(model)
+    if stock is None:
+        return None
+    used = engine._inventory_rules.usage(model, model.pieces)
+    return sum(max(0, quantity - used[key]) for key, quantity in stock.items())

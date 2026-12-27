@@ -166,20 +166,35 @@ Ett moment rymmer högst 64 delar efter upprepning.
 #### Avvisade moment
 
 `diagnostics` listar upp till åtta avvisade rader (`diagnostic` är den
-första). En kollision anger `blocked_by`, och den första raden där en
-ledig pose med samma orientering finns inom 40 LDU får den som `nearby`.
+första). En kollision anger `blocked_by`, och rader där en ledig pose med
+samma orientering finns inom 40 LDU får den som `nearby`.
 Rader som byggde på en avvisad del får `depends_on_failed_ref`.
 
-`compact=true` (även i `find_placements`) ger bara ref, instans-ID eller
-placement_id och pose.
+`build_step` svarar kompakt (ref, instans-ID och pose); `compact=false` ger
+även kontakter och rotationer. `find_placements` har `compact=true` som
+tillval. Med begränsat lager anger `remaining_parts` hur många delar som
+finns kvar.
+
+`on.under=true` hänger delen under en annan: `stud` räknas då över den
+delens knopphål på undersidan (även rörlägen mellan knopparna, i halva steg)
+och `own_stud` över den nya delens knoppar.
+
+`steps` tar i stället för `parts` upp till åtta moment om 16 delar. Varje
+moment blir en egen revision och ett eget byggsteg. Vid första avvisade
+momentet stannar anropet: de tidigare sparas (när `dry_run=false`),
+`failed_step` anger numret och `steps` innehåller de godkända. Senare moment
+kan referera till tidigare `ref`.
 
 #### Överblick: lediga knoppar och form
 
-`list_free_studs(model_id, expected_revision, instance_ids=null)` visar
-uppåtriktade knoppar där en 1×1-platta får plats, per höjd, med en
-textkarta och för varje del de `[kolumn, rad]` som går att använda i `on`.
-Högst 1024 knoppar kontrolleras; `complete` säger om alla kom med.
-Undersidor listas inte.
+`list_free_studs(model_id, expected_revision, instance_ids=null,
+direction="up", fits_part=null, from_plate=null, to_plate=null)` visar, per
+höjd, de fästen där `fits_part` verkligen får plats (provas i fyra
+vridningar): knoppar uppåt, eller med `direction="down"` lägen under delar.
+Standarddelen är 1×1-platta uppåt och rund 1×1-platta nedåt. Svaret har en
+textkarta (`character_studs` säger om ett tecken är en hel eller halv knopp)
+och för varje del de `[kolumn, rad]` som går att använda i `on`. Högst 1024
+fästen kontrolleras; `complete` säger om alla kom med.
 
 `measure_model_profile(model_id, expected_revision, target=null)` ger bredd
 och djup i knoppar per plattas höjd, räknat från modellens lägsta punkt.
