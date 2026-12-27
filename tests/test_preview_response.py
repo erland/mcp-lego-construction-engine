@@ -41,6 +41,13 @@ class PreviewResponseTest(MCPScenarioTestCase):
         for views in (None, ['isometric','top']):
             args = ref if views is None else {**ref,'views':views}
             self.assert_preview(await session.call_tool('preview_model', args), 1 if views is None else 2)
+        free = await session.call_tool('preview_model', {**ref,'camera':{'azimuth_deg':35}})
+        self.assert_preview(free, 1)
+        self.assertEqual(free.structuredContent['camera'] if free.structuredContent else
+                         __import__('json').loads(free.content[0].text)['camera'],
+                         {'azimuth_deg':35,'elevation_deg':25})
+        await call('preview_model', expect_error='Give a camera or a view', **ref, view='top',
+                   camera={'azimuth_deg':0})
         self.assert_preview(await session.call_tool('preview_part', {'part_id':'3024'}), 1)
         self.assert_preview(await session.call_tool('preview_catalog_parts', {'model_id':m,'query':'no-such-part'}), 0)
         self.assert_preview(await session.call_tool('preview_catalog_parts', {'model_id':m,'query':'3024'}), 1)

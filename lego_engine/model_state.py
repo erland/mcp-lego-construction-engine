@@ -216,12 +216,16 @@ class ModelRegistry:
             model = self.get(model_id, expected_revision, owner=owner)
             return self._duplicate_snapshot(model_id, model, owner, ' (kopia)')
 
-    def copy_revision(self, model_id, source_revision, *, owner=None):
+    def copy_revision(self, model_id, source_revision, *, owner=None, add_inventory=None,
+                      allow_mold_references=False, catalog_database=None):
         with self.lock:
             model = self.get_revision(model_id, source_revision, owner=owner)
-            return self._duplicate_snapshot(model_id, model, owner, f' (kopia rev {source_revision})')
+            stock = None if not add_inventory else self.inventory.extended(
+                model, add_inventory, allow_mold_references=allow_mold_references,
+                catalog_database=catalog_database)
+            return self._duplicate_snapshot(model_id, model, owner, f' (kopia rev {source_revision})', stock)
 
-    def _duplicate_snapshot(self, model_id, model, owner, suffix):
+    def _duplicate_snapshot(self, model_id, model, owner, suffix, stock=None):
         """Copy an authorized active or detached snapshot under new IDs."""
         snapshot = self.snapshot(model)
         snapshot['inventory'] = None if model.inventory is None else dict(model.inventory)
@@ -241,6 +245,13 @@ class ModelRegistry:
                 row['submodel_id'] = groups[row['submodel_id']]
             row['id'] = ids[row['id']]
             row['contacts'] = [ids[contact] for contact in row['contacts']]
+        if stock is not None:
+            colored, mold_references, allowed = stock
+            snapshot['color_inventory'] = [{'part_id': part, 'color': color, 'quantity': quantity}
+                                           for (part, color), quantity in sorted(colored.items())]
+            if mold_references:
+                snapshot['mold_references'] = mold_references
+            snapshot['allowed'] = None if allowed is None else sorted(allowed)
         new_id = uuid4().hex
         copy = self.restore(owner, 0, snapshot)
         if self.storage is not None:

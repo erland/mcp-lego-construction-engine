@@ -60,6 +60,23 @@ class ModelInventory:
             colored[key] = row.quantity
         return parts, stock, colored, mold_references
 
+    def extended(self, model, rows, *, allow_mold_references=False, catalog_database=None):
+        """The model's finite stock with more pieces, checked as at model creation."""
+        if model.color_inventory is None:
+            raise ValueError('add_inventory needs a model with color_inventory')
+        rows = [ColorInventoryEntry.model_validate(row) for row in rows]
+        from .mold_inventory import source_id
+        # A row the model already approximates needs no new approval.
+        approved = all(row.part_id in model.mold_references for row in rows
+                       if source_id(row.part_id) is not None and not self.mechanics.capabilities(row.part_id))
+        _, _, added, references = self.prepare(None, None, rows, catalog_database=catalog_database,
+                                               allow_mold_references=allow_mold_references or approved)
+        colored = dict(model.color_inventory)
+        for key, quantity in added.items():
+            colored[key] = colored.get(key, 0) + quantity
+        allowed = None if model.allowed is None else model.allowed | {part for part, _ in added}
+        return colored, {**references, **model.mold_references}, allowed
+
     @staticmethod
     def geometry_id(model, part_id):
         reference = model.mold_references.get(part_id)
