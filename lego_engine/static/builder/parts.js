@@ -65,7 +65,8 @@ export function createParts(root, {state, call, mesh, thumbnail, run, choose}) {
   }
   function mark() {
     pressParts();
-    if (state.selected) colourSelect.hidden = false;
+    // Rows with their own colour need no colour choice until one of them is chosen.
+    colourSelect.hidden = !state.selected && Boolean(partList.querySelector("button[data-colour]"));
     describe(root.querySelector("#chosen"), state.selected, colourSelect.value,
              `Vald del: ${state.selected}, ${colourSelect.selectedOptions[0]?.textContent}`);
   }

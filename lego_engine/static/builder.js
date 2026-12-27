@@ -31,7 +31,7 @@ import {createInput} from "./builder/input.js";
     pieces: [], revision: null, busy: false,
     selected: null,  // The part chosen in the list.
     ghost: null,  // The proposed part.
-    marked: null,  // The mounted part that "Ändra del" acts on.
+    marked: null,  // The mounted part being changed.
     pending: null,  // Its new place and colour, shown but not yet saved.
     joints: [], jointOn: null, joining: null,  // What the marked part can turn about.
     carried: [],  // The parts that would follow the marked one.
@@ -78,8 +78,10 @@ import {createInput} from "./builder/input.js";
   }
   function select(part, colour) {
     cancel();
-    setMode("build");
+    mark_piece(null);
     state.selected = part;
+    eyedropper(false);
+    showMode();
     if (colour !== undefined) {
       const value = String(colour);
       if (![...colourSelect.options].some(option => option.value === value))
@@ -93,27 +95,35 @@ import {createInput} from "./builder/input.js";
   }
   function eyedropper(on) {
     button("pick").setAttribute("aria-pressed", String(on));
-    canvas.classList.toggle("picking", on);
+    canvas.classList.toggle("picking", on || editing());
   }
   const picking = () => button("pick").getAttribute("aria-pressed") === "true";
   const jointing = () => button("joint").getAttribute("aria-pressed") === "true";
-  const editing = () => button("edit").getAttribute("aria-pressed") === "true";
-  // The same buttons move a proposed part, or in edit mode the state.marked one.
+  // A part chosen in the list is being built with; otherwise mounted parts are changed.
+  const editing = () => !state.selected;
+  // The same buttons move a proposed part, or the marked one.
   function enableMoves() {
     const on = editing() ? Boolean(state.marked) : Boolean(state.ghost);
     moveActions.forEach(name => { button(name).disabled = !on; });
-    ["place", "cancel"].forEach(name => { button(name).disabled = !state.ghost && !state.pending; });
+    button("place").disabled = !state.ghost && !state.pending;
+    button("cancel").disabled = !state.ghost && !state.pending && !state.selected && !state.marked;
   }
-  // The two modes each show their own tools; only building needs the part list.
-  function setMode(mode) {
-    button("edit").setAttribute("aria-pressed", String(mode === "edit"));
-    button("build").setAttribute("aria-pressed", String(mode === "build"));
-    root.querySelectorAll("[data-mode]").forEach(bar => { bar.hidden = bar.dataset.mode !== mode; });
-    partPanel.hidden = mode !== "build";
-    canvas.classList.toggle("picking", mode !== "build");
+  // The tools for a mounted part give way while a new one is being placed.
+  function showMode() {
+    root.querySelector(".viewer-bar").hidden = !editing();
+    canvas.classList.toggle("picking", editing() || picking());
+    enableMoves();
+  }
+  // Put the chosen part back and return to changing the model.
+  function stopBuilding() {
+    cancel();
+    state.selected = null;
+    parts.mark();
     eyedropper(false);
-    mark_piece(null);
+    showMode();
   }
+  const idle = () => state.pieces.length ? "Klicka på en del för att ändra den, eller välj en ny del i listan."
+    : "Välj en del och montera den första.";
   // Show or hide the turning tools; on is the part the joint is shared with.
   function turning(on) {
     state.jointOn = on;
@@ -243,7 +253,7 @@ import {createInput} from "./builder/input.js";
   }
   const parts = createParts(root, {state, call, mesh, thumbnail: view.thumbnail, run,
     choose: (part, colour) => {
-      if (!state.ghost) select(part, colour);
+      if (!state.ghost && !state.pending) select(part, colour);
       else run(async () => { await settle(); select(part, colour); });
     }});
   const places = createPlaces({state, call, mesh, view, say, editing, alone, cancel, show, change,
@@ -268,11 +278,23 @@ import {createInput} from "./builder/input.js";
     up: () => places.step("up"), down: () => places.step("down"),
     rotateleft: () => places.rotate(false, -1), rotateright: () => places.rotate(false, 1),
     tipup: () => places.rotate(true, -1), tipdown: () => places.rotate(true, 1),
-    place: () => state.ghost ? commit("/add", {placement: state.ghost.candidate.id}, "Delen är monterad. Klicka för nästa.")
-      : confirm(),
+    // Mounting finishes the job: nothing stays chosen or marked.
+    place: async () => {
+      if (state.ghost) {
+        await commit("/add", {placement: state.ghost.candidate.id}, "Delen är monterad.");
+        stopBuilding();
+      } else {
+        await confirm();
+        mark_piece(null);
+      }
+    },
+    // One step back at a time: the change, then the part that was chosen or marked.
     cancel: async () => {
       if (state.pending) { discard(); say("Ändringen är avbruten."); return; }
-      cancel(); say("Avbrutet.");
+      if (state.ghost) { cancel(); say("Förslaget togs bort."); return; }
+      stopBuilding();
+      mark_piece(null);
+      say(idle());
     },
     // With a part still only proposed, undo just takes the proposal away.
     undo: async () => {
@@ -283,19 +305,10 @@ import {createInput} from "./builder/input.js";
     seed: async () => {
       if (!state.selected) { say("Välj en del först."); return; }
       await commit("/seed", {part: state.selected, color: colourSelect.value}, "Första delen är monterad.");
+      stopBuilding();
       view.frame(); view.updateDepth(); render();
     },
     reset: async () => { view.frame(); view.updateDepth(); render(); },
-    build: async () => {
-      await settle();
-      cancel(); setMode("build");
-      say(state.selected ? "Klicka på den del du vill bygga på." : "Välj en del att bygga med.");
-    },
-    edit: async () => {
-      await settle();
-      cancel(); setMode("edit");
-      say("Klicka på den del du vill ändra.");
-    },
     remove: async () => {
       discard();
       await commit("/remove", {piece: state.marked}, "Delen är borttagen. Klicka på nästa att ändra.");
@@ -366,6 +379,7 @@ import {createInput} from "./builder/input.js";
   // A new colour keeps the proposed part where it is.
   colourSelect.addEventListener("change", () => {
     const proposed = state.ghost?.candidate;
+    if (!state.selected) { parts.paintList(); return; }
     cancel(); parts.mark(); parts.paintList(); say("Klicka på den del du vill bygga på.");
     if (proposed) run(async () => {
       const geometry = await mesh(state.selected, colourSelect.value);
@@ -381,11 +395,12 @@ import {createInput} from "./builder/input.js";
   }));
   new ResizeObserver(render).observe(canvas);
   canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); say("3D-visningen avbröts. Ladda om sidan."); });
+  showMode();
   run(async () => {
     await load();
     view.frame(); view.updateDepth(); render();
     await parts.start();
-    say(state.pieces.length ? "Välj en del och klicka på den del du vill bygga på." : "Välj en del och montera den första.");
+    say(idle());
     canvas.dataset.ready = "true";
   });
 })();

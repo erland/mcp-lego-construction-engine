@@ -138,6 +138,7 @@ class BuilderBrowserTest(unittest.TestCase):
         self.select_part('3001')
         self.press('Montera första delen')
         self.assertEqual(len(self.pieces(model)), 1)
+        self.select_part('3001')  # Mounting puts the part back.
         self.view('Uppifrån')
         self.click_view()
         self.expect(self.button('✓ Montera')).to_be_enabled()
@@ -150,7 +151,52 @@ class BuilderBrowserTest(unittest.TestCase):
         self.press('Ångra senaste')
         self.assertEqual(len(self.pieces(model)), 1)
 
-    def test_leaving_build_mode_mounts_the_proposal(self):
+    def test_mounting_returns_to_changing_with_nothing_chosen(self):
+        model = self.model(('3001', 4, None))
+        page = self.open(model)
+        remove = self.button('Ta bort')
+        self.expect(remove).to_be_visible()
+        self.find('3001')
+        self.select_part('3001')
+        self.expect(remove).to_be_hidden()  # Building hides the tools for mounted parts.
+        self.view('Uppifrån')
+        self.click_view()
+        self.press('✓ Montera')
+        self.assertEqual(len(self.pieces(model)), 2)
+        self.expect(remove).to_be_visible()
+        self.expect(remove).to_be_disabled()
+        self.expect(page.locator('#chosen')).to_be_hidden()
+        self.expect(page.locator('#part-list button[aria-pressed="true"]')).to_have_count(0)
+        self.click_view()  # The same click now marks what was mounted.
+        self.expect(remove).to_be_enabled()
+        self.press('Höger')
+        self.press('✓ Montera')
+        self.expect(remove).to_be_disabled()
+        self.assertEqual(page.locator('#build-canvas').get_attribute('data-marked'), '')
+
+    def test_cancel_steps_back_to_changing(self):
+        model = self.model(('3001', 4, None))
+        self.open(model)
+        self.find('3001')
+        self.select_part('3001')
+        self.view('Uppifrån')
+        self.click_view()
+        self.press('✕ Avbryt')  # The proposal goes, the part stays chosen.
+        self.expect(self.button('Ta bort')).to_be_hidden()
+        self.press('✕ Avbryt')
+        self.expect(self.button('Ta bort')).to_be_visible()
+        self.expect(self.button('✕ Avbryt')).to_be_hidden()
+        self.assertEqual(self.revision(model), 1)
+
+    def test_choosing_a_part_saves_the_pending_change(self):
+        model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
+        self.mark_top_part(model)
+        self.press('Höger')
+        self.find('3024')
+        self.select_part('3024')
+        self.assertIn(('3001', 1, (20, -24, 0)), self.pieces(model))
+
+    def test_leaving_the_page_mounts_the_proposal(self):
         model = self.model(('3001', 4, None))
         self.open(model)
         self.find('3001')
@@ -158,7 +204,8 @@ class BuilderBrowserTest(unittest.TestCase):
         self.view('Uppifrån')
         self.click_view()
         self.assertEqual(len(self.pieces(model)), 1)
-        self.press('Ändra del')
+        self.page.get_by_role('link', name='← Modellen').click()
+        self.page.wait_for_url(f'{ORIGIN}/models/{model}')
         self.assertEqual(len(self.pieces(model)), 2)
 
     # Changing a mounted part.
@@ -166,7 +213,6 @@ class BuilderBrowserTest(unittest.TestCase):
     def mark_top_part(self, model):
         self.open(model)
         self.view('Uppifrån')
-        self.press('Ändra del')
         self.click_view()
         self.expect(self.button('Ta bort')).to_be_enabled()
 
@@ -185,13 +231,14 @@ class BuilderBrowserTest(unittest.TestCase):
     def test_turn_colour_and_removal(self):
         model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
         self.mark_top_part(model)
-        self.page.get_by_role('combobox', name='Färg').filter(visible=True).select_option('14')
+        self.page.get_by_role('combobox', name='Delens färg').select_option('14')
         self.idle()
         self.press('Vrid höger')
         self.press('✓ Montera')
         top = self.engine.inspect_model(model, owner='alice')['pieces'][-1]
         self.assertEqual(top['color'], 14)
         self.assertNotEqual(round(top['rotation_ldraw'][0]), UPRIGHT)
+        self.click_view()
         self.press('Ta bort')
         self.assertEqual(len(self.pieces(model)), 1)
 
@@ -214,13 +261,13 @@ class BuilderBrowserTest(unittest.TestCase):
         model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)), ('3001', 14, (0, -48, 0)))
         self.open(model)
         self.view('Framifrån')
-        self.press('Ändra del')
         self.click_view(below=0.02)  # The middle brick of the three.
         self.expect(self.page.locator('#edited')).to_contain_text('3001')
         self.status('följer med')
         self.press('Höger')
         self.press('✓ Montera')
         self.assertEqual([p[2][0] for p in self.pieces(model)], [0, 20, 20])
+        self.click_view(below=0.02, right=0.05)  # Mounting unmarked it.
         self.page.get_by_label('Flytta bara den här delen').check()
         self.idle()
         self.press('Höger')
@@ -229,7 +276,7 @@ class BuilderBrowserTest(unittest.TestCase):
 
     # Other ways to work.
 
-    def test_keyboard_moves_mounts_undoes_and_changes_mode(self):
+    def test_keyboard_moves_mounts_undoes_and_cancels(self):
         model = self.model(('3001', 4, None))
         self.open(model)
         self.find('3001')
@@ -249,10 +296,9 @@ class BuilderBrowserTest(unittest.TestCase):
         self.assertEqual(len(self.pieces(model)), 2)
         key('Control+z')
         self.assertEqual(len(self.pieces(model)), 1)
-        key('e')
-        self.expect(self.button('Ändra del')).to_have_attribute('aria-pressed', 'true')
-        key('b')
-        self.expect(self.button('Bygg')).to_have_attribute('aria-pressed', 'true')
+        self.select_part('3001')
+        key('Escape')
+        self.expect(self.button('Ta bort')).to_be_visible()
 
     def test_arrow_keys_move_the_marked_part(self):
         model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
@@ -328,11 +374,10 @@ class BuilderBrowserTest(unittest.TestCase):
     def test_the_tools_are_within_reach_on_a_phone(self):
         model = self.model(('3001', 4, None), ('3001', 1, (0, -24, 0)))
         self.open(model, width=390, height=740)
-        self.press('Ändra del')
         self.view('Uppifrån')
         self.click_view()
         self.press('Höger')  # A change to save brings out Montera and Avbryt.
-        for name in ('Bygg', 'Ändra del', 'Ångra senaste', '✓ Montera', '✕ Avbryt',
+        for name in ('Pipett', 'Ångra senaste', '✓ Montera', '✕ Avbryt',
                      'Vänster', 'Höger', 'Upp', 'Ner', 'Vrid höger', 'Ta bort'):
             self.expect(self.button(name)).to_be_in_viewport(ratio=1)
         self.page.locator('#view-menu summary').click()

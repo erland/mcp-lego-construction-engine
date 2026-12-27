@@ -5,7 +5,7 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
                                            followers, editing, picking, jointing, choosePiece, settle,
                                            select, eyedropper, propose, drop, render}) {
   let grab = null;  // A part held by the pointer.
-  // The proposed part, or in edit mode the state.marked one, can be dragged.
+  // The proposed part, or the marked one, can be dragged.
   function hold(point) {
     if (state.busy || picking() || state.jointOn) return null;
     const hit = intersect(point);
@@ -68,16 +68,13 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
     else if (down && pressed) {
       const hit = intersect([e.clientX, e.clientY]);
       if (!hit) say("Klicka på en monterad del.");
+      else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
       else if (editing()) {
         // Pressing the part being changed leaves the change as it is.
         if (hit.id !== state.marked) run(async () => { await settle(); choosePiece(hit.id); });
       }
-      else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
-      else run(async () => {
-        const confirmed = hit.proposal;
-        await settle();
-        if (!confirmed) await propose(hit);
-      });
+      // A click on the proposal mounts it; anywhere else moves the proposal there.
+      else run(() => hit.proposal ? actions.place() : propose(hit));
     }
     pressed = null;
   });
@@ -103,9 +100,8 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
     else if (/^[1-6]$/.test(e.key)) view.look(Object.keys(view.VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
     else if (e.key === "Escape" && jointing()) name = "joint";
-    else if (e.key === "Escape" && editing()) name = state.pending ? "cancel" : "build";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", b: "build", B: "build", e: "edit", E: "edit", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
-    // A tool of another mode is hidden and its key does nothing.
+    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    // A hidden or disabled tool's key does nothing.
     if (name && usable(name)) { e.preventDefault(); run(actions[name]); }
   });
 }

@@ -25,7 +25,7 @@ redan i formuläret.
 
 ## Delar
 
-Modellsidan visar åtgärderna överst, med **Bygg** som huvudåtgärd, därefter
+Modellsidan visar åtgärderna överst, med **Ändra** som huvudåtgärd, därefter
 3D-vyn, namnet och delarna. Modell-ID och revision finns under **Detaljer**.
 Tabellen visar 30 rader åt gången med **Visa fler**, och sök och filter ligger
 kvar överst när man skrollar.
@@ -52,22 +52,23 @@ På en smal, stående skärm visar dellistan tre delar i bredd, och statusraden 
 ovanför vyn om skärmen är hög nog. I en modell med lager per färg visas färgvalet först när en del är
 vald, eftersom varje rad i listan redan har sin färg.
 
-**Bygg** på en modells detaljsida (inte historiska revisioner)
-öppnar en byggvy. Sök fram en del, välj färg och klicka på den monterade
+**Ändra** på en modells detaljsida (inte historiska revisioner)
+öppnar en byggvy. Där klickar du på en monterad del för att ändra den. För att
+bygga väljer du en del i listan och färg, och klickar på den monterade
 del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
 verifierade placering. En tom modell får sin första del med **Montera
 första delen**.
 
 Byggsidan fyller skärmen. Dellistan ligger till höger om vyn, eller under den
-på en stående mobil eller smal platta, där **Delar** fäller ihop den. Verktygen
-ligger ovanpå vyn: uppe till vänster **Bygg**/**Ändra** med **Vy ▾** och statusraden under,
+på en stående mobil eller smal platta, där **Delar** fäller ihop den. Där krymper listan medan en monterad del är markerad, så att vyn får plats. Verktygen
+ligger ovanpå vyn: uppe till vänster **Vy ▾** med statusraden under,
 uppe till höger **Pipett**, ångra (↶) och hjälp (?), och därunder **Montera**/
-**Avbryt** för ett förslag. Flyttknapparna ligger nere till höger, vrid (⟲ ⟳) och
-tippa (⤴ ⤵) nere till vänster, och de visas bara när de går att använda. I
-ändringsläget ligger den valda delens färg, **Vrid led**, **Ta bort** och
+**Avbryt**. Flyttknapparna ligger nere till höger, vrid (⟲ ⟳) och
+tippa (⤴ ⤵) nere till vänster, och de visas bara när de går att använda. När
+ingen del är vald i listan ligger den valda delens färg, **Vrid led**, **Ta bort** och
 **Flytta bara den här delen** i en rad under vyn.
 
-Förslaget, eller i ändringsläget den markerade delen, kan också **dras** dit du
+Förslaget, eller den markerade delen, kan också **dras** dit du
 vill ha den; drar du någon annanstans vrids vyn. Under draget följer delen (med
 det som hänger på den) pekaren i webbläsaren, och när du släpper söks närmaste
 giltiga plats, helst med samma vridning. Släpps den på en ovansida läggs den
@@ -82,26 +83,27 @@ studs ligger delen kvar.
 | Tippa framsidan upp eller ner | Tippa upp, Tippa ner | T, Skift+T |
 | Montera / avbryt | Montera, Avbryt | Enter, Esc |
 | Ångra senaste | Ångra senaste | Ctrl+Z |
-| Byta läge: bygga eller ändra | Bygg, Ändra del | B, E |
 | Ta bort markerad del | Ta bort | Delete |
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
-| Lämna ändringsläget | Bygg | Esc (när inget är ändrat) |
+| Lägga tillbaka vald del eller avmarkera | Avbryt | Esc |
 
-Byggvyn har två lägen, **Bygg** och **Ändra del**, och visar bara det valda
-lägets verktyg; dellistan syns i byggläget.
+Byggvyn har inga lägesknappar. Väljer du en del i listan bygger du med den;
+verktygen för monterade delar göms tills delen är monterad. Därefter är ingen
+del vald, och du ändrar modellen igen. Välj delen på nytt, eller ta den med
+pipetten, för att bygga en till.
 
-Ett förslag behöver inte bekräftas: det monteras när du går vidare, det vill
-säga klickar på en annan plats, väljer en del i listan, byter till **Ändra del**,
-tar pipetten eller går tillbaka till modellen. Ett klick på förslaget självt,
-**Montera** eller Enter monterar det direkt. **Avbryt**, Esc och **Ångra** tar
-bort förslaget utan att montera. Stängs fliken går förslaget förlorat.
+Ett förslag flyttas när du klickar på en annan plats. Ett klick på förslaget
+självt, **Montera** eller Enter monterar det. Väljer du en annan del i listan,
+tar pipetten eller går tillbaka till modellen monteras det också. **Avbryt**,
+Esc och **Ångra** tar bort förslaget utan att montera; **Avbryt** eller Esc en
+gång till lägger tillbaka delen. Stängs fliken går förslaget förlorat.
 
-I ändringsläget klickar du på en monterad del. Samma knappar och tangenter som
+Klicka på en monterad del för att ändra den. Samma knappar och tangenter som
 när du bygger flyttar, vrider och tippar den. Flytt och färgbyte visas först
-bara som förhandsvisning: **Montera** (eller Enter) sparar, **Avbryt** (Esc
-eller ångra) går tillbaka till hur delen var. Går du vidare, till en annan del,
-till **Bygg**, till **Vrid led** eller till modellen, sparas ändringen.
-**Ta bort** och ledvridning sparas direkt.
+bara som förhandsvisning: **Montera** (eller Enter) sparar och avmarkerar
+delen, **Avbryt** (Esc eller ångra) går tillbaka till hur delen var. Går du
+vidare, till en annan del, till listan, till **Vrid led** eller till modellen,
+sparas ändringen. **Ta bort** och ledvridning sparas direkt.
 
 **Vrid led** går att välja när delen har en
 egen led eller själv kan vridas mot en annan del utan att modellens första del

@@ -134,7 +134,7 @@ class ModelPages:
         else:
             fields = self.portal.fields(request, model['revision'])
             name = escape(model['name'] or '', quote=True)
-            actions = (f'<a class="button" href="{base}/build">Bygg</a>'
+            actions = (f'<a class="button" href="{base}/build">Ändra</a>'
                        f'<form method="post" action="{base}/duplicate">{fields}<button type="submit" class="secondary">Duplicera</button></form>'
                        f'<a class="button danger-link" href="{base}/delete">Radera modell</a>' + history)
             edit = (f'<section class="panel"><form method="post" action="{base}/rename">{fields}'

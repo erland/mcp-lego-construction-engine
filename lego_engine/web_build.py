@@ -77,16 +77,13 @@ class ManualBuilder:
                                      ('bottom', 'Underifrån', 6)))
         overlay = (
             f'<div id="move-bar"><div class="pad turn">{turns}</div><div class="pad move">{moves}</div></div>'
-            '<div class="pad modes" role="group" aria-label="Läge">'
-            '<button type="button" data-action="build" aria-pressed="true" title="Bygg (B)">Bygg</button>'
-            '<button type="button" data-action="edit" aria-pressed="false" aria-label="Ändra del" '
-            'title="Ändra del (E)">Ändra</button></div>'
             '<div class="pad top">'
-            '<button type="button" data-action="pick" data-mode="build" aria-pressed="false" title="I">Pipett</button>'
+            '<button type="button" data-action="pick" aria-pressed="false" title="I">Pipett</button>'
             '<button type="button" data-action="undo" aria-label="Ångra senaste" title="Ångra senaste (Ctrl+Z)" '
             'disabled>↶</button>'
             '<details class="menu help"><summary aria-label="Hjälp" title="Hjälp">?</summary>'
-            '<p>Välj del och färg och klicka på den del du vill bygga på. Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
+            '<p>Klicka på en monterad del för att ändra den. Välj en del i listan för att bygga: klicka sedan på den del du vill bygga på. '
+            'Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. '
             'På pekskärm vrider ett finger vyn och två fingrar zoomar. Endast placeringar som motorn '
@@ -104,7 +101,7 @@ class ManualBuilder:
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
             '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>')
         csrf = self.portal.csrf(request.cookies[SESSION_COOKIE])
-        title = 'Bygg: ' + self.portal.title(model)
+        title = 'Ändra: ' + self.portal.title(model)
         content = (
             f'<div class="bench-title"><a href="{base}">← Modellen</a><h1>{escape(title)}</h1></div>'
             f'<div id="builder" data-base="{base}/build" data-csrf="{csrf}">'
@@ -113,9 +110,9 @@ class ManualBuilder:
             '<div class="stage"><canvas id="build-canvas" tabindex="0" aria-label="3D-vy för manuell byggning"></canvas>'
             f'{overlay}'
             '<p class="busy-note working" aria-hidden="true"><span class="spinner"></span>Arbetar…</p></div>'
-            '<div class="viewer-bar" data-mode="edit" hidden><div class="viewer-controls">'
+            '<div class="viewer-bar"><div class="viewer-controls">'
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
-            '<select id="piece-colour" aria-label="Färg" title="Färg" disabled></select>'
+            '<select id="piece-colour" aria-label="Delens färg" title="Delens färg" disabled></select>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div></section>'
@@ -133,7 +130,7 @@ class ManualBuilder:
             '<p><button type="button" id="part-more" hidden>Visa fler</button></p></section>'
             '<noscript><p>Aktivera JavaScript för att bygga manuellt.</p></noscript></div>'
             '<script src="/static/builder.js" type="module"></script>')
-        title = 'Bygg: ' + self.portal.title(model)
+        title = 'Ändra: ' + self.portal.title(model)
         response = page(title, content, self.portal.account(request, identity[1]), viewer=True, workbench=True)
         return response
 
