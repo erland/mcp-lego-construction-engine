@@ -63,7 +63,8 @@ def compact_part(row):
     """One placed or proposed part without the rotation matrix, contacts and checks."""
     kept = {k: row[k] for k in ('ref', 'instance_id', 'placement_id', 'position_ldu', 'position_frame_ldu',
                                 'quarter_turns', 'quarter_turns_frame', 'preference_rank',
-                                'geometry_approximate', 'connector_requirements') if row.get(k) is not None}
+                                'geometry_approximate', 'connector_requirements',
+                                'substituted_part') if row.get(k) is not None}
     # Keep the matrix where quarter turns cannot express the orientation.
     if row.get('quarter_turns') is None:
         turns = quarter_turns(Pose(rotation=tuple(row['rotation_ldraw'])))

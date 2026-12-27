@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
 from . import construction_space, step_placement
-from .inventory_alternatives import alternatives
+from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
 
@@ -166,6 +166,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
     trial = SpatialHash()
     trial.extend(model.index.all())
     pieces, placed_rows, failures = [], [], []
+    substitutions = {}
     step_id = uuid4().hex
     stock = engine._inventory_rules.stock(model)
     used = engine._inventory_rules.usage(model, model.pieces) if stock is not None else None
@@ -205,6 +206,12 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
         if k and row.ref not in poses:
             fail(name, 'depends_on_failed_ref', depends_on=row.ref)
             continue
+        replaced = None
+        if stock is not None:
+            part_id, replaced = substitute(engine, model, row.part_id, row.color, used=used)
+            if replaced:
+                row = row.model_copy(update={'part_id': part_id})
+                substitutions[name] = replaced
         try:
             engine._part(model, row.part_id, row.color)
         except ValueError as exc:
@@ -233,7 +240,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
             key = engine._inventory_rules.stock_key(model, row.part_id, row.color)
             remaining = stock.get(key, 0) - used[key]
             if remaining < 1:
-                instead = alternatives(engine, model, row.part_id, row.color)
+                instead = alternatives(engine, model, row.part_id, row.color, used)
                 fail(name, 'insufficient_inventory', **engine._stock_fields(key),
                      required=1, remaining=remaining, **({'in_stock_instead': instead} if instead else {}))
                 continue
@@ -289,6 +296,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
     rows = [{'ref': name, 'part_id': p.part_id, 'color': p.color,
              'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
              'contacts': [{'ref': reverse[c]} if c in reverse else {'instance_id': c} for c in sorted(p.contacts, key=lambda c: (c not in reverse, reverse.get(c, c)))],
+             **({'substituted_part': substitutions[name]} if name in substitutions else {}),
              **engine._reference_fields(model, p.part_id)}
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,

@@ -1,4 +1,8 @@
-"""Name what the stock holds instead of a part it lacks. Nothing is substituted."""
+"""What the stock holds instead of a part it lacks.
+
+The same part under another number or mould is used in its place and reported.
+An alternate part or the parts of an assembly are only named.
+"""
 import re
 
 from .assembly_inventory import direct_refs
@@ -6,6 +10,8 @@ from .element_catalog import related_parts
 
 MAX_ALTERNATIVES = 6
 RELATIONS = {'M': 'mould_variant', 'A': 'alternate_part'}
+# In order of preference.
+SAME_PART = ('same_number', 'mould_variant', 'approximated_by_this_geometry')
 
 
 def _number(model, part_id):
@@ -13,12 +19,36 @@ def _number(model, part_id):
     return part_id.partition(':')[2] if part_id in model.mold_references else part_id
 
 
-def alternatives(engine, model, part_id, color):
+def substitute(engine, model, part_id, color, required=1, used=None):
+    """The stock part to build with and, when it is not the one asked for, why."""
+    stock = engine._inventory_rules.stock(model)
+    if stock is None or model.color_inventory is None:
+        return part_id, None
+    used = engine._inventory_rules.usage(model, model.pieces) if used is None else used
+    wanted = engine._inventory_rules.stock_key(model, part_id, color)
+    if stock.get(wanted, 0) - used[wanted] >= required:
+        return part_id, None
+    usable = [row for row in _candidates(engine, model, part_id, color, stock, used)
+              if row['relation'] in SAME_PART and row['remaining'] >= required
+              # A printed part approximated by its blank does not look like it.
+              and not (row['relation'] == 'approximated_by_this_geometry'
+                       and 'rendered_decoration' in model.mold_references[row['part_id']])]
+    if not usable:
+        return part_id, None
+    best = min(usable, key=lambda row: SAME_PART.index(row['relation']))
+    return best['part_id'], {'requested': part_id, 'used': best['part_id'], 'relation': best['relation']}
+
+
+def alternatives(engine, model, part_id, color, used=None):
     """Stock rows the caller may choose in place of this part, each with why."""
     stock = engine._inventory_rules.stock(model)
     if stock is None or model.color_inventory is None:
         return []
-    used = engine._inventory_rules.usage(model, model.pieces)
+    used = engine._inventory_rules.usage(model, model.pieces) if used is None else used
+    return _candidates(engine, model, part_id, color, stock, used)[:MAX_ALTERNATIVES]
+
+
+def _candidates(engine, model, part_id, color, stock, used):
     left = {key: quantity - used[key] for key, quantity in stock.items() if quantity > used[key]}
     wanted = engine.mechanics.canonical_part_id(part_id) if engine.mechanics.native_part(part_id) else part_id
     related = {}
@@ -46,4 +76,4 @@ def alternatives(engine, model, part_id, color):
                    'relation': 'component_of_assembly'}
                   for (other, other_color), remaining in sorted(left.items())
                   if _number(model, other) == component]
-    return found[:MAX_ALTERNATIVES]
+    return found

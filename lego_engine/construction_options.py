@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .inventory_alternatives import substitute
 from . import placement_search
 from .placement_search import SearchOptions
 from .model_frame import FrameFilter
@@ -116,6 +117,14 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
         part.part_id or part.query.strip() or part.category and part.category.strip()):
         raise ValueError('Unlimited catalog search requires part_id, query or category')
     options = placement.filters(model)
+    replaced, stock = None, engine._inventory_rules.stock(model)
+    if part.part_id and stock is not None:
+        colors = [part.color] if part.color is not None else sorted({key[1] for key in stock})
+        for colour in colors:
+            used_part, replaced = substitute(engine, model, part.part_id, colour)
+            if replaced:
+                part = part.model_copy(update={'part_id': used_part})
+                break
     scan = {'rows_seen':0, 'budget_reached':False}
     rows = engine._inventory_rules.list_parts(
         model, query=part.part_id or part.query, category=part.category, limit=budget.max_parts+1,
@@ -170,7 +179,8 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
     model.candidates.update({r['placement_id']:sink[r['placement_id']] for r in candidates})
     reasons = [reason for reason in ('catalog_budget','part_budget','proposal_budget','pose_budget','result_limit')
                if reason in truncation]
-    result = {**engine._geometry_notice(model), 'revision':model.revision, 'candidates':candidates,
+    result = {**engine._geometry_notice(model), **({'substituted_part':replaced} if replaced else {}),
+              'revision':model.revision, 'candidates':candidates,
               'complete':not reasons, 'truncated_by':reasons[0] if reasons else None,
               'rejected':dict(rejected), 'filtered_out':sum(filtered.values()),
               'search':{'catalog_rows_seen':scan['rows_seen'], 'part_color_rows_selected':len(rows),

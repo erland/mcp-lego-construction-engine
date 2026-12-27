@@ -66,23 +66,28 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'exactly one'):
             resolve_inventory(self.e,csv=text,set_number='42',database=self.database)
 
-    def test_set_keeps_its_mould_letter_and_refusals_name_the_stock(self):
+    def test_set_keeps_its_mould_letter_which_also_serves_the_other(self):
         catalog = patch.dict(os.environ,{'REBRICKABLE_CATALOG_PATH':str(self.database)})
         catalog.start()
         self.addCleanup(catalog.stop)
         result = self.resolve('48')
         self.assertEqual(result['color_inventory'],[dict(part_id='3070b',color=1,quantity=2)])
         model = self.e.create_model(color_inventory=result['color_inventory'])['model_id']
-        refused = self.e.build_step(model,0,[{'ref':'a','part_id':'3070a','color':1}])
-        self.assertEqual(refused['diagnostic']['in_stock_instead'],
-                         [{'part_id':'3070b','color':1,'remaining':2,'relation':'mould_variant'}])
-        # Another colour or an unrelated part is not offered.
+        swap = {'requested':'3070a','used':'3070b','relation':'mould_variant'}
+        built = self.e.build_step(model,0,[{'ref':'a','part_id':'3070a','color':1}])
+        self.assertEqual((built['parts'][0]['part_id'],built['parts'][0]['substituted_part']),('3070b',swap))
+        # Another colour or an unrelated part is not taken.
         other = self.e.build_step(model,0,[{'ref':'a','part_id':'3070a','color':4}])
+        self.assertEqual(other['diagnostic']['reason'],'insufficient_inventory')
         self.assertNotIn('in_stock_instead',other['diagnostic'])
-        self.assertEqual(self.e.inspect_model(model)['pieces'],[])
         self.e.seed_part(model,0,'3070b',1)
-        self.assertEqual(self.e.find_placements(model,1,'3070a',1)['in_stock_instead'],
-                         [{'part_id':'3070b','color':1,'remaining':1,'relation':'mould_variant'}])
+        found = self.e.find_placements(model,1,'3070a',1)
+        self.assertEqual(found['substituted_part'],swap)
+        self.assertEqual(self.e.diagnose_placement(model,1,'3070a',1,position_ldu=(0,-8,0))['substituted_part'],swap)
+        # With both mounted there is nothing left to take.
+        empty = self.e.create_model(color_inventory=[dict(part_id='3070b',color=1,quantity=1)])['model_id']
+        self.e.seed_part(empty,0,'3070b',1)
+        self.assertEqual(self.e.find_placements(empty,1,'3070a',1)['diagnostic'],'insufficient_inventory')
 
     def test_alternates_come_from_the_catalog_relations(self):
         with patch.dict(os.environ,{'REBRICKABLE_CATALOG_PATH':str(self.database)}):
