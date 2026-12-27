@@ -90,13 +90,19 @@ def register(context):
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                              idempotentHint=False, openWorldHint=False))
-    def copy_model_revision(model_id: str, source_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)]
-                            ) -> dict[str, object]:
+    def copy_model_revision(model_id: str, source_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)],
+                            add_inventory: Annotated[list[ColorInventoryEntry], Field(min_length=1, max_length=256)] | None = None,
+                            allow_mold_references: bool = False) -> dict[str, object]:
         """Create an independent model at revision 0 from a saved revision.
         All instance/group/build-step IDs are remapped; inventory and poses are copied.
         The source and its history are unchanged. PostgreSQL required.
+        add_inventory adds pieces to the copy's color_inventory, so a build can go
+        on when parts run out; allow_mold_references=true approves approximate
+        geometry for added parts that lack their own.
         """
-        return engine.copy_revision(model_id, source_revision, owner=owner())
+        return engine.copy_revision(model_id, source_revision, owner=owner(), add_inventory=add_inventory,
+                                    allow_mold_references=allow_mold_references,
+                                    catalog_database=context.catalog_refresh.database)
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,

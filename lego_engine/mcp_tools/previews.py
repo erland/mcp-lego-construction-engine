@@ -3,15 +3,24 @@ import struct
 from typing import Annotated
 
 from mcp.types import ImageContent, TextContent, ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..engine import RotationLDraw
-from ..thumbnail import PreviewView, comparison_sheet
+from ..thumbnail import PreviewView, camera_angles, comparison_sheet
 from ..visual_feedback import VisualSelection, select_scene, render_scene, reference_preview_notice
 from ..preview import mesh_bounds
 from ..part_preview import part_comparison
+from ..model_frame import ModelFrame
+from ..step_placement import DEFAULT_FRAME
 from ..part_transform import PartTransform, SubmodelTransform, MAX_CHANGES
 from .common import ModelView, preview_response, require_view_revision, DIRECTION_LEGEND, resolve_view
+
+
+class Camera(BaseModel):
+    """A view from any direction, in the model's reference frame."""
+    model_config = ConfigDict(extra='forbid')
+    azimuth_deg: Annotated[float, Field(ge=-360, le=360, allow_inf_nan=False)]
+    elevation_deg: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] = 25
 
 
 def register(context):
@@ -30,12 +39,15 @@ def register(context):
                       selection: VisualSelection | None = None,
                       historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
                       submodel_id: str | None = None,
-                      large: bool = False) -> list[TextContent | ImageContent]:
+                      large: bool = False,
+                      camera: Camera | None = None) -> list[TextContent | ImageContent]:
         """PNG of the model at a revision, for looking at it (not a physical validation).
 
         view/views: isometric, opposite, top, bottom, positive_x, negative_x,
         positive_z, negative_z (LDraw axes), or front, back, right, left, above, below
-        once a reference frame is set. large=true gives up to 1200 pixels a side cut to
+        once a reference frame is set. camera replaces them with any direction, such
+        as an instruction's: azimuth_deg from the front towards the right (90 is
+        the right side, 180 the back), elevation_deg above (negative below). large=true gives up to 1200 pixels a side cut to
         the model. selection highlights (highlight_instance_ids, highlight_recent),
         hides, focuses on focus_bounds_ldu, shows connectors, or with
         number_holes_of=<instance_id> numbers that part's holes. Give
@@ -55,9 +67,16 @@ def register(context):
                 raise ValueError('Unknown mounted submodel')
             scope_ids = set(group['instance_ids'])
             scope_meta['mounted_submodel'] = group
-        if views is not None or selection is not None or scope_meta or large:
+        if camera is not None and (views is not None or view != 'isometric'):
+            raise ValueError('Give a camera or a view, not both')
+        if views is not None or selection is not None or scope_meta or large or camera is not None:
             requested = views or [view]
-            resolved_views = [resolve_view(v,frame_data) for v in requested]
+            if camera is None:
+                resolved_views = [resolve_view(v,frame_data) for v in requested]
+            else:
+                requested = ['camera']
+                resolved_views = [camera_angles(ModelFrame(**frame_data) if frame_data else DEFAULT_FRAME,
+                                                camera.azimuth_deg, camera.elevation_deg)]
             if len(set(resolved_views)) != len(resolved_views):
                 raise ValueError('Provide distinct resolved views')
             with thumbnails.lock:
@@ -66,7 +85,8 @@ def register(context):
             info = {'model_id':model_id,'revision':revision,'visual_preview_only':True,
                     'reference_frame':frame_data,**scene[1],**scope_meta,
                     **({'direction_legend':DIRECTION_LEGEND} if frame_data else {}),
-                    'images':[{'view':v,'ldraw_view':r,'image_number':i+1,
+                    **({'camera':camera.model_dump()} if camera is not None else {}),
+                    'images':[{'view':v,**({} if camera is not None else {'ldraw_view':r}),'image_number':i+1,
                                'width':struct.unpack_from('>I',images[r],16)[0],
                                'height':struct.unpack_from('>I',images[r],20)[0]}
                               for i,(v,r) in enumerate(zip(requested,resolved_views))]}

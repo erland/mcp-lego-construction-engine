@@ -89,8 +89,10 @@ class Engine:
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         return self._registry.duplicate_model(model_id, expected_revision, owner=owner)
 
-    def copy_revision(self, model_id, source_revision, *, owner=None):
-        return self._registry.copy_revision(model_id, source_revision, owner=owner)
+    def copy_revision(self, model_id, source_revision, *, owner=None, add_inventory=None,
+                      allow_mold_references=False, catalog_database=None):
+        return self._registry.copy_revision(model_id, source_revision, owner=owner, add_inventory=add_inventory,
+            allow_mold_references=allow_mold_references, catalog_database=catalog_database)
 
     def restore_revision(self, model_id, expected_revision, source_revision, *, owner=None):
         return self._registry.restore_revision(model_id, expected_revision, source_revision, owner=owner)

@@ -253,7 +253,7 @@ De viktigaste funktionerna för en modellbyggare är:
 | `compare_model_revisions(model_id, from_revision=12, to_revision=19)` | Visa bara det som skiljer: tillagda, borttagna och ändrade delar (del, färg, läge, rotation, ledvinkel, delmodell och kontakter). Högst 128 rader per lista, totalerna står i `counts`. Passar efter ändringar i webbgränssnittet. |
 | `preview_model(model_id, historical_revision=12)` | PNG av en äldre revision med vanliga vyer och visuell selektion. |
 | `export_model(model_id, historical_revision=12)` | MPD, BOM och hash från historiskt tillstånd, med revisionsnummer i filnamnet. |
-| `copy_model_revision(model_id, source_revision=12)` | Skapa en oberoende modell på revision 0; originalet ändras inte. |
+| `copy_model_revision(model_id, source_revision=12)` | Skapa en oberoende modell på revision 0; originalet ändras inte. Med `add_inventory` (rader som i `color_inventory`) läggs delar till i kopians lager, så att bygget kan fortsätta; `allow_mold_references=true` godkänner ungefärlig geometri för tillagda delar som saknar egen. |
 | `restore_model_revision(model_id, expected_revision=19, source_revision=12)` | Ersätt aktuellt tillstånd med revision 12 som ny revision 20. Revision 19 sparas fortfarande. |
 | `list_models(include_roles=true)` | Visa dessutom `draft_origin` och `mounted_source`, även när rollen saknas (null/false). |
 | `inspect_model(model_id, expected_revision=19, submodel_id=...)` | Läs faktiska delar, instans-ID:n, BOM, föräldragrupp, undergrupper och källproveniens i huvudmodellens revision. Stödjer även `historical_revision`. |

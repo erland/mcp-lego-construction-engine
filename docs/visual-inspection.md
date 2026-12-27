@@ -17,6 +17,12 @@ bara metadata. Inget anrop monterar delar eller ändrar revisionen.
 
 `preview_model(model_id, expected_revision, view="isometric")` returnerar ett riktigt MCP-bildblock (`image/png`) och ett textblock med modell-ID, revision, kameravinkel och bildstorlek. Använd verktyget efter betydelsefulla byggsteg för att kontrollera modellen visuellt, utan LEGO Renderer eller Modal. Bilden är normalt 640 × 400 pixlar; vid beräkningsgränsen provas 320 × 200. Om även det överskrider gränsen rapporteras ett fel. Med `large=true` får bilden modellens egna proportioner, beskuren med smal marginal och högst 1200 pixlar per sida (minst 240), så att till exempel en hög smal modell fyller bilden; klarar modellen inte den storleken provas 1000, 840 och 720 innan den vanliga används.
 
+`camera={"azimuth_deg": 35, "elevation_deg": 25}` ger i stället en valfri
+riktning, till exempel samma som i en byggbeskrivning. `azimuth_deg` räknas från
+modellens framsida mot höger (90 är höger sida, 180 baksidan) och
+`elevation_deg` uppåt (negativt underifrån, förval 25). Utan referensram räknas
+LDraw −Z som fram. Projektionen är fortfarande ortografisk.
+
 Välj `isometric`, `opposite`, `top`, `bottom`, `positive_x`, `negative_x`, `positive_z` eller `negative_z`. Axelvyerna betraktas från respektive LDraw-axel; `top` betraktas från negativ Y. Verktyget är läsande, ägarisolerat och revisionsbundet och återanvänder webbportalens begränsade cache med separata nycklar för vy och upplösning. Raka vyer markerar djupskillnader så att exempelvis studsarna kan urskiljas. PNG-visningen är enkel och kan dölja delar bakom andra; den är inte bevis på fysisk byggbarhet. Använd även `inspect_model` vid behov. MCP-klienten behöver stödja bildblock för att LLM ska kunna analysera bilden.
 
 **MCP-svarskontrakt för samtliga preview-verktyg:** första innehållsblocket

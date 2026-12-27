@@ -2,7 +2,7 @@
 from collections import OrderedDict
 from itertools import product
 from threading import Lock
-from math import sin, cos, pi
+from math import atan2, cos, pi, radians, sin
 from typing import Literal
 import struct
 import zlib
@@ -126,8 +126,18 @@ def thumbnail_from_mesh(data, view: PreviewView = "isometric", width=WIDTH, heig
     return png(model_pixels(data, view, width, height, frame=frame))
 
 
+def camera_angles(frame, azimuth_deg, elevation_deg):
+    """A free view: azimuth from the model's front towards its right, elevation above."""
+    right, up, forward = frame.vectors
+    azimuth, elevation = radians(azimuth_deg), radians(elevation_deg)
+    level = [cos(azimuth)*f + sin(azimuth)*r for f, r in zip(forward, right)]
+    # Scene Y and Z are flipped relative to LDraw.
+    return atan2(level[0], -level[2]), elevation if up[1] < 0 else -elevation
+
+
 def camera_axes(view):
-    yaw, pitch = VIEWS[view]
+    """view is a named view or its (yaw, pitch)."""
+    yaw, pitch = VIEWS[view] if isinstance(view, str) else view
     back = np.array([cos(pitch)*sin(yaw), sin(pitch), cos(pitch)*cos(yaw)])
     right = np.array([cos(yaw), 0, -sin(yaw)])
     up = np.cross(back, right)
