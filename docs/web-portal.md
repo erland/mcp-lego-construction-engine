@@ -73,7 +73,8 @@ vill ha den; drar du någon annanstans vrids vyn. Under draget följer delen (me
 det som hänger på den) pekaren i webbläsaren, och när du släpper söks närmaste
 giltiga plats, helst med samma vridning. Släpps den på en ovansida läggs den
 ovanpå, annars behåller den sin höjd. Finns ingen giltig plats inom ett par
-studs ligger delen kvar.
+studs ligger delen kvar. Vid ett släpp söks bara de närmaste platserna: när fyra med samma
+vridning är verifierade slutar sökningen, och nästa piltryck söker på nytt.
 
 | Handling | Knapp | Tangent |
 | --- | --- | --- |

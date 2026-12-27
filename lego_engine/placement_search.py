@@ -247,12 +247,14 @@ def _restrictions(engine, model, part_id, anchor_id, anchors, options):
 
 
 def _eligible(engine, model, part_id, options, restrictions, tally, *, budget, shared_budget,
-              diagnostic_target, diagnostic_radius):
+              diagnostic_target, diagnostic_radius, prune):
     """The proposed poses that pass every filter, counted as they are drawn."""
     proposals = engine.mechanics.typed_proposals(
         engine._inventory_rules.geometry_id(model, part_id), restrictions.anchors,
         side_studs_only=options.side_studs_only, include_reverse=restrictions.filters.top_anchor is None,
-        wanted=requested_positions(model.reference_frame, options, diagnostic_target))
+        wanted=requested_positions(model.reference_frame, options, diagnostic_target),
+        # The bounds filter below still decides; this only skips what it would refuse.
+        **({'box': options.placement_filter.bounds_ldu} if prune else {}))
     if shared_budget:
         # No uncounted look-ahead in a shared multi-part budget.
         proposals = islice(proposals, budget)
@@ -279,11 +281,15 @@ def _eligible(engine, model, part_id, options, restrictions, tally, *, budget, s
 
 
 def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget, with_evidence,
-              checks=None):
+              checks=None, ranking=None, enough=None):
     """The placements that are mechanically valid, within the budget of checks."""
     required, found = restrictions.required, []
+    last = None  # The distance at which the caller had enough.
     for option in ranked:
         pose = option.proposal.pose
+        # Equally distant places are all tried, so the choice among them stands.
+        if last is not None and ranking.target_key(pose) != last:
+            break
         if tally.checked == pose_budget:
             tally.budget_reached = True
             break
@@ -309,6 +315,8 @@ def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, 
             tally.refused('required_connector_missing', pose)
         else:
             found.append((option, contacts, connection_types, hinge_angles, connector_report))
+            if enough is not None and last is None and enough(pose):
+                last = ranking.target_key(pose)
     return found
 
 
@@ -358,11 +366,16 @@ def _outcome(candidates, tally, verified, limit, pose_budget, proposal_budget):
 
 def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20, options=SearchOptions(), *,
            diagnostic_target=None, diagnostic_radius=40, pose_budget=None, proposal_budget=None,
-           candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64, checks=None):
+           candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64, checks=None,
+           prune=False, enough=None):
     """Search an authorized current or isolated trial model; caller holds lock.
 
     checks holds results by pose from earlier searches for this part against the
     same mounted pieces; the caller keeps it apart for anything else.
+    prune generates only stud seats inside the filter's bounds, which leaves the
+    result as it is but counts fewer filtered proposals. enough(pose) is asked
+    about each verified pose, nearest first; once true, the search ends after
+    the poses as near as that one.
     """
     engine._inventory_rules.part(model, part_id, color)
     if options.frame_filter is not None and model.reference_frame is None:
@@ -393,13 +406,14 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
 
     ranked = _eligible(engine, model, part_id, options, restrictions, tally, budget=proposal_budget,
                        shared_budget=shared_budget, diagnostic_target=diagnostic_target,
-                       diagnostic_radius=diagnostic_radius)
+                       diagnostic_radius=diagnostic_radius, prune=prune)
     # Consider the most promising eligible poses before spending the
     # expensive mechanical-check budget; bounded heap, stable ties.
     if ranked_search:
         ranked = nsmallest(pose_budget + 1, ranked, key=ranking.precheck_key)
     found = _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget,
-                      with_evidence=diagnostic_target is not None, checks=checks)
+                      with_evidence=diagnostic_target is not None, checks=checks,
+                      ranking=ranking, enough=enough)
     found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
     if len(found) > limit:
         found = _spread_shaft_directions(found)

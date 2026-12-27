@@ -1,4 +1,5 @@
 """The portal builder mounts only what the ordinary search has verified."""
+import math
 import os
 import re
 from pathlib import Path
@@ -299,6 +300,54 @@ class ManualBuildTest(unittest.TestCase):
             after = near(2, (0, -24, 0))
             self.assertNotIn((0, -24, 0), [c['position'] for c in after['candidates']])
             self.assertEqual(after, fresh(2, (0, -24, 0)))
+
+    def test_leaving_out_distant_studs_keeps_every_pose_in_the_box(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            engine.seed_part(model, 0, '3811', color=2, owner='alice')  # A baseplate: many studs.
+            found = manual_build.placements(engine, model, 1, '3001', 4, (0, -24, 0), owner='alice')
+            chosen = next(c for c in found['candidates'] if c['position'] == (0, -24, 0))
+            engine.add_part(model, 1, chosen['id'], owner='alice')
+            anchors = engine._model(model, owner='alice').index.all()
+            box = ((-60, -90, -50), (70, 20, 80))
+            # Bricks, a plate, a part with side studs, one with a bar and an axle.
+            for part in ('3001', '3024', '87087', '3957', '3705'):
+                for side in (False, True):
+                    with self.subTest(part=part, side=side):
+                        def poses(**options):
+                            return [p for p in engine.mechanics.typed_proposals(
+                                        part, anchors, side_studs_only=side, **options)
+                                    if all(lo <= v <= hi for v, lo, hi in zip(p.pose.translation, *box))]
+                        self.assertEqual(poses(box=box), poses())
+
+    def test_a_drag_finds_the_same_nearest_places_sooner(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            engine.seed_part(model, 0, '3811', color=2, owner='alice')
+            unturned = (1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+            def nearest(found, point):
+                turned = [c for c in found['candidates']
+                          if all(abs(a - b) < 1e-3 for a, b in zip(c['rotation'], unturned))]
+                turned.sort(key=lambda c: math.dist(c['position'], point))  # Stable, as in the page.
+                return [c['id'] for c in turned[:manual_build.DRAG_PLACES]]
+
+            for point in ((0, -24, 0), (53, -24, -31), (130, -60, 90)):
+                with self.subTest(point=point):
+                    def search(**options):
+                        manual_build._checked.clear()
+                        with patch.object(engine.mechanics, 'check', wraps=engine.mechanics.check) as check:
+                            return (manual_build.placements(
+                                engine, model, 1, '3001', 4, point, owner='alice', **options), check.call_count)
+                    full, all_checks = search()
+                    short, few_checks = search(rotation=unturned)
+                    self.assertTrue(short['partial'])
+                    self.assertNotIn('partial', full)
+                    self.assertEqual(len(nearest(full, point)), manual_build.DRAG_PLACES)
+                    self.assertEqual(nearest(short, point), nearest(full, point))
+                    self.assertLess(few_checks, all_checks / 3)
 
 
 if __name__ == '__main__':

@@ -7,14 +7,17 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
   // Places found for a mounted part stay usable while it and its followers are the same.
   const movers = () => editing() ? [state.marked, alone.checked, ...state.carried].join() : "";
   let pooled = "";
-  async function search(point) {
+  // With a rotation only the places nearest the point are sought, as for a drag.
+  async function search(point, rotation = null) {
     if (pooled !== movers()) { pool = new Map(); pooled = movers(); }
     const [x, y, z] = flip(point);
+    const dragged = rotation ? {rotation: rotation.join(",")} : {};
     const result = await (await (editing()
-      ? call("/move-search", {piece: state.marked, alone: alone.checked ? 1 : 0, x, y, z})
-      : call("/search", {part: state.selected, color: colour(), x, y, z}))).json();
-    focus = point;
-    complete = result.complete;
+      ? call("/move-search", {piece: state.marked, alone: alone.checked ? 1 : 0, x, y, z, ...dragged})
+      : call("/search", {part: state.selected, color: colour(), x, y, z, ...dragged}))).json();
+    // After a partial search the next step must look again.
+    focus = result.partial ? null : point;
+    complete = result.partial || result.complete;
     for (const candidate of result.candidates) pool.set(candidate.id, candidate);
     return result;
   }
@@ -137,9 +140,12 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
     if (length(delta) < 4) return;
     const here = current(), target = add(middle(here), delta);
     say("Söker en plats…");
-    await search(add(flip(here.position), delta));
-    focus = target;
-    const reach = c => length(sub(middle(c), target));
+    const origin = add(flip(here.position), delta);
+    const {partial} = await search(origin, here.rotation);
+    focus = partial ? null : target;
+    // Turned as before, a part is measured as the server ranks it: by its origin.
+    const reach = c => turnKey(c) === turnKey(here)
+      ? length(sub(flip(c.position), origin)) : length(sub(middle(c), target));
     const choose = () => {
       const close = [...pool.values()].filter(c => reach(c) <= 60);
       const unturned = close.filter(c => turnKey(c) === turnKey(here));
