@@ -274,11 +274,11 @@ class Engine:
                     'contacts': contacts, 'piece_count': len(pieces),
                     **self._inventory_rules.geometry_notice(parent), **self._registry.changed(model_id, parent)}
 
-    def build_step(self, model_id, expected_revision, parts, *, dry_run=True, owner=None):
+    def build_step(self, model_id, expected_revision, parts, *, dry_run=True, owner=None, repeat=None):
         """Apply an ordered validated step as one revision, or leave the model untouched."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            result, pieces, trial = build_steps.evaluate(self, model, parts)
+            result, pieces, trial = build_steps.evaluate(self, model, parts, repeat=repeat, model_id=model_id)
             if not result['valid'] or dry_run:
                 return result
             model.pieces.extend(pieces)

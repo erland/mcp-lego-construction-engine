@@ -259,6 +259,9 @@ De viktigaste funktionerna för en modellbyggare är:
 | `inspect_mounted_submodel(model_id, expected_revision=19, submodel_id=...)` | Läs faktiska delar, instans-ID:n, BOM, föräldragrupp, undergrupper och källproveniens i huvudmodellens revision. Stödjer även `historical_revision`. |
 | `preview_model(model_id, expected_revision=19, submodel_id=...)` | Visa endast den monterade gruppen inklusive undergrupper i huvudmodellens koordinatsystem. Samma urval/vyer fungerar historiskt. |
 
+`export_model` ger även `download_url` när portalen är på: adressen där den
+inloggade användaren laddar ner samma MPD-fil.
+
 Ange inte både `expected_revision` och `historical_revision`. Historiska
 svar märks med `historical_revision`. Vanliga anrop fortsätter att avvisa
 felaktiga aktuella revisioner; inspektion utan revision läser som tidigare

@@ -54,3 +54,14 @@ class ToolContext:
     thumbnails: ThumbnailCache
     catalog_refresh: CatalogRefresh
     coverage_jobs: CoverageJobs
+    public_origin: str | None = None   # the web portal, when there is one
+
+
+def compact_part(row):
+    """One placed or proposed part without the rotation matrix, contacts and checks."""
+    kept = {k: row[k] for k in ('ref', 'instance_id', 'placement_id', 'position_ldu', 'position_frame_ldu',
+                                'quarter_turns', 'quarter_turns_frame', 'preference_rank') if row.get(k) is not None}
+    # Keep the matrix where quarter turns cannot express the orientation.
+    if row.get('quarter_turns') is None:
+        kept['rotation_ldraw'] = row['rotation_ldraw']
+    return kept

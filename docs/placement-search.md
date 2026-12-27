@@ -195,7 +195,9 @@ resultat med `diagnostic=search_incomplete` är inte bevis för att delen
 är omöjlig att montera. Begränsa sökningen med ett relevant ankare eller
 ett hårt ramintervall och försök igen. `all_proposals_filtered` avser
 hårda filter, `no_verified_placement` avser en avslutad sökning utan
-verifierad placering. Sökningen ändrar inte monterade delar eller revision.
+verifierad placering. `no_compatible_connectors` betyder att motorn inte
+har någon koppling alls mellan delen och de delar den får byggas på;
+`connector_kinds` visar vilka kopplingstyper vardera sidan har. Sökningen ändrar inte monterade delar eller revision.
 
 ### Kräv specifika kopplingar (MCP-01B)
 

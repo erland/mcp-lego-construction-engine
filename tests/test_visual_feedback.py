@@ -94,6 +94,13 @@ class VisualMcpTest(unittest.TestCase):
                     self.assertLessEqual(pixels.shape[1],640)
                     self.assertTrue(np.any(np.all(pixels==[20,245,230],axis=2)))
                     self.assertTrue(np.any(np.all(pixels==[35,47,56],axis=2)))
+                large=await call('preview_model',**args,view='front',large=True)
+                pixels=read_png(b64decode(large[1].data))
+                width=json.loads(large[0].text)['images'][0]['width']
+                self.assertEqual(pixels.shape[1],width)
+                # Cut to the model: far more pixels per stud than the ordinary picture.
+                self.assertGreater(width,640)
+                self.assertLessEqual(max(pixels.shape[:2]),1200)
                 scoped=await call('inspect_model',**args,instance_ids=[part],limit=1,include_geometry=True)
                 self.assertEqual(scoped['selection']['total_matches'],1)
                 self.assertEqual(scoped['pieces'][0]['instance_id'],part)

@@ -29,7 +29,8 @@ def register(context):
                       views: Annotated[list[ModelView], Field(min_length=1,max_length=2)] | None = None,
                       selection: VisualSelection | None = None,
                       historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
-                      submodel_id: str | None = None) -> list[TextContent | ImageContent]:
+                      submodel_id: str | None = None,
+                      large: bool = False) -> list[TextContent | ImageContent]:
         """Return a real PNG image of the specified model revision for visual inspection.
 
         The image is a lightweight preview of actual LDraw geometry, not a physical
@@ -37,7 +38,8 @@ def register(context):
         or an axis view (positive_x, negative_x, positive_z, negative_z) according
         to LDraw coordinates, or front/back/right/left/above/below with a reference
         frame. A defined frame adds a projected R/U/F direction legend. The image is normally 640x400, or smaller for complex
-        geometry. Hidden parts may require another view or inspect_model. Does not
+        geometry. large=true gives up to 1200 pixels a side, cut to the model's
+        own proportions, for detail and tall or narrow models. Hidden parts may require another view or inspect_model. Does not
         mutate the model or use a paid rendering service. Supply views for up to
         two images. selection can highlight up to 16 selected/recent instances with
         numbered x-ray labels, hide up to 64 instances visually, select whole parts
@@ -65,14 +67,14 @@ def register(context):
                 raise ValueError('Unknown mounted submodel')
             scope_ids = set(group['instance_ids'])
             scope_meta['mounted_submodel'] = group
-        if views is not None or selection is not None or scope_meta:
+        if views is not None or selection is not None or scope_meta or large:
             requested = views or [view]
             resolved_views = [resolve_view(v,frame_data) for v in requested]
             if len(set(resolved_views)) != len(resolved_views):
                 raise ValueError('Provide distinct resolved views')
             with thumbnails.lock:
                 scene = select_scene(engine,snapshot,scope_ids=scope_ids,**(selection or VisualSelection()).options())
-                images = render_scene(scene,resolved_views,frame_data)
+                images = render_scene(scene,resolved_views,frame_data,large=large)
             info = {'model_id':model_id,'revision':revision,'visual_preview_only':True,
                     'reference_frame':frame_data,**scene[1],**scope_meta,
                     **({'direction_legend':DIRECTION_LEGEND} if frame_data else {}),

@@ -118,7 +118,7 @@ söker efter **en** del åt gången.
 
 `build_step(model_id, expected_revision, parts, dry_run=true)` validerar
 1–16 delar i monteringsordning i en privat temporär modell. Ange en unik
-lokal `ref`, `part_id`, färg och exakt `position_ldu` eller
+lokal `ref`, `part_id`, färg och en av `on`, `position_ldu` eller
 `position_frame_ldu`. Rotationen kan uttryckas med `rotation_ldraw`,
 `quarter_turns` eller `quarter_turns_frame` (standard rå identitet).
 `anchor_id` kräver kontakt med en redan monterad instans; `anchor_ref`
@@ -135,6 +135,58 @@ slutposevalidering gäller som för singelplaceringar. Befintligt
 `preview_model` kan visa den monterade revisionen. Verktyget söker
 ännu inte efter delar eller alternativa placeringsposer och verifierar
 inte fysisk monteringsväg.
+
+#### Bygg på en knopp i stället för koordinater
+
+`on` sätter delen på en uppåtriktad knopp på en monterad del
+(`instance_id`) eller en tidigare del i momentet (`ref`):
+
+```json
+{"ref": "spets", "part_id": "54200", "color": 2,
+ "on": {"ref": "karna", "stud": [1, 0]}, "facing": "left"}
+```
+
+`stud` är `[kolumn, rad]` räknat åt höger och framåt från delens bakre
+vänstra knopp, i modellens referensram (utan ram: höger = +X, fram = −Z).
+`on.own_stud` väljer vilken av den nya delens knopphål som sätts där,
+räknat på samma sätt efter vridning; standard är `[0, 0]`. `facing`
+(`forward`, `back`, `left`, `right`) vänder delens framsida, för en
+takbit den låga sidan. Delen måste ha ett knopphål på undersidan;
+sidoknoppar, stänger och annat anges fortfarande med position. Poserna
+kontrolleras precis som andra och returneras i svaret.
+
+#### Upprepa runt en axel
+
+`repeat={"count": 4}` (eller 2) lägger till vridna kopior runt en
+lodrät axel genom `center_frame_ldu` `[höger, fram]` (standard ramens
+origo), för alla rader eller dem i `refs`. Kopiorna heter `ref~2`,
+`ref~3` och `ref~4`, räknas mot lagret och kontrolleras var för sig.
+Ett moment rymmer högst 64 delar efter upprepning.
+
+#### Avvisade moment
+
+`diagnostics` listar upp till åtta avvisade rader (`diagnostic` är den
+första). En kollision anger `blocked_by`, och den första raden där en
+ledig pose med samma orientering finns inom 40 LDU får den som `nearby`.
+Rader som byggde på en avvisad del får `depends_on_failed_ref`.
+
+`compact=true` (även i `find_placements`) ger bara ref, instans-ID eller
+placement_id och pose.
+
+#### Överblick: lediga knoppar och form
+
+`list_free_studs(model_id, expected_revision, instance_ids=null)` visar
+uppåtriktade knoppar där en 1×1-platta får plats, per höjd, med en
+textkarta och för varje del de `[kolumn, rad]` som går att använda i `on`.
+Högst 1024 knoppar kontrolleras; `complete` säger om alla kom med.
+Undersidor listas inte.
+
+`measure_model_profile(model_id, expected_revision, target=null)` ger bredd
+och djup i knoppar per plattas höjd, räknat från modellens lägsta punkt.
+Med `target` (rader med `from_plate`, `to_plate`, `width`, `depth`) får
+varje intervall `width_difference`/`depth_difference`; positivt betyder för
+brett. Måtten tas på delarnas omslutande lådor, så en takbit räknas med
+hela sitt fotavtryck. Ingen bild med målformen inritad finns.
 
 #### Sök och förhandsvisa ett helt byggmoment
 

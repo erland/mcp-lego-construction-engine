@@ -92,6 +92,11 @@ def search(engine, model_id, model, parts, limit, budget):
         anchor = refs.get(p.anchor_ref) if p.anchor_ref else None
         if isinstance(p,BuildStepPart):
             exact = p.model_copy(update={'anchor_ref':None,'anchor_id':anchor or p.anchor_id})
+            if p.on is not None and p.on.ref is not None:
+                if p.on.ref not in refs:
+                    raise ValueError('on.ref must name an earlier part in this step')
+                exact = p.model_copy(update={'on':p.on.model_copy(
+                    update={'ref':None,'instance_id':refs[p.on.ref]})})
             # Charge every exact-pose attempt, including seeds and early inventory rejection.
             counts['checked'] += 1
             result, pieces, trial = build_steps.evaluate(engine, branch, [exact])

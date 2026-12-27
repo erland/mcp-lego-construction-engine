@@ -12,7 +12,7 @@ from .model_frame import ModelFrame
 from .connector_inspection import describe_profile, MAX_NUMBERED_CONNECTORS
 from .preview import preview_snapshot, PreviewUnavailable
 from .thumbnail import (model_pixels, png, COMPARISON_WIDTH, COMPARISON_HEIGHT,
-                        DETAIL_WIDTH, DETAIL_HEIGHT, WIDTH, HEIGHT)
+                        DETAIL_WIDTH, DETAIL_HEIGHT, WIDTH, HEIGHT, LARGE_SIDE)
 
 MAX_HIGHLIGHTS = 16
 MAX_HIDDEN = 64
@@ -183,7 +183,7 @@ def select_scene(engine, snapshot, *, highlight_ids=(), hide_ids=(), bounds=None
     return mesh,meta,markers,numbered+markers[:MAX_NUMBERED_CONNECTORS]
 
 
-def render_scene(scene, views, reference, *, shared=None, comparison=False, xray_translucent=False):
+def render_scene(scene, views, reference, *, shared=None, comparison=False, xray_translucent=False, large=False):
     mesh,meta,markers,numbered = scene
     opts={'frame':ModelFrame(**reference) if reference else None,'frame_bounds':shared,
           'markers_scene':markers,'numbered_scene':numbered,'xray_translucent':xray_translucent}
@@ -192,6 +192,12 @@ def render_scene(scene, views, reference, *, shared=None, comparison=False, xray
         if comparison:
             result[view]=model_pixels(mesh,view,COMPARISON_WIDTH,COMPARISON_HEIGHT,**opts)
         else:
+            if large:
+                try:
+                    result[view]=png(model_pixels(mesh,view,LARGE_SIDE,LARGE_SIDE,fit=True,**opts))
+                    continue
+                except PreviewUnavailable:
+                    pass  # Too much surface for that size: the ordinary one.
             try:
                 result[view]=png(model_pixels(mesh,view,DETAIL_WIDTH,DETAIL_HEIGHT,**opts))
             except PreviewUnavailable:

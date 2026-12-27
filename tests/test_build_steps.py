@@ -6,7 +6,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from lego_engine import model_overview
 from lego_engine.engine import Engine
+from lego_engine.mcp_tools.export import download_url
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartReplacement
@@ -149,7 +151,112 @@ class BuildStepTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
+class BuildOnStudTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cache = TemporaryDirectory()
+        cls.addClassCleanup(cache.cleanup)
+        cls.mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache.name))
+
+    def setUp(self):
+        self.e = Engine(self.mechanics)
+        self.m = self.e.create_model()['model_id']
+
+    def stack(self):
+        return [{'ref':'base','part_id':'3031','color':2},
+                {'ref':'core','part_id':'3003','color':2,'on':{'ref':'base','stud':[1,1]}},
+                {'ref':'slope','part_id':'3040b','color':2,'on':{'ref':'base','stud':[0,0]},'facing':'forward'},
+                {'ref':'tip','part_id':'54200','color':14,'on':{'ref':'core'},'facing':'left'}]
+
+    def test_parts_are_placed_without_coordinates(self):
+        result = self.e.build_step(self.m, 0, self.stack(), dry_run=False)
+        self.assertTrue(result['applied'], result)
+        rows = {r['ref']: r for r in result['parts']}
+        self.assertEqual(rows['core']['position_ldu'], (0.0, -24.0, 0.0))
+        self.assertEqual(rows['slope']['contacts'], [{'ref':'base'}])
+        self.assertEqual(rows['tip']['contacts'], [{'ref':'core'}])
+        # A mounted part is named by instance_id.
+        more = self.e.build_step(self.m, 1, [{'ref':'up','part_id':'3024','color':4,
+                                             'on':{'instance_id':rows['core']['instance_id'],'stud':[1,1]}}])
+        self.assertTrue(more['valid'], more)
+
+    def test_stud_cells_follow_the_reference_frame(self):
+        self.e.set_model_frame(self.m, 0, ModelFrame(forward='+z', up='-y', right='-x'))
+        result = self.e.build_step(self.m, 1, self.stack()[:2])
+        self.assertTrue(result['valid'], result)
+        self.assertEqual(result['parts'][1]['position_ldu'], (0.0, -24.0, 0.0))
+
+    def test_repeat_copies_parts_around_the_vertical_axis(self):
+        result = self.e.build_step(self.m, 0, self.stack()[:3], repeat={'count':4,'refs':['slope']})
+        self.assertTrue(result['valid'], result)
+        rows = {r['ref']: r for r in result['parts']}
+        self.assertEqual(set(rows), {'base','core','slope','slope~2','slope~3','slope~4'})
+        first, opposite = rows['slope']['position_ldu'], rows['slope~3']['position_ldu']
+        self.assertEqual(opposite, (-first[0], first[1], -first[2]))
+        self.assertEqual(len({r['rotation_ldraw'] for n, r in rows.items() if n.startswith('slope')}), 4)
+
+    def test_every_refused_row_is_explained(self):
+        rows = self.stack()[:2] + [
+            {'ref':'hit','part_id':'3003','color':4,'position_ldu':[0,-24,0]},
+            {'ref':'after','part_id':'3024','color':4,'on':{'ref':'hit'}},
+            {'ref':'far','part_id':'3024','color':4,'on':{'ref':'core','stud':[5,0]}}]
+        result = self.e.build_step(self.m, 0, rows, dry_run=False)
+        self.assertFalse(result['valid'])
+        self.assertEqual(self.e.inspect_model(self.m)['revision'], 0)
+        found = {d['ref']: d for d in result['diagnostics']}
+        self.assertEqual(result['diagnostic'], found['hit'])
+        self.assertEqual(found['hit']['blocked_by'], {'ref':'core'})
+        self.assertEqual(found['after']['reason'], 'depends_on_failed_ref')
+        self.assertIn('[1, 1]', found['far']['message'])
+        # The suggestion is itself accepted.
+        rows[2].update(found['hit']['nearby'])
+        self.assertTrue(self.e.build_step(self.m, 0, rows[:3])['valid'])
+
+    def test_a_part_that_connects_to_nothing_there_says_so(self):
+        self.e.seed_part(self.m, 0, '4032a')
+        result = self.e.find_placements(self.m, 1, '30374')
+        self.assertEqual(result['diagnostic'], 'no_compatible_connectors')
+        self.assertEqual(result['connector_kinds']['part'], ['bar'])
+        self.assertNotIn('connector_kinds', self.e.find_placements(self.m, 1, '3024'))
+
+    def test_step_search_builds_on_an_earlier_exact_row(self):
+        result = self.e.find_build_steps(self.m, 0, self.stack()[:2])
+        self.assertEqual(len(result['alternatives']), 1, result)
+        parts = result['alternatives'][0]['parts']
+        self.assertTrue(self.e.build_step(self.m, 0, parts)['valid'])
+
+    def test_free_studs_address_what_can_be_built_on(self):
+        self.e.build_step(self.m, 0, self.stack(), dry_run=False)
+        result = model_overview.free_studs(self.e, self.m, 1)
+        self.assertTrue(result['complete'])
+        base = result['levels'][0]
+        self.assertEqual(base['height_plates'], 0)
+        # 16 studs, less the 4 under the core and the 2 under the slope.
+        self.assertEqual(sum(len(p['studs']) for p in base['parts']), 10)
+        self.assertEqual(sum(row.count('#') for row in base['grid']), 10)
+        for part in base['parts']:
+            row = {'ref':'new','part_id':'3024','color':4,
+                   'on':{'instance_id':part['instance_id'],'stud':part['studs'][0]}}
+            self.assertTrue(self.e.build_step(self.m, 1, [row])['valid'])
+
+    def test_profile_against_a_target(self):
+        self.e.build_step(self.m, 0, self.stack()[:2], dry_run=False)
+        profile = model_overview.size_profile(self.e, self.m, 1)
+        self.assertEqual(profile['height_plates'], 4)
+        self.assertEqual([(r['width'], r['depth']) for r in profile['levels']], [(4, 4)] + [(2, 2)] * 3)
+        result = model_overview.size_profile(self.e, self.m, 1, target=[
+            {'from_plate':0,'to_plate':1,'width':4,'depth':4}, {'from_plate':1,'to_plate':4,'width':3}])
+        self.assertEqual(result['target'][1]['width_difference'], -1)
+        self.assertFalse(result['matches'])
+
+
+@unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class BuildStepMCPTest(MCPScenarioTestCase):
+    def test_download_address(self):
+        self.assertEqual(download_url('https://x.test','m',3), 'https://x.test/models/m/download?revision=3')
+        self.assertEqual(download_url('https://x.test','m',3,historical=True),
+                         'https://x.test/models/m/revisions/3/download')
+
     @mcp_scenario
     async def test_mcp_dry_run_apply_and_undo(self, call, session, ldraw):
         model=(await call('create_model'))['model_id']
@@ -162,3 +269,16 @@ class BuildStepMCPTest(MCPScenarioTestCase):
         result=await call('undo',model_id=model,expected_revision=1)
         self.assertEqual(result['undone'],'build_step')
         self.assertEqual(len(result['instance_ids']),3)
+        result=await call('build_step',model_id=model,expected_revision=2,repeat={'count':2,'refs':['slope']},parts=[
+            {'ref':'base','part_id':'3031','color':2},
+            {'ref':'slope','part_id':'3040b','color':2,'on':{'ref':'base','stud':[1,0]},'facing':'forward'}])
+        self.assertTrue(result['valid'],result)
+        self.assertEqual([r['ref'] for r in result['parts']],['base','slope','slope~2'])
+        plate=[{'ref':'base','part_id':'3031','color':2}]
+        result=await call('build_step',model_id=model,expected_revision=2,parts=plate,dry_run=False,compact=True)
+        self.assertEqual(set(result['parts'][0]),{'ref','instance_id','position_ldu','rotation_ldraw'})
+        args={'model_id':model,'expected_revision':3}
+        found=await call('find_placements',**args,part_id='3001',compact=True,limit=2)
+        self.assertNotIn('checks',found['candidates'][0])
+        self.assertEqual((await call('list_free_studs',**args))['studs_checked'],16)
+        self.assertEqual((await call('measure_model_profile',**args))['levels'][0]['width'],4)

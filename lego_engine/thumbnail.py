@@ -15,6 +15,8 @@ from .preview import (HEADER, VERTEX, PreviewUnavailable, preview_snapshot, mesh
 
 WIDTH, HEIGHT = 320, 200
 DETAIL_WIDTH, DETAIL_HEIGHT = 640, 400
+# A large preview takes the model's own proportions within these sides.
+LARGE_SIDE, FIT_SIDE = 1200, 240
 PreviewView = Literal['isometric', 'opposite', 'top', 'bottom', 'positive_x',
                       'negative_x', 'positive_z', 'negative_z']
 # Camera angles in scene coordinates, named by the direction in LDraw coordinates
@@ -131,7 +133,8 @@ def camera_axes(view):
 
 
 def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=HEIGHT, *,
-                     frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False):
+                     frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False, fit=False):
+    """With fit, width and height are the largest sides and the image is cut to the model."""
     _, count, *bounds = HEADER.unpack_from(data)
     vertices = np.frombuffer(data, dtype=VERTEX, offset=HEADER.size, count=count)
     frame = bounds if frame_bounds is None else frame_bounds
@@ -147,6 +150,9 @@ def thumbnail_pixels(data, view: PreviewView = "isometric", width=WIDTH, height=
     extent = np.ptp(framing, axis=0)
     scale = min((width-24)/max(1, extent[0]), (height-24)/max(1, extent[1]))
     screen_center = (framing.max(axis=0)+framing.min(axis=0))/2
+    if fit:
+        width, height = (max(FIT_SIDE, min(side, int(np.ceil(size*scale))+24))
+                         for side, size in zip((width, height), extent))
     screen_offset = np.array([width/2, height/2])
     projected[:, :2] = (projected[:, :2] - screen_center) * scale + screen_offset
     normals = vertices['normal'][::3].copy()
@@ -260,12 +266,14 @@ def axis_panel(view, rotation, *, glyphs=AXIS_GLYPHS, height=COMPARISON_HEIGHT):
 FRAME_GLYPHS = ('110 101 110 101 101', '101 101 101 101 111', '111 100 110 100 100')  # R/U/F
 
 
-def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False):
+def model_pixels(data, view, width, height, *, frame=None, frame_bounds=None, markers_scene=None, numbered_scene=None, xray_translucent=False, fit=False):
+    opts = dict(frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene,
+                xray_translucent=xray_translucent, fit=fit)
     if frame is None:
-        return thumbnail_pixels(data, view, width, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene, xray_translucent=xray_translucent)
+        return thumbnail_pixels(data, view, width, height, **opts)
     matrix = np.array(frame.vectors).T.flatten()
-    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, frame_bounds=frame_bounds, markers_scene=markers_scene, numbered_scene=numbered_scene, xray_translucent=xray_translucent)
-    return np.concatenate([pixels, axis_panel(view, matrix, glyphs=FRAME_GLYPHS, height=height)], axis=1)
+    pixels = thumbnail_pixels(data, view, width-PANEL_WIDTH, height, **opts)
+    return np.concatenate([pixels, axis_panel(view, matrix, glyphs=FRAME_GLYPHS, height=pixels.shape[0])], axis=1)
 
 
 def comparison_sheet(tiles, labels=None):
