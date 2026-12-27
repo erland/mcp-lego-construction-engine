@@ -114,7 +114,7 @@ mcp() {
 }
 model_id=$(mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_model","arguments":{"inventory":{"3023":1}}}}' \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["model_id"])')
-mcp "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"seed_part\",\"arguments\":{\"model_id\":\"$model_id\",\"expected_revision\":0,\"part_id\":\"3023\"}}}" >/dev/null
+mcp "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"build_step\",\"arguments\":{\"model_id\":\"$model_id\",\"expected_revision\":0,\"dry_run\":false,\"parts\":[{\"ref\":\"seed\",\"part_id\":\"3023\"}]}}}" >/dev/null
 before=$(mcp "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"export_model\",\"arguments\":{\"model_id\":\"$model_id\",\"expected_revision\":1}}}")
 
 # A nonexistent archive would fail startup if this redeploy tried to install again.
