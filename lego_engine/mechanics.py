@@ -132,6 +132,23 @@ def placement_probes(shaft, connector, family):
     return tuple(positions)
 
 
+def _inside(box, position):
+    return box is None or all(lo <= value <= hi for value, lo, hi in zip(position, *box))
+
+
+def _may_reach(box, fixed, movers):
+    """Whether seating any mover on this connector could put its part in the box.
+
+    Turning keeps a connector's distance from its part's origin, so the origin
+    of a seated part is never farther than that from the fixed connector.
+    """
+    if box is None:
+        return True
+    reach = max((dot(c.position, c.position) ** .5 for c in movers), default=0) + 1e-6
+    return all(lo - reach <= value <= hi + reach for value, lo, hi in zip(fixed.position, *box))
+
+
+
 class Mechanics:
     def __init__(self, library_root: Path, cache: Path):
         self.library = LibraryService(cache, folder=library_root)
@@ -363,14 +380,14 @@ class Mechanics:
     def bodies_overlap(self, a, a_pose, b, b_pose):
         return mechanical_collision.bodies_overlap(self, a, a_pose, b, b_pose)
 
-    def turned_stud_proposals(self, connectors, anchors):
+    def turned_stud_proposals(self, connectors, anchors, box=None):
         """Stud and socket seats square to a turned anchor, in any direction."""
         for anchor in anchors:
             for frame in turned_frames(anchor):
                 turned = tuple(tuple(round(v, 12) + 0.0 for v in Pose(frame).compose(Pose(q)).rotation)
                                for q in ORTHOGONAL_ROTATIONS)
                 for fixed in anchor.model_connectors:
-                    if fixed.kind not in STUD_MATES:
+                    if fixed.kind not in STUD_MATES or not _may_reach(box, fixed, connectors):
                         continue
                     kind = ProposalKind.TOP_STUD if fixed.kind == 'stud' else ProposalKind.REVERSE_STUD
                     for moving in connectors:
@@ -378,23 +395,27 @@ class Mechanics:
                             continue
                         for rotation in turned:
                             if dot(apply(rotation, moving.axis), fixed.axis) <= -1 + 1e-8:
-                                pose = Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
-                                yield PlacementProposal(pose, kind)
+                                position = sub(fixed.position, apply(rotation, moving.position))
+                                if _inside(box, position):
+                                    yield PlacementProposal(Pose(rotation, position), kind)
 
-    def side_stud_proposals(self, connectors, anchors):
+    def side_stud_proposals(self, connectors, anchors, box=None):
         studs = [c for c in connectors if c.kind in STUD_MATES]
         if not studs:
             return
         for anchor in anchors:
             for fixed in anchor.model_connectors:
-                if fixed.kind not in STUD_MATES or not side_axis(fixed.axis):
+                if (fixed.kind not in STUD_MATES or not side_axis(fixed.axis)
+                        or not _may_reach(box, fixed, studs)):
                     continue
                 for moving in studs:
                     if STUD_MATES[moving.kind] != fixed.kind:
                         continue
                     for rotation in ORTHOGONAL_ROTATIONS:
                         if dot(apply(rotation, moving.axis), fixed.axis) <= -1 + 1e-8:
-                            yield Pose(rotation, sub(fixed.position, apply(rotation, moving.position)))
+                            position = sub(fixed.position, apply(rotation, moving.position))
+                            if _inside(box, position):
+                                yield Pose(rotation, position)
 
     def proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, reverse_poses=None):
         """Legacy pose-only projection used by symmetry, transforms and submodels."""
@@ -404,8 +425,14 @@ class Mechanics:
                 reverse_poses.add(proposal.pose)
             yield proposal.pose
 
-    def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, wanted=()):
-        """Yield deduplicated poses in the original order with their first generation path."""
+    def typed_proposals(self, part_id, anchors, *, side_studs_only=False, include_reverse=True, wanted=(),
+                        box=None):
+        """Yield deduplicated poses in the original order with their first generation path.
+
+        A box of positions leaves out stud seats outside it, and does not work
+        through the studs too far away to give one inside. Other families are
+        yielded as always, so the caller still filters by position.
+        """
         anchors = tuple(anchors)
         # Placed connectors are rounded to .001 LDU, which would be baked into
         # poses at odd angles. Propose from the exact positions there.
@@ -416,23 +443,26 @@ class Mechanics:
             underside = [c for c in connectors if underside_stud_socket(c)]
             for anchor in anchors:
                 for stud in anchor.model_connectors:
-                    if not top_stud(stud):
+                    if not top_stud(stud) or not _may_reach(box, stud, underside):
                         continue
                     for rotation in ROTATIONS:
                         for connector in underside:
-                            pose = Pose(rotation, sub(stud.position, apply(rotation, connector.position)))
+                            position = sub(stud.position, apply(rotation, connector.position))
+                            if not _inside(box, position):
+                                continue
+                            pose = Pose(rotation, position)
                             if pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.TOP_STUD)
 
         # Anchors turned or tilted by a joint have their own stud grid.
-        for proposal in self.turned_stud_proposals(connectors, anchors):
+        for proposal in self.turned_stud_proposals(connectors, anchors, box):
             if (proposal.pose not in seen and not side_studs_only
                     and (include_reverse or proposal.kind is not ProposalKind.REVERSE_STUD)):
                 seen.add(proposal.pose)
                 yield proposal
 
-        for pose in self.side_stud_proposals(connectors, anchors):
+        for pose in self.side_stud_proposals(connectors, anchors, box):
             if pose not in seen:
                 seen.add(pose)
                 yield PlacementProposal(pose, ProposalKind.SIDE_STUD)
@@ -494,11 +524,14 @@ class Mechanics:
             tops = [c for c in connectors if top_stud(c)]
             for anchor in anchors:
                 for socket in anchor.model_connectors:
-                    if not underside_stud_socket(socket):
+                    if not underside_stud_socket(socket) or not _may_reach(box, socket, tops):
                         continue
                     for rotation in ROTATIONS:
                         for connector in tops:
-                            pose = Pose(rotation, sub(socket.position, apply(rotation, connector.position)))
+                            position = sub(socket.position, apply(rotation, connector.position))
+                            if not _inside(box, position):
+                                continue
+                            pose = Pose(rotation, position)
                             if pose not in seen:
                                 seen.add(pose)
                                 yield PlacementProposal(pose, ProposalKind.REVERSE_STUD)

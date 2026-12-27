@@ -3,9 +3,11 @@
 Positions come from the ordinary placement search and are mounted with the
 ordinary add_part, so this module adds no mechanical rules of its own.
 """
+from collections import OrderedDict
 from dataclasses import replace
 from math import isfinite
 import struct
+from weakref import WeakKeyDictionary
 
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
@@ -28,6 +30,22 @@ PROPOSAL_BUDGET = 1_000_000
 # Margins around the clicked point, added to the moving part's own extent.
 SIDE_MARGIN = 30
 HEIGHT_MARGIN = 32
+# Steps beside each other try mostly the same poses; keep what was found for
+# the last few parts and revisions.
+CACHED_SEARCHES = 8
+# A drag only wants the nearest place; a few more in case what follows does not fit.
+DRAG_PLACES = 4
+_checked = WeakKeyDictionary()  # engine -> {what was searched: {pose: result}}
+
+
+def _checks(engine, *key):
+    """Earlier check results for the same moving part and mounted pieces."""
+    cache = _checked.setdefault(engine, OrderedDict())
+    found = cache.setdefault(key, {})
+    cache.move_to_end(key)
+    while len(cache) > CACHED_SEARCHES:
+        cache.popitem(last=False)
+    return found
 
 
 def _bounds(engine, ldraw_id):
@@ -162,13 +180,31 @@ def geometry(engine, model_id, part_id, color, *, owner):
     return body + struct.pack('<I', len(edges)) + edges.tobytes()
 
 
-def placements(engine, model_id, expected_revision, part_id, color, point, *, owner):
-    """Verified placements whose origin lies in a box around an LDraw point."""
+class _Nearest:
+    """Enough places turned as the dragged part is."""
+
+    def __init__(self, rotation):
+        self.rotation, self.found, self.met = rotation, 0, False
+
+    def __call__(self, pose):
+        self.found += all(abs(a - b) < 1e-3 for a, b in zip(pose.rotation, self.rotation))
+        self.met = self.found >= DRAG_PLACES
+        return self.met
+
+
+def placements(engine, model_id, expected_revision, part_id, color, point, *, rotation=None, owner):
+    """Verified placements whose origin lies in a box around an LDraw point.
+
+    With a rotation, as for a dragged part, only the nearest places are sought.
+    """
     _finite(point, 3)
+    if rotation is not None:
+        _finite(rotation, 9)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         engine._inventory_rules.part(model, part_id, color)
-        return _around(engine, model_id, model, part_id, color, point)
+        checks = _checks(engine, model_id, model.revision, part_id)
+        return _around(engine, model_id, model, part_id, color, point, checks, rotation)
 
 
 def _finite(values, count):
@@ -176,7 +212,7 @@ def _finite(values, count):
         raise ValueError(f'Expected {count} finite numbers')
 
 
-def _around(engine, model_id, model, part_id, color, point):
+def _around(engine, model_id, model, part_id, color, point, checks, rotation=None):
         """Search a held model near a point."""
         low, high = _bounds(engine, engine._geometry_id(model, part_id))
         side = max(abs(low[0]), abs(high[0]), abs(low[2]), abs(high[2]))
@@ -186,6 +222,7 @@ def _around(engine, model_id, model, part_id, color, point):
         box = (tuple(v - r for v, r in zip(point, reach)), tuple(v + r for v, r in zip(point, reach)))
         # Only parts that a placement inside the box could touch can anchor it.
         anchors = model.index.placements_near(box, margin=side + HEIGHT_MARGIN)
+        nearest = None if rotation is None else _Nearest(rotation)
         result = placement_search.search(
             engine, model_id, model, part_id, color, limit=MAX_CANDIDATES,
             # Check the places closest to the point first: in a dense model the
@@ -193,7 +230,8 @@ def _around(engine, model_id, model, part_id, color, point):
             options=SearchOptions(placement_filter=PlacementFilter(bounds_ldu=box),
                                   position_preference=PositionPreference(raw=tuple(point))),
             proposal_budget=PROPOSAL_BUDGET,
-            anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES)
+            anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES, checks=checks,
+            prune=True, enough=nearest)
         rows = []
         for row in result['candidates']:
             pose = model.candidates[row['placement_id']].pose
@@ -203,6 +241,8 @@ def _around(engine, model_id, model, part_id, color, point):
         response = {'revision': model.revision, 'candidates': rows, 'complete': result.get('complete', False)}
         if 'inventory' in result or result.get('diagnostic') == 'insufficient_inventory':
             response['reason'] = 'inventory'
+        if nearest is not None and nearest.met:
+            response['partial'] = True  # There may be places farther away.
         return response
 
 
@@ -220,9 +260,12 @@ def _lifted(model, instance_id, alone):
     return piece, carried, staying
 
 
-def move_placements(engine, model_id, expected_revision, instance_id, point, *, alone=False, owner):
+def move_placements(engine, model_id, expected_revision, instance_id, point, *, alone=False,
+                    rotation=None, owner):
     """Where a mounted part could go instead, near an LDraw point."""
     _finite(point, 3)
+    if rotation is not None:
+        _finite(rotation, 9)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         piece, _, staying = _lifted(model, instance_id, alone)
@@ -233,7 +276,8 @@ def move_placements(engine, model_id, expected_revision, instance_id, point, *, 
             index.put(engine.mechanics.placed(
                 other.id, order, engine._inventory_rules.piece_geometry(model, other), other.pose))
         without = replace(model, pieces=staying, index=index, candidates={})
-        return _around(engine, model_id, without, piece.part_id, piece.color, point)
+        checks = _checks(engine, model_id, model.revision, piece.part_id, instance_id, alone)
+        return _around(engine, model_id, without, piece.part_id, piece.color, point, checks, rotation)
 
 
 def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False,

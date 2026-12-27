@@ -205,15 +205,19 @@ class ManualBuilder:
                 raise ValueError(f'Provide {name}')
             return values[0]
 
+        def dragged():  # The rotation of a dragged part; absent for other searches.
+            return [float(v) for v in field('rotation').split(',')] if 'rotation' in form else None
+
         def work(model_id, owner):
             revision = self.portal.revision(field('revision'))
             if action == 'search':
                 return manual_build.placements(
                     self.engine, model_id, revision, field('part'), self.number(field('color')),
-                    [float(field(axis)) for axis in 'xyz'], owner=owner)
+                    [float(field(axis)) for axis in 'xyz'], rotation=dragged(), owner=owner)
             if action == 'move-search':
                 return manual_build.move_placements(self.engine, model_id, revision, field('piece'),
-                    [float(field(axis)) for axis in 'xyz'], alone=field('alone') == '1', owner=owner)
+                    [float(field(axis)) for axis in 'xyz'], alone=field('alone') == '1',
+                    rotation=dragged(), owner=owner)
             if action == 'add':
                 result = self.engine.add_part(model_id, revision, field('placement'), owner=owner)
             elif action == 'seed':

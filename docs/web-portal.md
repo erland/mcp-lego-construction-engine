@@ -73,7 +73,8 @@ vill ha den; drar du någon annanstans vrids vyn. Under draget följer delen (me
 det som hänger på den) pekaren i webbläsaren, och när du släpper söks närmaste
 giltiga plats, helst med samma vridning. Släpps den på en ovansida läggs den
 ovanpå, annars behåller den sin höjd. Finns ingen giltig plats inom ett par
-studs ligger delen kvar.
+studs ligger delen kvar. Vid ett släpp söks bara de närmaste platserna: när fyra med samma
+vridning är verifierade slutar sökningen, och nästa piltryck söker på nytt.
 
 | Handling | Knapp | Tangent |
 | --- | --- | --- |
@@ -155,7 +156,8 @@ revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
 monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras
 manuellt heller. Sökningen täcker ett litet område kring klicket (högst 256
 förslag och 384 mekaniska kontroller); vyn säger till om allt inte hann
-prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
+prövas. Närliggande sökningar återanvänder redan gjorda kontroller så länge
+modellen är oförändrad. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
 
 **Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en
 ändring som gjorts via MCP. Dra-och-släpp och montering av delmodeller ingår
