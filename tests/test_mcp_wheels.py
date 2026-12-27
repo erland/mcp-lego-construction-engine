@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class WheelMCPTest(MCPScenarioTestCase):
@@ -22,7 +22,7 @@ class WheelMCPTest(MCPScenarioTestCase):
             self.assertEqual(len(rows), 1)
             self.assertIn(connection, rows[0]['connections'])
 
-        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        base = await seed_first(call, expected_revision=0, part_id='65202', color=0, **ref)
         revision = base['revision']
 
         async def options(part, anchor, color):
@@ -97,14 +97,14 @@ class WheelMCPTest(MCPScenarioTestCase):
                 self.assertEqual(piece['checks']['stud_contact'], 'verified')
                 self.assertEqual(piece['checks']['formblocks_overlap'], 'verified')
             before = await call('inspect_model', **ref)
-            result = await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], **ref)
+            result = await call('add_part', expected_revision=revision, placement_id=pair['pair_id'], **ref)
             self.assertEqual(result['revision'], revision + 1)
             self.assertEqual(len(set(result['instance_ids'])), 2)
             revision = result['revision']
             after = await call('inspect_model', **ref)
             self.assertEqual(len(after['pieces']), len(before['pieces']) + 2)
-            await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'],
-                       expect_error='Unknown placement pair', **ref)
+            await call('add_part', expected_revision=revision, placement_id=pair['pair_id'],
+                       expect_error='Unknown placement', **ref)
         exhausted = await call('find_symmetric_placements', expected_revision=revision, part_id='50745',
                                anchor_id=chassis, **ref)
         self.assertEqual(exhausted['diagnostic'], 'insufficient_inventory')
@@ -121,7 +121,7 @@ class WheelMCPTest(MCPScenarioTestCase):
 
         # A separate wheel-holder plate uses the same primitive as the chassis.
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        mount = await seed_first(call, expected_revision=0, part_id='4600', **ref)
         revision = mount['revision']
         rims = await options('11208', mount['instance_id'], 80)
         self.assertEqual({tuple(c['position_ldu']) for c in rims}, {(-34.5, 5, 0), (34.5, 5, 0)})
@@ -129,7 +129,7 @@ class WheelMCPTest(MCPScenarioTestCase):
 
         # A lower mudguard gets its sockets from the same LDraw cavity primitive.
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        plate = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        plate = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         revision = plate['revision']
         low_arch = await options('28326', plate['instance_id'], 1)
         await attach([c for c in low_arch if c['position_ldu'] == [0, -8, 0]], 'stud_contact')
@@ -140,7 +140,7 @@ class WheelMCPTest(MCPScenarioTestCase):
         rims = {'4624': 30, '30027b': 32, '30027c': 32, '30027d': 32, '6014b': 30}
         parts = ['4600', '4489b', *rims]
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        mount = await seed_first(call, expected_revision=0, part_id='4600', **ref)
         revision = mount['revision']
 
         async def options(part):
@@ -175,7 +175,7 @@ class WheelMCPTest(MCPScenarioTestCase):
     async def test_tyre_profiles(self, call, session, ldraw):
         parts = ['4600', '4624', '3641', '4084', '30027b', '30028b', '11209']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        mount = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        mount = await seed_first(call, expected_revision=0, part_id='4600', **ref)
         revision = mount['revision']
 
         async def options(part, anchor, color):
@@ -217,7 +217,7 @@ class WheelMCPTest(MCPScenarioTestCase):
         for rim, tyre, wrong in [('56904', '56898', '70695'), ('56145', '70695', '56898'),
                                  ('54087', '70695', '56898')]:
             ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-            shaft = await call('seed_part', expected_revision=0, part_id='32073', **ref)
+            shaft = await seed_first(call, expected_revision=0, part_id='32073', **ref)
             options = (await call('find_placements', expected_revision=1, part_id=rim,
                                   anchor_id=shaft['instance_id'], **ref))['candidates']
             self.assertTrue(options, rim)
@@ -250,7 +250,7 @@ class WheelMCPTest(MCPScenarioTestCase):
             ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
             rows = (await call('list_parts', category=category, query=holder, **ref))['result']
             self.assertIn('wheel_pin', rows[0]['connections'])
-            seed = await call('seed_part', expected_revision=0, part_id=holder, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=holder, **ref)
             revision = seed['revision']
 
             async def options(part, anchor, color):
@@ -298,7 +298,7 @@ class WheelMCPTest(MCPScenarioTestCase):
         ):
             rows = (await call('list_parts', category=category, query=part, **ref))['result']
             self.assertIn(connection, rows[0]['connections'])
-        base = await call('seed_part', expected_revision=0, part_id='40687', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='40687', **ref)
         revision = base['revision']
 
         async def options(part, anchor):
@@ -336,7 +336,7 @@ class WheelMCPTest(MCPScenarioTestCase):
 
         # The large bore must not be offered for the smaller standard pin.
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        small = await call('seed_part', expected_revision=0, part_id='4600', **ref)
+        small = await seed_first(call, expected_revision=0, part_id='4600', **ref)
         revision = small['revision']
         self.assertFalse(await options('55981', small['instance_id']))
 

@@ -60,7 +60,8 @@ class ToolContext:
 def compact_part(row):
     """One placed or proposed part without the rotation matrix, contacts and checks."""
     kept = {k: row[k] for k in ('ref', 'instance_id', 'placement_id', 'position_ldu', 'position_frame_ldu',
-                                'quarter_turns', 'quarter_turns_frame', 'preference_rank') if row.get(k) is not None}
+                                'quarter_turns', 'quarter_turns_frame', 'preference_rank',
+                                'geometry_approximate') if row.get(k) is not None}
     # Keep the matrix where quarter turns cannot express the orientation.
     if row.get('quarter_turns') is None:
         kept['rotation_ldraw'] = row['rotation_ldraw']

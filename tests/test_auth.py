@@ -730,7 +730,7 @@ class HttpAuthTest(unittest.TestCase):
         model_id = tool(alice_access, 'create_model', allowed_parts=['3023'], name='MCP-modell')['structuredContent']['model_id']
         for name, args in (
             ('list_model_revisions', {'model_id':model_id}),
-            ('inspect_mounted_submodel', {'model_id':model_id,'submodel_id':'unknown','expected_revision':0}),
+            ('inspect_model', {'model_id':model_id,'submodel_id':'unknown','expected_revision':0}),
             ('copy_model_revision', {'model_id':model_id,'source_revision':0}),
             ('restore_model_revision', {'model_id':model_id,'expected_revision':0,'source_revision':0}),
         ):
@@ -757,7 +757,8 @@ class HttpAuthTest(unittest.TestCase):
         denied = tool(bob_access, 'set_model_frame', **frame_args)
         self.assertTrue(denied['isError'])
         self.assertIn('Unknown model', denied['content'][0]['text'])
-        alice_model = tool(alice_access, 'seed_part', model_id=model_id, expected_revision=0, part_id='3023')
+        alice_model = tool(alice_access, 'build_step', model_id=model_id, expected_revision=0, dry_run=False,
+                           parts=[{'ref':'seed','part_id':'3023'}])
         self.assertFalse(alice_model.get('isError', False))
         preview = tool(alice_access, 'preview_model', model_id=model_id, expected_revision=1)
         self.assertFalse(preview.get('isError', False))
@@ -792,7 +793,7 @@ class HttpAuthTest(unittest.TestCase):
                          [{'model_id': model_id, 'revision': 1, 'piece_count': 1, 'name': 'MCP-modell'}])
         self.assertEqual(tool(bob_access, 'list_models')['structuredContent']['result'], [])
         for name, args in (
-            ('list_parts', {}), ('inspect_model', {}), ('seed_part', {'expected_revision': 1, 'part_id': '3023'}),
+            ('list_parts', {}), ('inspect_model', {}), ('build_step', {'expected_revision': 1, 'parts': [{'ref':'seed','part_id':'3023'}]}),
             ('find_placements', {'expected_revision': 1, 'part_id': '3023'}),
             ('add_part', {'expected_revision': 1, 'placement_id': 'other'}),
             ('transform_parts', {'expected_revision':1, 'changes':[{'instance_id':'other','rotate_y_deg':90}]}),

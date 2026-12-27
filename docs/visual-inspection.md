@@ -70,7 +70,7 @@ kamera, skala och utsnitt för alla alternativ. Metadata mappar rutans nummer oc
 placement-ID, typ, LDraw-positioner, orientering och verklig färg. Nya delar är rosa och befintliga
 nedtonade i grått; sätt `highlight_new_parts=false` eller `dim_existing_parts=false` för originalfärg.
 Kandidaterna jämförs separat mot samma oförändrade modell, inte som en gemensam montering.
-Välj sedan en kandidat med `add_part` eller `add_placement_pair`. Verktyget ändrar inte revision,
+Välj sedan en kandidat med `add_part`. Verktyget ändrar inte revision,
 inventory eller kandidater. Okända, inaktuella eller duplicerade ID:n avvisas. Vid alltför komplex
 geometri rapporteras ett fel; en förhandsvisning är inte en fysisk byggbarhetskontroll.
 
@@ -85,7 +85,7 @@ Endast giltiga dry-run-alternativ visas, med verkliga validerade slutposer och
 markerade ändrade instanser. Ogiltiga/tvetydiga alternativ returnerar diagnostik
 utan bild. Numren motsvarar indataordningen även om alternativ saknas. Inget
 sparas; välj ett alternativ och anropa `transform_parts` med aktuell revision.
-Vid `seed_part`, `add_part` och `add_placement_pair` ger valfritt
+Vid `add_part` (enskild del eller par) ger valfritt
 `include_change_summary=true` monterade ID:n, färg, pose och faktiska kontakter
 i samma mutationssvar. Transformering och byte har redan ändringsrader.
 Bildkontroll utförs separat för att ett renderingsfel aldrig ska maskera lyckad commit.
@@ -162,9 +162,10 @@ Adresser kan anges som hårda krav för enskild placering; se
 
 ### Visuell feldiagnostik av exakt placering (MCP-02)
 
-Använd `preview_placement_diagnosis` när en exakt delpose ser fel ut eller
-avvisas. Den accepterar samma pose, ankare och hårda filter (inklusive
-kopplingskrav och byggregion) som `diagnose_placement`. Exempel:
+Ange `views` till `diagnose_placement` när en exakt delpose ser fel ut eller
+avvisas och du vill se den. Pose, ankare och hårda filter (inklusive
+kopplingskrav och byggregion) är desamma som utan bild; `suggestion_radius_ldu`
+och `diagnostic_blocker_budget` är då 24 respektive 8 om inget anges. Exempel:
 
 ```json
 {"model_id":"...","expected_revision":12,"part_id":"3024",

@@ -8,7 +8,7 @@ import unittest
 from lego_engine.curved_sockets import RECESSED_PLATE_SOURCE
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 EXPECTED = {
@@ -103,7 +103,7 @@ class RecessedBracketMCPTest(MCPScenarioTestCase):
                        if c['kind']=='anti_stud' and c['position_ldu'][1]==8}
             self.assertEqual(sockets,EXPECTED[part])
             ref = {'model_id':(await call('create_model',allowed_parts=[base,part]))['model_id']}
-            anchor = (await call('seed_part',**ref,expected_revision=0,part_id=base))['instance_id']
+            anchor = (await seed_first(call, **ref,expected_revision=0,part_id=base))['instance_id']
             args = {**ref,'expected_revision':1,'part_id':part}
             pos = [0,-8,z if turn==2 else -z]
             rotation = [-1,0,0,0,1,0,0,0,-1] if turn==2 else [1,0,0,0,1,0,0,0,1]

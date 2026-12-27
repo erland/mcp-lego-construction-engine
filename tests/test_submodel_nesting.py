@@ -14,6 +14,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import SubmodelTransform
+from mcp_test_support import seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -209,17 +210,17 @@ class NestedSubmodelTest(unittest.TestCase):
                     self.assertFalse(result.isError,result)
                     return result.structuredContent
                 root = (await call('create_model',inventory={'3031':1,'3023':1,'3024':1}))['model_id']
-                anchor = (await call('seed_part',model_id=root,expected_revision=0,part_id='3031'))['instance_id']
+                anchor = (await seed_first(call, model_id=root,expected_revision=0,part_id='3031'))['instance_id']
                 outer = (await call('create_submodel',model_id=root,expected_revision=1))['model_id']
-                seed = (await call('seed_part',model_id=outer,expected_revision=0,part_id='3023'))['instance_id']
+                seed = (await seed_first(call, model_id=outer,expected_revision=0,part_id='3023'))['instance_id']
                 inner = (await call('create_submodel',model_id=outer,expected_revision=1))['model_id']
-                sub = (await call('seed_part',model_id=inner,expected_revision=0,part_id='3024'))['instance_id']
+                sub = (await seed_first(call, model_id=inner,expected_revision=0,part_id='3024'))['instance_id']
                 async def mount(parent, source, rev, anchor, source_anchor):
                     search = await call('find_submodel_placements',model_id=parent,expected_revision=1,
                         submodel_id=source,submodel_revision=rev,anchor_id=anchor,
                         source_anchor_id=source_anchor,limit=1)
                     self.assertTrue(search['candidates'],search)
-                    return await call('add_submodel',model_id=parent,expected_revision=1,
+                    return await call('add_part',model_id=parent,expected_revision=1,
                         placement_id=search['candidates'][0]['placement_id'])
                 await mount(outer,inner,1,seed,sub)
                 mounted = await mount(root,outer,2,anchor,seed)

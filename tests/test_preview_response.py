@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 from test_thumbnail import read_png
 
 
@@ -29,13 +29,13 @@ class PreviewResponseTest(MCPScenarioTestCase):
         tools = {t.name:t for t in (await session.list_tools()).tools}
         names = {name for name in tools if name.startswith('preview_')}
         self.assertEqual(names, {'preview_model','preview_catalog_parts','preview_part',
-            'preview_placements','preview_placement_diagnosis','preview_build_steps','preview_transforms','preview_submodel_transform'})
+            'preview_placements','preview_transforms','preview_submodel_transform'})
         for name in names:
             self.assertIn('content_items', tools[name].description)
             self.assertIn('image_count', tools[name].description)
 
         m = (await call('create_model', inventory={'3020':1,'3024':2}))['model_id']
-        anchor = (await call('seed_part', model_id=m, expected_revision=0, part_id='3020'))['instance_id']
+        anchor = (await seed_first(call, model_id=m, expected_revision=0, part_id='3020'))['instance_id']
         ref = dict(model_id=m, expected_revision=1)
         before = await call('inspect_model', model_id=m)
         for views in (None, ['isometric','top']):
@@ -48,6 +48,4 @@ class PreviewResponseTest(MCPScenarioTestCase):
                            position_ldu=[10,-8,10], quarter_turns=[0])
         self.assert_preview(await session.call_tool('preview_placements', {**ref,
             'placement_ids':[found['candidates'][0]['placement_id']], 'views':['isometric','top']}), 2)
-        self.assert_preview(await session.call_tool('preview_build_steps', {**ref,'alternatives':[[
-            {'ref':'top','part_id':'3024','position_ldu':[10,-8,10],'anchor_id':anchor}]]}), 1)
         self.assertEqual(await call('inspect_model', model_id=m), before)

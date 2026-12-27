@@ -9,7 +9,7 @@ from lego_engine.connector_profiles import remove_roundoff
 from lego_engine.curved_sockets import FLAT_PLATE_SOURCE
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 PLATES = {
@@ -120,7 +120,7 @@ class RoundedSocketsMCP(MCPScenarioTestCase):
         self.assertTrue(PLATES['18980'] <= sockets)
         self.assertEqual(len(sockets),15)
         ref={'model_id':(await call('create_model',allowed_parts=['18980']))['model_id']}
-        anchor=(await call('seed_part',**ref,expected_revision=0,part_id='18980'))['instance_id']
+        anchor=(await seed_first(call, **ref,expected_revision=0,part_id='18980'))['instance_id']
         args={**ref,'expected_revision':1,'part_id':'18980'}
         exact=await call('diagnose_placement',**args,position_ldu=[0,-8,0])
         self.assertTrue(exact['valid'],exact)

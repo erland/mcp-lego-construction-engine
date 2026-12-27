@@ -37,14 +37,14 @@ export LDRAW_ROOT=/path/to/ldraw
 .venv/bin/python -m lego_engine.mcp_server --ldraw "$LDRAW_ROOT"
 ```
 
-MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `seed_part`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste korrigeringen eller placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för de stödda kopplingsfamiljerna och kan vara falskt när budgeten eller svarsgränsen nås.
+MCP-klienten startar samma kommando och ansluter via standard in/ut. Skapa en modell med `create_model`, hitta delar med `list_parts` och lägg första delen med `build_step`. Anropa sedan `find_placements` och skicka tillbaka det valda ID:t till `add_part`. Sökning, ändringar och export använder den aktuella revisionen. Vid en ändring ogiltigförklaras tidigare placerings-ID:n. `inspect_model` visar instanser och kontrollutfall. Använd `undo` för den senaste korrigeringen eller placeringen och `export_model` för MPD-innehåll, SHA-256 och dellista. Fältet `complete` gäller bara pilotens avgränsade sökutrymme för de stödda kopplingsfamiljerna och kan vara falskt när budgeten eller svarsgränsen nås.
 
 En verifierad placering har stud- eller axelkontakt inom modellens kontrollprofil och passerar FormBlocks överlappskontroll för slutpositionen. Monteringsvägen och fysisk provbyggnation redovisas som okända respektive oprövade.
 
 ## Typiskt MCP-arbetsflöde
 
 1. Identifiera delar och eventuellt fysiskt färglager med katalogverktygen.
-2. Skapa modellen med `create_model` och montera första delen med `seed_part`.
+2. Skapa modellen med `create_model` och montera första delen med `build_step`.
 3. Sök med `find_placements` och ange avsikt med ankare och relevanta villkor.
 4. Inspektera kandidater vid behov innan `add_part`.
 5. Kontrollera resultatet med `inspect_model` och visuell förhandsvisning.

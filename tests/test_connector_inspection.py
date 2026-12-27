@@ -11,7 +11,7 @@ from app.connect.shape import PartInfo, PartShape
 from types import SimpleNamespace
 
 from lego_engine.connector_inspection import describe_profile
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class ConnectorProfileTest(unittest.TestCase):
@@ -48,7 +48,7 @@ class ConnectorMCPTest(MCPScenarioTestCase):
             return json.loads(result.content[0].text)
 
         ref = {'model_id': (await call('create_model', inventory={'3020':1,'3024':1}))['model_id']}
-        anchor = (await call('seed_part', **ref, expected_revision=0, part_id='3020'))['instance_id']
+        anchor = (await seed_first(call, **ref, expected_revision=0, part_id='3020'))['instance_id']
         catalog = await preview('preview_part',part_id='3020',show_connectors=True,quarter_turns=[0,2])
         local = {c['connector_id']:c for c in catalog['connectors_local_ldu']}
         self.assertTrue(all(c['occupancy']=='unknown' for c in local.values()))
@@ -91,7 +91,7 @@ class ConnectorMCPTest(MCPScenarioTestCase):
     async def test_non_stud_families(self, call, session, ldraw):
         for target, moving, kind in [('32316','2780','pin'),('3705','56145','axle'),('30374','4085c','clip')]:
             ref = {'model_id': (await call('create_model',allowed_parts=[target,moving]))['model_id']}
-            anchor = (await call('seed_part',**ref,expected_revision=0,part_id=target))['instance_id']
+            anchor = (await seed_first(call, **ref,expected_revision=0,part_id=target))['instance_id']
             options = await call('find_placements',**ref,expected_revision=1,part_id=moving,anchor_id=anchor)
             self.assertTrue(options['candidates'],(target,moving))
             await call('add_part',**ref,expected_revision=1,placement_id=options['candidates'][0]['placement_id'])
@@ -105,7 +105,7 @@ class ConnectorMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_numbered_holes_and_who_sits_in_them(self, call, session, ldraw):
         model = (await call('create_model'))['model_id']
-        beam = (await call('seed_part', model_id=model, expected_revision=0, part_id='32316'))['instance_id']
+        beam = (await seed_first(call, model_id=model, expected_revision=0, part_id='32316'))['instance_id']
         options = await call('find_placements', model_id=model, expected_revision=1, part_id='2780',
                              anchor_id=beam, position_ldu=[None, None, 20])
         pin = (await call('add_part', model_id=model, expected_revision=1,

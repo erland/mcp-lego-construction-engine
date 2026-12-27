@@ -4,14 +4,14 @@ import json
 import numpy as np
 from test_thumbnail import read_png
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_placement_diagnostics(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
-        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020')
+        seed = await seed_first(call, **ref, expected_revision=0, part_id='3020')
         args = {**ref, 'expected_revision':1, 'part_id':'3024', 'anchor_id':seed['instance_id']}
         before = await call('inspect_model', **ref)
         exact = await call('diagnose_placement', **args, position_ldu=[10,-8,10])
@@ -30,7 +30,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     async def test_model_frame(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
         self.assertIsNone((await call('inspect_model', **ref))['reference_frame'])
-        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020')
+        seed = await seed_first(call, **ref, expected_revision=0, part_id='3020')
         args = {**ref, 'expected_revision':1, 'part_id':'3024', 'anchor_id':seed['instance_id'], 'limit':64}
         await call('find_placements', **args, quarter_turns_frame=[0], expect_error='Set the model reference frame')
         await call('find_placements', **args, constraints={'orientation':'transverse'},
@@ -117,7 +117,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_pivot_rotation(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'4070':1,'3069b':1}))['model_id']}
-        anchor = (await call('seed_part',expected_revision=0,part_id='4070',**ref))['instance_id']
+        anchor = (await seed_first(call, expected_revision=0,part_id='4070',**ref))['instance_id']
         options = await call('find_placements',expected_revision=1,part_id='3069b',anchor_id=anchor,
                              side_studs_only=True,position_ldu=[0,0,-14],
                              rotation_ldraw=[0,0,-1,-1,0,0,0,1,0],**ref)
@@ -146,7 +146,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_replace_parts(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'3031':1,'3023':1,'3710':1}))['model_id']}
-        base = await call('seed_part',expected_revision=0,part_id='3031',**ref)
+        base = await seed_first(call, expected_revision=0,part_id='3031',**ref)
         anchor = base['instance_id']
         ids = []
         for revision,part,position in [(1,'3023',[0,-8,10]),(2,'3710',[0,-16,10])]:
@@ -181,7 +181,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     async def test_transform_parts(self, call, session, ldraw):
         # Real steering wheel and chair on a test plate, in a rotated frame.
         ref = {'model_id':(await call('create_model', inventory={'3034':1,'3829c01':1,'4079':1,'3024':2}))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3034', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3034', **ref)
         revision = seed['revision']
         anchor = seed['instance_id']
         ids = []
@@ -248,7 +248,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
         self.assertEqual((await call('export_model', expected_revision=revision+2, **ref))['mpd'],exported['mpd'])
         # A detached dependent piece must not silently follow its selected support.
         ref = {'model_id':(await call('create_model', inventory={'3020':1,'3024':2}))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         anchor,revision = seed['instance_id'],seed['revision']
         ids = []
         for y in (-8,-16):
@@ -272,7 +272,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
 
         # MCP schema and exact suggestion / snap on a real multilevel slope.
         ref = {'model_id':(await call('create_model', inventory={'3666':1,'3023':1,'11477':1}))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3666', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3666', **ref)
         revision = seed['revision']
         for part, position, turn in [('3023',[0,-8,0],0),('11477',[20,-8,0],1)]:
             options = await call('find_placements', expected_revision=revision, part_id=part,
@@ -300,7 +300,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_relative_regions(self, call, session, ldraw):
         ref = {'model_id': (await call('create_model', allowed_parts=['3021', '3024']))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3021', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3021', **ref)
         args = {'expected_revision': 1, 'part_id': '3024', 'anchor_id': seed['instance_id'], **ref}
         edge = await call('find_placements', anchor_top_region='max_z', anchor_quarter_turns=[0], **args)
         self.assertEqual([x['position_ldu'] for x in edge['candidates']],
@@ -322,7 +322,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
                    expect_error='Part is not allowed', **{**args, 'part_id': '3004'})
 
         no_studs = {'model_id': (await call('create_model', allowed_parts=['3070b', '3024']))['model_id']}
-        tile = await call('seed_part', expected_revision=0, part_id='3070b', **no_studs)
+        tile = await seed_first(call, expected_revision=0, part_id='3070b', **no_studs)
         await call('find_placements', expected_revision=1, part_id='3024', anchor_id=tile['instance_id'],
                    anchor_top_region='center', expect_error='no known top studs', **no_studs)
 
@@ -332,7 +332,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
         # Two individually valid 2x3 bricks can intersect across the mirror
         # plane. The result must exclude this pair without changing the model.
         ref = {'model_id': (await call('create_model', allowed_parts=['3020', '3002']))['model_id']}
-        plate = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        plate = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         args = {'expected_revision': 1, 'anchor_id': plate['instance_id'], 'part_id': '3002', **ref}
         for x in (-10, 10):
             single = await call('find_placements', position_ldu=[x, -24, 0], quarter_turns=[0], **args)
@@ -357,7 +357,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_frame_mirror(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model', inventory={'3020':1,'3024':4}))['model_id']}
-        base = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         revision = base['revision']
         anchors = []
         for x in (-10,30):
@@ -389,8 +389,8 @@ class PlacementMCPTest(MCPScenarioTestCase):
             self.assertIn(anchors[0], a['contacts'])
             self.assertIn(anchors[1], b['contacts'])
         self.assertEqual(await call('inspect_model', **ref), before)
-        added = await call('add_placement_pair', expected_revision=revision,
-                           pair_id=pairs['candidates'][0]['pair_id'], **ref)
+        added = await call('add_part', expected_revision=revision,
+                           placement_id=pairs['candidates'][0]['pair_id'], **ref)
         self.assertEqual(added['revision'], revision+1)
         after = await call('inspect_model', **ref)
         self.assertEqual(next(row['remaining'] for row in after['inventory'] if row['part_id']=='3024'),0)

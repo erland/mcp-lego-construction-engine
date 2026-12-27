@@ -8,7 +8,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import FrameFilter, ModelFrame
 from lego_engine.placement_validation import PositionPreference
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -101,7 +101,7 @@ class FlexiblePlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_mcp_null_and_soft_positions(self,call,session,ldraw):
         m=(await call('create_model',inventory={'65202':1,'71752':1}))['model_id']
-        a=(await call('seed_part',model_id=m,expected_revision=0,part_id='65202'))['instance_id']
+        a=(await seed_first(call, model_id=m,expected_revision=0,part_id='65202'))['instance_id']
         args=dict(model_id=m,expected_revision=1,part_id='71752',anchor_id=a,quarter_turns=[0])
         r=await call('find_placements',**args,position_ldu=[0,16,-80])
         self.assertEqual(r['suggestions'][0]['position_ldu'],[0,0,-80])
@@ -111,10 +111,6 @@ class FlexiblePlacementMCPTest(MCPScenarioTestCase):
             part={'part_id':'71752'},placement={'anchor_id':a,'quarter_turns':[0],
                 'preferred_position_ldu':[0,16,-80]},limit=1)
         self.assertEqual(r['candidates'][0]['position_ldu'],[0,0,-80])
-        r=await call('find_build_steps',model_id=m,expected_revision=1,parts=[
-            {'ref':'seat','part':{'part_id':'71752'},'placement':{'anchor_id':a,
-             'position_ldu':[0,None,-80],'quarter_turns':[0]}}])
-        self.assertEqual(r['alternatives'][0]['parts'][0]['position_ldu'],[0,0,-80])
         await call('build_step',model_id=m,expected_revision=1,parts=[
             {'ref':'invalid','part_id':'71752','position_ldu':[0,None,-80]}],
             expect_error='validation error')

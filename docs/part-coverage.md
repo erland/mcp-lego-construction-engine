@@ -61,7 +61,7 @@ Standardminifigurer kan byggas av en stel överkropp, höft/ben-sammansättning,
 
 
 
-`add_placement_pair` tillämpar ett valt `pair_id` vid samma modellrevision. Båda delarna läggs till atomärt i en revision, anger två instans-ID:n och exporteras som individuella steg. Det befintliga verktyget `undo` tar bort den senast monterade delen. MCP-provet monterar ett par hjulhus över vardera hjulaxeln på 60312-chassit efter att hjulen och däcken har monterats, samt två sidopaneler på separata fästen med 10 LDU indrag från den negativa sidans ankare. Det provar även att två individuellt giltiga placeringar avvisas som par när de kolliderar med varandra.
+`add_part` tillämpar ett valt `pair_id` vid samma modellrevision. Båda delarna läggs till atomärt i en revision, anger två instans-ID:n och exporteras som individuella steg. Det befintliga verktyget `undo` tar bort den senast monterade delen. MCP-provet monterar ett par hjulhus över vardera hjulaxeln på 60312-chassit efter att hjulen och däcken har monterats, samt två sidopaneler på separata fästen med 10 LDU indrag från den negativa sidans ankare. Det provar även att två individuellt giltiga placeringar avvisas som par när de kolliderar med varandra.
 
 För slopes vars undersideskopplingar bara beskriver rörens centrum kan motorn också känna igen studrader mellan rören och ytterväggarna. Den utgår från delens studrutnät och kräver en öppen infart, en anliggningsyta och omslutande kontakter i meshen. MCP-provet monterar sidomodulerna från steg 7 i 60312 på chassit och provar även `72454` med samma regel.
 

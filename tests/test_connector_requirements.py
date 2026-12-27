@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 def requirement(target, connector, source=None):
@@ -29,7 +29,7 @@ class ConnectorRequirementsMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_two_explicit_studs_and_candidate_identity(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'3020':1,'3023':2}))['model_id']}
-        anchor = (await call('seed_part',**ref,expected_revision=0,part_id='3020'))['instance_id']
+        anchor = (await seed_first(call, **ref,expected_revision=0,part_id='3020'))['instance_id']
         args = {**ref,'expected_revision':1}
         before = await call('inspect_model',**args)
         target = (await call('inspect_model',**args,include_connectors=True))['pieces'][0]
@@ -93,7 +93,7 @@ class ConnectorRequirementsMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_windscreen_without_mounting_height(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',allowed_parts=['3020','18973']))['model_id']}
-        anchor = (await call('seed_part',**ref,expected_revision=0,part_id='3020'))['instance_id']
+        anchor = (await seed_first(call, **ref,expected_revision=0,part_id='3020'))['instance_id']
         args = {**ref,'expected_revision':1,'part_id':'18973','color':40}
         exact = await call('diagnose_placement',**args,position_ldu=[0,-32,90])
         self.assertTrue(exact['valid'],exact)
@@ -112,7 +112,7 @@ class ConnectorRequirementsMCPTest(MCPScenarioTestCase):
     async def test_pins_axles_and_bar_clips(self, call, session, ldraw):
         for target_part, moving_part in [('32316','2780'),('3705','56145'),('30374','4085c')]:
             ref = {'model_id':(await call('create_model',allowed_parts=[target_part,moving_part]))['model_id']}
-            anchor = (await call('seed_part',**ref,expected_revision=0,part_id=target_part))['instance_id']
+            anchor = (await seed_first(call, **ref,expected_revision=0,part_id=target_part))['instance_id']
             args = {**ref,'expected_revision':1}
             ordinary = (await call('find_placements',**args,part_id=moving_part,anchor_id=anchor))['candidates'][0]
             exact = {'position_ldu':ordinary['position_ldu'],'rotation_ldraw':ordinary['rotation_ldraw']}

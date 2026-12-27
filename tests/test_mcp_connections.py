@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class ConnectionMCPTest(MCPScenarioTestCase):
@@ -11,7 +11,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         parts = ['3034', '3700', '3706', '3482c01']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         self.assertEqual((await call('list_parts', category='Wheel', **ref))['result'][0]['connections'], ['axle_hole'])
-        base = await call('seed_part', expected_revision=0, part_id=parts[0], color=4, **ref)
+        base = await seed_first(call, expected_revision=0, part_id=parts[0], color=4, **ref)
         revision = base['revision']
 
         async def options(part_id, anchor_id):
@@ -64,7 +64,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             Path(out).write_bytes(export['mpd'].encode())
 
         second = {'model_id': (await call('create_model', allowed_parts=['3705', '56145']))['model_id']}
-        base = await call('seed_part', expected_revision=0, part_id='3705', **second)
+        base = await seed_first(call, expected_revision=0, part_id='3705', **second)
         result = await call('find_placements', expected_revision=1, part_id='56145',
                             anchor_id=base['instance_id'], **second)
         self.assertTrue(any(c['checks']['axle_contact'] == 'verified' for c in result['candidates']))
@@ -76,7 +76,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         self.assertEqual((await call('list_parts', query='2780', **ref))['result'][0]['connections'], ['pin_friction'])
         self.assertEqual((await call('list_parts', query='3673', **ref))['result'][0]['connections'], ['pin'])
-        base = await call('seed_part', expected_revision=0, part_id=parts[0], **ref)
+        base = await seed_first(call, expected_revision=0, part_id=parts[0], **ref)
         revision = base['revision']
 
         async def options(part_id, anchor_id):
@@ -124,7 +124,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             Path(out).write_bytes(export['mpd'].encode())
 
         wrong = {'model_id': (await call('create_model', allowed_parts=['32064c', '2780', '3673']))['model_id']}
-        holder = await call('seed_part', expected_revision=0, part_id='32064c', **wrong)
+        holder = await seed_first(call, expected_revision=0, part_id='32064c', **wrong)
         for pin in ('2780', '3673'):
             denied = await call('find_placements', expected_revision=1, part_id=pin,
                                 anchor_id=holder['instance_id'], **wrong)
@@ -137,7 +137,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         bars = (await call('list_parts', category='Bar', **ref))['result']
         self.assertEqual([(part['part_id'], part['connections']) for part in bars], [('30374', ['bar'])])
-        base = await call('seed_part', expected_revision=0, part_id=parts[0], **ref)
+        base = await seed_first(call, expected_revision=0, part_id=parts[0], **ref)
         revision = base['revision']
 
         async def options(part_id):
@@ -167,7 +167,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
 
         # Reverse direction, with another clip and another bar from the catalog.
         reverse = {'model_id': (await call('create_model', allowed_parts=['11090', '87994']))['model_id']}
-        clip = await call('seed_part', expected_revision=0, part_id='11090', **reverse)
+        clip = await seed_first(call, expected_revision=0, part_id='11090', **reverse)
         result = await call('find_placements', expected_revision=1, part_id='87994',
                             anchor_id=clip['instance_id'], **reverse)
         selected = next(c for c in result['candidates'] if c['checks']['clip_contact'] == 'verified')
@@ -181,7 +181,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
         self.assertIn('hinge_click_2',
                       (await call('list_parts', query='44302a', category='Hinge', **ref))['result'][0]['connections'])
-        base = await call('seed_part', expected_revision=0, part_id=parts[0], color=7, **ref)
+        base = await seed_first(call, expected_revision=0, part_id=parts[0], color=7, **ref)
         revision = base['revision']
 
         async def options(part_id, anchor_id):
@@ -226,7 +226,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
 
         # Another double half derives its angles from a different tooth primitive.
         other = {'model_id': (await call('create_model', allowed_parts=['44301b', '39893']))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='44301b', **other)
+        seed = await seed_first(call, expected_revision=0, part_id='44301b', **other)
         second = await call('find_placements', expected_revision=1, part_id='39893',
                             anchor_id=seed['instance_id'], limit=64, **other)
         angle_set = {angle for p in second['candidates'] for angle in p['hinge_angles_deg']}
@@ -244,7 +244,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             ref = {'model_id': (await call('create_model', allowed_parts=[seed,moving]))['model_id']}
             rows = (await call('list_parts', category=category, required_connections=[capability], **ref))['result']
             self.assertEqual([r['part_id'] for r in rows], [moving])
-            anchor = (await call('seed_part', expected_revision=0, part_id=seed, **ref))['instance_id']
+            anchor = (await seed_first(call, expected_revision=0, part_id=seed, **ref))['instance_id']
             options = (await call('find_placements', expected_revision=1, part_id=moving,
                                   anchor_id=anchor, **ref))['candidates']
             self.assertTrue(options)
@@ -262,7 +262,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             rows = (await call('list_parts', category=category, query=part, **ref))['result']
             self.assertEqual(len(rows), 1)
             self.assertIn('side_stud', rows[0]['connections'])
-        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        base = await seed_first(call, expected_revision=0, part_id='65202', color=0, **ref)
         revision = base['revision']
 
         async def options(part, anchor, color, *, side_only=False, limit=64):
@@ -339,7 +339,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
             ('90397', '3023', (0, -8, 0), 1, '3023'),
         ):
             ref = {'model_id': (await call('create_model', allowed_parts=[part, base, top]))['model_id']}
-            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=base, color=7, **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=seed['instance_id'], color=4, limit=64, **ref)
             choice = next(c for c in options['candidates']
@@ -358,7 +358,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         # A normal clip on a plate accepts rigid accessory handles.
         for tool in ('64644', '92585', '76700', '4349'):
             ref = {'model_id': (await call('create_model', allowed_parts=['3024', '15712', tool]))['model_id']}
-            seed = await call('seed_part', expected_revision=0, part_id='3024', color=7, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id='3024', color=7, **ref)
             options = await call('find_placements', expected_revision=1, part_id='15712', color=0,
                                  anchor_id=seed['instance_id'], **ref)
             choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
@@ -393,7 +393,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         for claw in parts[:4]:
             ref = {'model_id': (await call('create_model', allowed_parts=[
                 '3024', '15712', claw, '30374', '3705']))['model_id']}
-            seed = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+            seed = await seed_first(call, expected_revision=0, part_id='3024', **ref)
             options = await call('find_placements', expected_revision=1, part_id='15712',
                                  anchor_id=seed['instance_id'], limit=64, **ref)
             choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
@@ -424,7 +424,7 @@ class ConnectionMCPTest(MCPScenarioTestCase):
         # Independent examples of inline clips, not just the claw family.
         for part in parts[4:]:
             ref = {'model_id': (await call('create_model', allowed_parts=[part, '30374']))['model_id']}
-            seed = await call('seed_part', expected_revision=0, part_id=part, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=part, **ref)
             options = await call('find_placements', expected_revision=1, part_id='30374',
                                  anchor_id=seed['instance_id'], limit=64, **ref)
             choice = next(c for c in options['candidates'] if c['checks']['clip_contact'] == 'verified')

@@ -71,7 +71,7 @@ för att begränsa den negativa delens position (t.ex. 10 LDU inåt från sitt a
 innan motorn speglar den. Uppfyllda villkor redovisas per par. Varje kandidat
 anger vilket ankare respektive del måste ha kontakt med samt verifierade kontakter.
 Båda delarna valideras tillsammans mot hela modellen; samma revisionsbundna
-`pair_id`, lagerkontroll, `preview_placements` och `add_placement_pair` används.
+`pair_id`, lagerkontroll, `preview_placements` och `add_part` (med `pair_id`) används.
 Det äldre ankarlokala läget med `mirror_axis` (standard x) är oförändrat.
 
 Motorn härleder delens möjliga spegelaxlar från hörnpunkterna i komplett LDraw-geometri och använder rotationsmatriser med positiv determinant. Det intygar speglingen av hörnpunkterna. Dekorationer och hållfasthet ingår inte i kontrollen. Om ingen lokal spegelaxel kan härledas returneras `no_verified_local_mirror_axis` med `complete: false`.
@@ -143,7 +143,7 @@ modellramen. `anchor_id` är den monterade instansens ID, inte delnumret.
 Exakta positioner, intervall och `constraints` är fortfarande hårda filter.
 
 I `find_placements`, och i `placement` för `find_construction_options`
-och `find_build_steps`, kan osäkra koordinataxlar anges som null.
+kan osäkra koordinataxlar anges som null.
 Exempelvis låter `position_ldu: [0,null,-80]` motorn bestämma
 monteringshöjden från kopplingsgeometrin. Minst en koordinat måste vara
 angiven. Exakta bygg-, diagnos- och transformationsanrop kräver fortfarande
@@ -314,5 +314,5 @@ markerade ursprungspositionen kan lättas i en söksuggestion;
 diagnostikexemplen saknar monterings-ID och ändrar inte modellen.
 
 För faktisk bild av en exakt begärd pose, även vid avslag, använd
-[`preview_placement_diagnosis`](visual-inspection.md#visuell-feldiagnostik-av-exakt-placering-mcp-02).
+[`diagnose_placement` med `views`](visual-inspection.md#visuell-feldiagnostik-av-exakt-placering-mcp-02).
 Den återanvänder samma diagnostik och hårda filter utan att ändra kandidaten.

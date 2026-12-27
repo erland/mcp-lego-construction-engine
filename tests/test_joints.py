@@ -7,7 +7,7 @@ import unittest
 from lego_engine import joints
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -155,7 +155,7 @@ class JointsMCP(MCPScenarioTestCase):
     @mcp_scenario
     async def test_turn_hinge(self, call, session, ldraw):
         ref = {'model_id': (await call('create_model', allowed_parts=['73983']))['model_id']}
-        hinge = (await call('seed_part', **ref, expected_revision=0, part_id='73983'))['instance_id']
+        hinge = (await seed_first(call, **ref, expected_revision=0, part_id='73983'))['instance_id']
         turned = await call('set_joint_angle', **ref, expected_revision=1, instance_id=hinge, angle_deg=45)
         self.assertTrue(turned['applied'], turned)
         state = await call('inspect_model', **ref, expected_revision=2)

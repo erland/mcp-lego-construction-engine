@@ -13,6 +13,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from lego_engine.thumbnail import rasterize
 from test_thumbnail import read_png
+from mcp_test_support import seed_first
 
 
 class VisualPixelsTest(unittest.TestCase):
@@ -62,9 +63,8 @@ class VisualMcpTest(unittest.TestCase):
                 self.assertIsNone(orientation['quarter_turns'])
                 self.assertEqual(orientation['number'],1)
                 ref={'model_id':(await call('create_model',allowed_parts=['3020','3024']))['model_id']}
-                seed=await call('seed_part',**ref,expected_revision=0,part_id='3020',include_change_summary=True)
+                seed=await seed_first(call, **ref,expected_revision=0,part_id='3020')
                 anchor=seed['instance_id']
-                self.assertEqual(seed['change_summary']['added'][0]['instance_id'],anchor)
                 await call('set_model_frame',**ref,expected_revision=1,forward='-z',up='-y',right='+x')
                 options=await call('find_placements',**ref,expected_revision=2,part_id='3024',color=36,
                                    position_ldu=[10,-8,10],quarter_turns=[0])

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -148,7 +148,7 @@ class ConstructionOptionsMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_mcp_combines_and_mounts(self, call, session, ldraw):
         m=(await call('create_model',inventory={'3020':1,'3024':1}))['model_id']
-        anchor=(await call('seed_part',model_id=m,expected_revision=0,part_id='3020'))['instance_id']
+        anchor=(await seed_first(call, model_id=m,expected_revision=0,part_id='3020'))['instance_id']
         result=await call('find_construction_options',model_id=m,expected_revision=1,
             part={'category':'Plate','color':4},placement={'anchor_id':anchor,
               'position_ldu':[10,-8,10],'quarter_turns':[0]})

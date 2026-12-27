@@ -19,7 +19,7 @@ def register(context):
     def create_submodel(model_id: str, expected_revision: int, name: str | None = None) -> dict[str, object]:
         """Create a separate draft with the parent model's remaining stock.
 
-        Build it with ordinary seed_part/find_placements/add_part calls using
+        Build it with ordinary build_step calls (or find_placements and add_part) using
         the returned model ID and its own revision. Stock is a snapshot, not
         reserved: the parent inventory is checked again when mounting.
         This does not change the parent revision. Drafts remain independent.
@@ -48,7 +48,7 @@ def register(context):
         anchor_id is a parent instance, source_anchor_id optionally the draft part
         that must touch it. Position and rotation filters apply to the draft's origin.
         connector_requirements name draft and parent connectors that must be used.
-        Mount with add_submodel; compare with preview_placements. An incomplete search
+        Mount with add_part; compare with preview_placements. An incomplete search
         does not show that none exists.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
@@ -60,15 +60,3 @@ def register(context):
             submodel_revision, anchor_id, source_anchor_id=source_anchor_id,
             placement_filter=placement_filter, frame_filter=frame_filter, limit=limit, owner=owner(),
             connector_requirements=connector_requirements)
-
-    @server.tool(structured_output=True, meta=tool_meta)
-    def add_submodel(model_id: str, expected_revision: int, placement_id: str) -> dict[str, object]:
-        """Mount a rigid copy of the validated draft in one parent revision.
-
-        Both revisions and inventory are rechecked. All parts retain individual
-        instance IDs. Nested groups retain their hierarchy with new group IDs.
-        inspect_model reports parent_submodel_id for nested groups; group
-        instance_ids include all descendants. MPD preserves their build order.
-        The source draft remains unchanged. Undo removes the entire attachment.
-        """
-        return engine.add_submodel(model_id, expected_revision, placement_id, owner=owner())

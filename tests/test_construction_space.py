@@ -11,7 +11,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartTransform, PartReplacement
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 FRAME = ModelFrame('-z','-y','+x')
 SPACE = {'envelope':[[-40,-8,-20],[40,24,20]],
@@ -151,7 +151,7 @@ class ConstructionSpaceMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_mcp_policy_search_commit_clear(self,call,session,ldraw):
         m=(await call('create_model',inventory={'3020':1,'3024':2}))['model_id']
-        a=(await call('seed_part',model_id=m,expected_revision=0,part_id='3020'))['instance_id']
+        a=(await seed_first(call, model_id=m,expected_revision=0,part_id='3020'))['instance_id']
         await call('set_model_frame',model_id=m,expected_revision=1,forward='-z',up='-y',right='+x')
         r=await call('set_construction_space',model_id=m,expected_revision=2,space=SPACE)
         self.assertTrue(r['applied'],r)

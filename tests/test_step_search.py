@@ -8,7 +8,6 @@ from unittest.mock import patch
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'),'Requires LDraw')
@@ -127,30 +126,3 @@ class StepSearchTest(unittest.TestCase):
         self.assertTrue(result['alternatives'],result)
         self.assertEqual(e.inspect_model(m)['pieces'],[])
         self.assertTrue(e.build_step(m,0,result['alternatives'][0]['parts'],dry_run=False)['valid'])
-
-
-@unittest.skipUnless(os.environ.get('LDRAW_ROOT'),'Requires LDraw')
-class StepSearchMCPTest(MCPScenarioTestCase):
-    @mcp_scenario
-    async def test_mcp_search_preview_commit(self,call,session,ldraw):
-        m=(await call('create_model',inventory={'3020':1,'3024':2}))['model_id']
-        anchor=(await call('seed_part',model_id=m,expected_revision=0,part_id='3020'))['instance_id']
-        r=await call('find_build_steps',model_id=m,expected_revision=1,parts=[
-            {'ref':'one','part':{'part_id':'3024','color':4},
-             'placement':{'anchor_id':anchor,'position_ldu':[10,-8,10],'quarter_turns':[0]}},
-            {'ref':'two','part_id':'3024','color':4,'position_ldu':[10,-16,10],'anchor_ref':'one'}])
-        self.assertTrue(r['alternatives'],r)
-        parts=r['alternatives'][0]['parts']
-        preview=await session.call_tool('preview_build_steps',arguments={
-            'model_id':m,'expected_revision':1,'alternatives':[parts]})
-        self.assertFalse(preview.isError,preview)
-        self.assertTrue(any(c.type=='image' for c in preview.content))
-        applied=await call('build_step',model_id=m,expected_revision=1,parts=parts,dry_run=False)
-        self.assertTrue(applied['valid'],applied)
-        self.assertEqual(applied['revision'],2)
-        empty=(await call('create_model',inventory={'3020':1}))['model_id']
-        preview=await session.call_tool('preview_build_steps',arguments={
-            'model_id':empty,'expected_revision':0,'alternatives':[[
-                {'ref':'seed','part_id':'3020','position_ldu':[0,0,0]}]]})
-        self.assertFalse(preview.isError,preview)
-        self.assertTrue(any(c.type=='image' for c in preview.content))

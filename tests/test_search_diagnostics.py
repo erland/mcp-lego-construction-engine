@@ -8,7 +8,7 @@ from unittest.mock import patch
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -113,7 +113,7 @@ class SearchDiagnosticsMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_filter_examples_and_verified_correction(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'3020':1,'3024':1}))['model_id']}
-        anchor = (await call('seed_part',**ref,expected_revision=0,part_id='3020'))['instance_id']
+        anchor = (await seed_first(call, **ref,expected_revision=0,part_id='3020'))['instance_id']
         await call('set_model_frame',**ref,expected_revision=1,forward='-z',up='-y',right='+x')
         args = {**ref,'expected_revision':2}
         before = await call('inspect_model',**args)

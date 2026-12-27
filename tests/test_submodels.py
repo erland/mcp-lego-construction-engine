@@ -15,6 +15,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.part_transform import PartReplacement
 from lego_engine.model_frame import FrameFilter, ModelFrame
+from mcp_test_support import seed_first
 
 
 def stock(part, count=1, color=4):
@@ -209,9 +210,9 @@ class SubmodelMCPTest(unittest.TestCase):
                     self.assertFalse(result.isError,result)
                     return result.structuredContent
                 parent=(await call('create_model',inventory={'3031':1,'3023':1,'3024':1}))['model_id']
-                anchor=(await call('seed_part',model_id=parent,expected_revision=0,part_id='3031'))['instance_id']
+                anchor=(await seed_first(call, model_id=parent,expected_revision=0,part_id='3031'))['instance_id']
                 child=(await call('create_submodel',model_id=parent,expected_revision=1,name='Draft'))['model_id']
-                seed=(await call('seed_part',model_id=child,expected_revision=0,part_id='3023'))['instance_id']
+                seed=(await seed_first(call, model_id=child,expected_revision=0,part_id='3023'))['instance_id']
                 opts=await call('find_placements',model_id=child,expected_revision=1,part_id='3024',anchor_id=seed)
                 await call('add_part',model_id=child,expected_revision=1,placement_id=opts['candidates'][0]['placement_id'])
                 await call('set_model_frame',model_id=parent,expected_revision=1,forward='-z',up='-y',right='+x')
@@ -222,7 +223,7 @@ class SubmodelMCPTest(unittest.TestCase):
                 preview=await session.call_tool('preview_placements',{'model_id':parent,'expected_revision':2,'placement_ids':[ident]})
                 self.assertFalse(preview.isError,preview)
                 self.assertEqual(json.loads(preview.content[0].text)['candidates'][0]['kind'],'submodel')
-                mounted=await call('add_submodel',model_id=parent,expected_revision=2,placement_id=ident)
+                mounted=await call('add_part',model_id=parent,expected_revision=2,placement_id=ident)
                 self.assertEqual(mounted['piece_count'],2)
                 exported=await call('export_model',model_id=parent,expected_revision=3)
                 self.assertEqual(exported['mpd'].count('0 FILE '),2)

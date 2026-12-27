@@ -16,6 +16,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import SubmodelTransform
+from mcp_test_support import seed_first
 
 
 FRAME = ModelFrame('-z','-y','+x')
@@ -221,15 +222,15 @@ class SubmodelEditMCPTest(unittest.TestCase):
                     self.assertFalse(result.isError,result)
                     return result.structuredContent
                 parent=(await call('create_model',inventory={'3031':1,'3023':1,'3024':1}))['model_id']
-                anchor=(await call('seed_part',model_id=parent,expected_revision=0,part_id='3031'))['instance_id']
+                anchor=(await seed_first(call, model_id=parent,expected_revision=0,part_id='3031'))['instance_id']
                 child=(await call('create_submodel',model_id=parent,expected_revision=1))['model_id']
-                seed=(await call('seed_part',model_id=child,expected_revision=0,part_id='3023'))['instance_id']
+                seed=(await seed_first(call, model_id=child,expected_revision=0,part_id='3023'))['instance_id']
                 opts=await call('find_placements',model_id=child,expected_revision=1,part_id='3024',anchor_id=seed)
                 await call('add_part',model_id=child,expected_revision=1,placement_id=opts['candidates'][0]['placement_id'])
                 opts=await call('find_submodel_placements',model_id=parent,expected_revision=1,
                     submodel_id=child,submodel_revision=2,anchor_id=anchor,source_anchor_id=seed,
                     position_ldu=[0,-8,-10],quarter_turns=[0])
-                group=(await call('add_submodel',model_id=parent,expected_revision=1,
+                group=(await call('add_part',model_id=parent,expected_revision=1,
                     placement_id=opts['candidates'][0]['placement_id']))['submodel_id']
                 await call('set_model_frame',model_id=parent,expected_revision=2,forward='-z',up='-y',right='+x')
                 args={'model_id':parent,'expected_revision':3,'submodel_id':group,

@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import unittest
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class WallTest(MCPScenarioTestCase):
@@ -21,8 +21,8 @@ class WallTest(MCPScenarioTestCase):
         model = await call('create_model', allowed_parts=['3034', '3004', '3023'])
         ref = {'model_id': model['model_id']}
         self.assertEqual([p['part_id'] for p in (await call('list_parts', query='brick', **ref))['result']], ['3004'])
-        await call('seed_part', expect_error='not allowed', expected_revision=0, part_id='3001', **ref)
-        base = await call('seed_part', expected_revision=0, part_id='3034', color=7, **ref)
+        await seed_first(call, expect_error='not allowed', expected_revision=0, part_id='3001', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='3034', color=7, **ref)
 
         async def brick_options(revision):
             return await call('find_placements', expected_revision=revision, part_id='3004',

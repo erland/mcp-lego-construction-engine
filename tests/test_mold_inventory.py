@@ -15,6 +15,7 @@ from lego_engine.part_transform import PartReplacement
 from lego_engine.rebrickable_catalog import import_catalog
 from lego_engine.visual_feedback import select_scene
 from test_set_inventory import FixtureMixin
+from mcp_test_support import seed_first
 
 
 SOURCE = 'rebrickable:67688'
@@ -162,8 +163,10 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
                     created=await call('create_model',{'color_inventory':resolution['color_inventory'],
                         'allow_mold_references':resolution['allow_mold_references']})
                     model=created['model_id']
-                    seed=await call('seed_part',{'model_id':model,'expected_revision':0,'part_id':SOURCE,'color':4})
-                    self.assertTrue(seed['geometry_approximate'])
+                    seed=await call('build_step',{'model_id':model,'expected_revision':0,'dry_run':False,
+                        'parts':[{'ref':'seed','part_id':SOURCE,'color':4}]})
+                    self.assertTrue(seed['parts'][0]['geometry_approximate'])
+                    self.assertTrue(seed['model_uses_mold_references'])
                     image = await session.call_tool('preview_part',{'model_id':model,'part_id':SOURCE,
                         'color':4,'quarter_turns':[0]})
                     self.assertFalse(image.isError,image)

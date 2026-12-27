@@ -94,7 +94,7 @@ def register(context):
 
         One numbered contact sheet per view (default isometric, at most two), same
         camera and scale. New parts are pink and existing ones gray unless disabled.
-        Mount the chosen ID with add_part, add_placement_pair or add_submodel.
+        Mount the chosen ID with add_part.
         Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         base, alternatives = engine.placement_preview_snapshot(

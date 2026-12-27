@@ -69,7 +69,7 @@ def register(context):
                            transform: SubmodelTransform, dry_run: bool = False) -> dict[str, object]:
         """Move or rotate a mounted group, nested groups included, as one rigid body.
 
-        submodel_id is from add_submodel/inspect_model. Rotations, translations and
+        submodel_id is from inspect_model. Rotations, translations and
         snap work as in transform_parts; the pivot is the group's geometry centre, or
         pivot_instance_id / pivot_local_ldu. A failed pure rotation may suggest
         corrections to compare with preview_submodel_transform. dry_run checks

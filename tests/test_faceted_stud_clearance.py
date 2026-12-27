@@ -17,7 +17,7 @@ from lego_engine.faceted_stud_clearance import (
 )
 from lego_engine.mechanics import Mechanics, ROTATIONS, SNAP
 from lego_engine.stud_clearance import clears_footprint
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 CASES = (
@@ -112,7 +112,7 @@ class FacetedClearanceMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_windscreen_search_and_commit(self,call,session,ldraw):
         ref={'model_id':(await call('create_model',allowed_parts=['3020','18973']))['model_id']}
-        anchor=(await call('seed_part',**ref,expected_revision=0,part_id='3020',color=368))['instance_id']
+        anchor=(await seed_first(call, **ref,expected_revision=0,part_id='3020',color=368))['instance_id']
         args={**ref,'expected_revision':1,'part_id':'18973','color':40,'anchor_id':anchor}
         pos=[0,-32,90]
         exact=await call('diagnose_placement',**args,position_ldu=pos)

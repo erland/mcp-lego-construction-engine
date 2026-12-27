@@ -19,7 +19,7 @@ en grupp. Kopian är oberoende av källans framtida ändringar eller radering.
 av kvarvarande lager, tillåtna delar och modellbundna gjutformsreferenser.
 Ingen kvantitet reserveras i huvudmodellen ännu. Draftens egna bygganrop
 kan därför använda lagret separat, utan att förbruka det två gånger.
-`add_submodel` kontrollerar huvudmodellens faktiska kvarvarande lager
+`add_part` kontrollerar huvudmodellens faktiska kvarvarande lager
 per kanoniskt fysiskt del-ID/färg (eller äldre dellager) och förbrukar
 hela delmodellens mängd i en enda revision. Konkurrerande utkast kan
 inte överskrida huvudmodellens lager vid montering. LDraw-geometrin för
@@ -28,7 +28,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
 ## MCP-arbetsflöde
 
 1. Bygg en del av huvudmodellen som blir monteringsyta.
-2. Skapa ett utkast med `create_submodel`. Bygg utkastet med `seed_part`,
+2. Skapa ett utkast med `create_submodel`. Bygg utkastet med `build_step`,
    `find_placements`, `add_part`, `inspect_model` och `preview_model`
    med utkastets eget modell-ID och revision.
 3. `find_submodel_placements` får huvudmodellens ID/revision, utkastets
@@ -51,7 +51,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    Även om utkastets första del inte själv vidrör huvudmodellen kan en
    senare del skapa den externa kontakten. En kollision i en annan
    del än monteringsankaret stoppar hela kandidaten.
-5. `preview_placements` visar den kompletta kandidaten. `add_submodel`
+5. `preview_placements` visar den kompletta kandidaten. `add_part`
    kontrollerar båda revisionerna, lager och mekanik igen före atomär
    montering. Sökning är begränsad (max 32 delar, 4096 förslag,
    64 kontrollerade transformationer, 16 svar) och rapporterar om den
@@ -66,7 +66,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
 
 ## Flytta, rotera eller lossa monterad grupp
 
-Använd det monterade `submodel_id` från `add_submodel` eller
+Använd det monterade `submodel_id` från `add_part` eller
 `inspect_model`, inte det ursprungliga utkastets modell-ID.
 `transform_submodel` använder samma semantiska ram, kvartsvarv,
 LDU-translation och studförflyttning som `transform_parts`. Standardpivot

@@ -6,7 +6,7 @@ from test_thumbnail import read_png
 import os
 from pathlib import Path
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class BodyworkMCPTest(MCPScenarioTestCase):
@@ -16,7 +16,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         parts = ['65202', '3710', '3020', '3004', '3002', '22889',
                  '30413', '3010pb332', '3666', '72454']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='65202', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='65202', **ref)
         chassis, revision = seed['instance_id'], seed['revision']
 
         async def search(part, anchor, **filters):
@@ -129,11 +129,11 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         self.assertFalse(preview.isError, preview.content)
         self.assertEqual(json.loads(preview.content[0].text)['candidates'][0]['kind'], 'pair')
         self.assertEqual(await call('inspect_model', **ref), before)
-        added = await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], **ref)
+        added = await call('add_part', expected_revision=revision, placement_id=pair['pair_id'], **ref)
         self.assertEqual(added['revision'], revision+1)
         self.assertEqual(len(added['instance_ids']), 2)
         revision = added['revision']
-        await call('add_placement_pair', expected_revision=revision, pair_id=pair['pair_id'], expect_error='Unknown placement pair', **ref)
+        await call('add_part', expected_revision=revision, placement_id=pair['pair_id'], expect_error='Unknown placement', **ref)
         for sign, side, turn in ((-1, sides[0],1), (1,sides[1],3)):
             await mount('3010pb332', side, [sign * 50, -24, 0], turn, 1)
         first_plate = await mount('3666', sides[0], [0, -24, -50], 0, 1)
@@ -173,7 +173,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
 
         # A second open-centre slope has the same tube-only metadata gap.
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         revision = seed['revision']
         await mount('72454', seed['instance_id'], [0, -24, 0], 0, 1)
 
@@ -188,7 +188,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
 
         mudguard = (await call('list_parts', category='Car', query='50745', **ref))['result']
         self.assertIn('underside_stud_socket', mudguard[0]['connections'])
-        base = await call('seed_part', expected_revision=0, part_id='65202', color=0, **ref)
+        base = await seed_first(call, expected_revision=0, part_id='65202', color=0, **ref)
         revision = base['revision']
         for part_id, color, choose in (
             ('57783', 47, lambda c: c['position_ldu'][0] == 0 and c['position_ldu'][2] == -50
@@ -217,7 +217,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_roof_bridge(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'3035':1,'57783':2,'45677':1,'2431':1}))['model_id']}
-        await call('seed_part',expected_revision=0,part_id='3035',**ref)
+        await seed_first(call, expected_revision=0,part_id='3035',**ref)
         windows = []
         for revision,x,turn in ((1,-50,1),(2,50,3)):
             choices = await call('find_placements',expected_revision=revision,part_id='57783',
@@ -240,7 +240,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_engine_scoop(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model',inventory={'3002':1,'50943':1}))['model_id']}
-        anchor = (await call('seed_part',expected_revision=0,part_id='3002',**ref))['instance_id']
+        anchor = (await seed_first(call, expected_revision=0,part_id='3002',**ref))['instance_id']
         result = await call('find_placements',expected_revision=1,part_id='50943',color=72,
                             anchor_id=anchor,position_ldu=[-10,-32,0],quarter_turns=[0],**ref)
         self.assertEqual(len(result['candidates']),1,result)
@@ -260,7 +260,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         await call('create_model', expect_error='Unsupported parts', allowed_parts=['10715'])
         parts = ['24055', '4624', '3641']
         ref = {'model_id': (await call('create_model', allowed_parts=parts))['model_id']}
-        base = await call('seed_part', expected_revision=0, part_id='24055', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='24055', **ref)
         revision = base['revision']
 
         async def attach(part, anchor, check, x):
@@ -292,7 +292,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             self.assertEqual(len(rows), 1)
             self.assertTrue({'top_stud', 'underside_stud_socket'} <= set(rows[0]['connections']))
             self.assertNotIn('wheel_pin', rows[0]['connections'])
-            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=seed['instance_id'], limit=64, **ref)
             choice = options['candidates'][0]
@@ -311,7 +311,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
 
         # A trailer base without wheel pins can be an anchor through its studs.
         ref = {'model_id': (await call('create_model', allowed_parts=['510', '3024']))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='510', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='510', **ref)
         rows = (await call('list_parts', category='Vehicle', query='510', **ref))['result']
         self.assertEqual(rows[0]['connections'], ['top_stud', 'underside_stud_socket'])
         choices = await call('find_placements', expected_revision=1, part_id='3024',
@@ -342,7 +342,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             self.assertIn('underside_stud_socket', catalog[bracket])
             self.assertIn('side_stud' if side else 'top_stud', catalog[bracket])
             ref = {'model_id': (await call('create_model', allowed_parts=[base, bracket, panel]))['model_id']}
-            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=base, color=7, **ref)
             options = await call('find_placements', expected_revision=1, part_id=bracket,
                                  anchor_id=seed['instance_id'], color=4, limit=64, **ref)
             chosen = next(c for c in options['candidates']
@@ -366,7 +366,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
 
         # The downward flange may hang over an edge, not intersect a plate.
         ref = {'model_id': (await call('create_model', allowed_parts=['3022', '99781']))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3022', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3022', **ref)
         options = await call('find_placements', expected_revision=1, part_id='99781',
                              anchor_id=seed['instance_id'], limit=64, **ref)
         locations = {(tuple(c['position_ldu']), c['quarter_turns']) for c in options['candidates']}
@@ -391,7 +391,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             rows = (await call('list_parts', category='Wing', **ref))['result']
             self.assertEqual([r['part_id'] for r in rows], [wing])
             self.assertIn('underside_stud_socket', rows[0]['connections'])
-            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=base, color=7, **ref)
             options = await call('find_placements', expected_revision=1, part_id=wing,
                                  anchor_id=seed['instance_id'], color=4, limit=64, **ref)
             selected = next(c for c in options['candidates']
@@ -420,7 +420,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             rows = (await call('list_parts', category='Arch', **ref))['result']
             self.assertEqual([r['part_id'] for r in rows], [arch])
             self.assertIn('underside_stud_socket', rows[0]['connections'])
-            seed = await call('seed_part', expected_revision=0, part_id=base, color=7, **ref)
+            seed = await seed_first(call, expected_revision=0, part_id=base, color=7, **ref)
             revision = seed['revision']
 
             async def options(part, anchor):
@@ -467,7 +467,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         # Inverted slope with a non-grid bottom contour: all four inner
         # sockets must mate, not just one inferred contact.
         ref = {'model_id': (await call('create_model', allowed_parts=['3710','52501']))['model_id']}
-        base = await call('seed_part', expected_revision=0, part_id='3710', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='3710', **ref)
         rows = (await call('list_parts', **ref, query='52501'))['result']
         self.assertIn('underside_stud_socket',rows[0]['connections'])
         pose = await call('find_placements', **ref, expected_revision=1, part_id='52501',
@@ -492,7 +492,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         # Quarter-round and patterned tiles can sit in all four orientations.
         for part in ('25269', '25269p01'):
             ref = {'model_id': (await call('create_model', allowed_parts=['3024', part]))['model_id']}
-            base = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+            base = await seed_first(call, expected_revision=0, part_id='3024', **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=base['instance_id'], limit=64, **ref)
             self.assertEqual({c['quarter_turns'] for c in options['candidates']}, {0, 1, 2, 3})
@@ -510,7 +510,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
 
         # Half-round tile has two separate attachment centres.
         ref = {'model_id': (await call('create_model', allowed_parts=['3024', '1748']))['model_id']}
-        base = await call('seed_part', expected_revision=0, part_id='3024', **ref)
+        base = await seed_first(call, expected_revision=0, part_id='3024', **ref)
         options = await call('find_placements', expected_revision=1, part_id='1748',
                              anchor_id=base['instance_id'], limit=64, **ref)
         self.assertEqual({tuple(c['position_ldu']) for c in options['candidates'] if c['quarter_turns'] == 0},
@@ -521,7 +521,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         # their lower overhang must not intersect the supporting plate.
         for part in ('29119', '29120'):
             ref = {'model_id': (await call('create_model', allowed_parts=['3022', part]))['model_id']}
-            base = await call('seed_part', expected_revision=0, part_id='3022', **ref)
+            base = await seed_first(call, expected_revision=0, part_id='3022', **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=base['instance_id'], limit=64, **ref)
             self.assertGreater(options['rejected'].get('collision', 0), 0)
@@ -557,7 +557,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
             rows = (await call('list_parts', category=category, query=part, **ref))['result']
             row = next(r for r in rows if r['part_id'] == part)
             self.assertTrue({'top_stud', 'underside_stud_socket'} <= set(row['connections']))
-            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=seed['instance_id'], limit=64, **ref)
             choice = next(c for c in options['candidates'] if c['quarter_turns'] == 0)
