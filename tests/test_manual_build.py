@@ -87,7 +87,7 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(len(http.get(base+'/state').json()['pieces']), 1)
 
                     self.assertEqual(post('search', 3, part='3001', color=1, x='nan', y=0, z=0).status_code, 400)
-                    self.assertIn('data-action="edit"', page.text)
+                    self.assertIn('data-action="remove"', page.text)
                     piece = http.get(base+'/state').json()['pieces'][0]['id']
                     self.assertEqual(post('colour', 3, piece=piece, color=1).json(), {'revision': 4})
                     self.assertEqual(post('remove', 4, piece=piece).json(), {'revision': 5})

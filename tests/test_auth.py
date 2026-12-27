@@ -453,7 +453,7 @@ class HttpAuthTest(unittest.TestCase):
                 self.assertIn('Bil', detail.text)
                 self.assertIn('<h2>Delar</h2>', detail.text)
                 # What can be done comes before the view; identifiers come last.
-                self.assertLess(detail.text.index('>Bygg</a>'), detail.text.index('<h2>Delar</h2>'))
+                self.assertLess(detail.text.index('>Ändra</a>'), detail.text.index('<h2>Delar</h2>'))
                 self.assertLess(detail.text.index('<h2>Delar</h2>'), detail.text.index('<summary>Detaljer</summary>'))
                 self.assertIn('aria-label="Huvudmeny"', detail.text)
                 self.assertIn('<script src="/static/inventory.js" defer></script>', detail.text)
