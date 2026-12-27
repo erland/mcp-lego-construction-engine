@@ -278,7 +278,8 @@ def _eligible(engine, model, part_id, options, restrictions, tally, *, budget, s
         yield EligiblePlacement(proposal, matched.anchor_alignment, matched.constraints, preference_rank)
 
 
-def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget, with_evidence):
+def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget, with_evidence,
+              checks=None):
     """The placements that are mechanically valid, within the budget of checks."""
     required, found = restrictions.required, []
     for option in ranked:
@@ -288,10 +289,18 @@ def _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, 
             break
         tally.checked += 1
         trace = {} if with_evidence else None
-        (contacts, collision, connection_types, hinge_angles), connector_report = connector_rules.verify(
-            engine.mechanics, engine._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
-            side_anchor=anchor_id if options.side_studs_only else None,
-            top_anchor=restrictions.filters.top_anchor, evidence=trace)
+        side_anchor = anchor_id if options.side_studs_only else None
+        top_anchor = restrictions.filters.top_anchor
+        # Only a plain check depends on nothing but the pose, so only that is reused.
+        plain = checks is not None and required is None and trace is None and side_anchor is top_anchor is None
+        result = checks.get(pose) if plain else None
+        if result is None:
+            result = connector_rules.verify(
+                engine.mechanics, engine._inventory_rules.geometry_id(model, part_id), pose, model.index, required,
+                side_anchor=side_anchor, top_anchor=top_anchor, evidence=trace)
+            if plain:
+                checks[pose] = result
+        (contacts, collision, connection_types, hinge_angles), connector_report = result
         reason = mechanical_rejection(contacts, collision, connection_types, anchor_id,
                                       options.side_studs_only, evidence=trace)
         if reason:
@@ -349,8 +358,12 @@ def _outcome(candidates, tally, verified, limit, pose_budget, proposal_budget):
 
 def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20, options=SearchOptions(), *,
            diagnostic_target=None, diagnostic_radius=40, pose_budget=None, proposal_budget=None,
-           candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64):
-    """Search an authorized current or isolated trial model; caller holds lock."""
+           candidate_sink=None, rejection_samples=None, anchors_override=None, max_results=64, checks=None):
+    """Search an authorized current or isolated trial model; caller holds lock.
+
+    checks holds results by pose from earlier searches for this part against the
+    same mounted pieces; the caller keeps it apart for anything else.
+    """
     engine._inventory_rules.part(model, part_id, color)
     if options.frame_filter is not None and model.reference_frame is None:
         raise ValueError('Set the model reference frame before using frame filters')
@@ -386,7 +399,7 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
     if ranked_search:
         ranked = nsmallest(pose_budget + 1, ranked, key=ranking.precheck_key)
     found = _verified(engine, model, part_id, ranked, anchor_id, options, restrictions, tally, pose_budget,
-                      with_evidence=diagnostic_target is not None)
+                      with_evidence=diagnostic_target is not None, checks=checks)
     found.sort(key=lambda result: ranking.verified_key(result[0], len(result[1])))
     if len(found) > limit:
         found = _spread_shaft_directions(found)

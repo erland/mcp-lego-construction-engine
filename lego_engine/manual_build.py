@@ -3,9 +3,11 @@
 Positions come from the ordinary placement search and are mounted with the
 ordinary add_part, so this module adds no mechanical rules of its own.
 """
+from collections import OrderedDict
 from dataclasses import replace
 from math import isfinite
 import struct
+from weakref import WeakKeyDictionary
 
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
@@ -28,6 +30,20 @@ PROPOSAL_BUDGET = 1_000_000
 # Margins around the clicked point, added to the moving part's own extent.
 SIDE_MARGIN = 30
 HEIGHT_MARGIN = 32
+# Steps beside each other try mostly the same poses; keep what was found for
+# the last few parts and revisions.
+CACHED_SEARCHES = 8
+_checked = WeakKeyDictionary()  # engine -> {what was searched: {pose: result}}
+
+
+def _checks(engine, *key):
+    """Earlier check results for the same moving part and mounted pieces."""
+    cache = _checked.setdefault(engine, OrderedDict())
+    found = cache.setdefault(key, {})
+    cache.move_to_end(key)
+    while len(cache) > CACHED_SEARCHES:
+        cache.popitem(last=False)
+    return found
 
 
 def _bounds(engine, ldraw_id):
@@ -168,7 +184,8 @@ def placements(engine, model_id, expected_revision, part_id, color, point, *, ow
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         engine._inventory_rules.part(model, part_id, color)
-        return _around(engine, model_id, model, part_id, color, point)
+        checks = _checks(engine, model_id, model.revision, part_id)
+        return _around(engine, model_id, model, part_id, color, point, checks)
 
 
 def _finite(values, count):
@@ -176,7 +193,7 @@ def _finite(values, count):
         raise ValueError(f'Expected {count} finite numbers')
 
 
-def _around(engine, model_id, model, part_id, color, point):
+def _around(engine, model_id, model, part_id, color, point, checks):
         """Search a held model near a point."""
         low, high = _bounds(engine, engine._geometry_id(model, part_id))
         side = max(abs(low[0]), abs(high[0]), abs(low[2]), abs(high[2]))
@@ -193,7 +210,7 @@ def _around(engine, model_id, model, part_id, color, point):
             options=SearchOptions(placement_filter=PlacementFilter(bounds_ldu=box),
                                   position_preference=PositionPreference(raw=tuple(point))),
             proposal_budget=PROPOSAL_BUDGET,
-            anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES)
+            anchors_override=anchors, pose_budget=POSE_BUDGET, max_results=MAX_CANDIDATES, checks=checks)
         rows = []
         for row in result['candidates']:
             pose = model.candidates[row['placement_id']].pose
@@ -233,7 +250,8 @@ def move_placements(engine, model_id, expected_revision, instance_id, point, *, 
             index.put(engine.mechanics.placed(
                 other.id, order, engine._inventory_rules.piece_geometry(model, other), other.pose))
         without = replace(model, pieces=staying, index=index, candidates={})
-        return _around(engine, model_id, without, piece.part_id, piece.color, point)
+        checks = _checks(engine, model_id, model.revision, piece.part_id, instance_id, alone)
+        return _around(engine, model_id, without, piece.part_id, piece.color, point, checks)
 
 
 def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False,

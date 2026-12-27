@@ -271,6 +271,35 @@ class ManualBuildTest(unittest.TestCase):
                     self.assertEqual(turn(3, 'nan').status_code, 400)
                     self.assertEqual(turn(2, 22.5).status_code, 409)
 
+    def test_reused_checks_match_fresh_ones_and_end_with_the_revision(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            engine.seed_part(model, 0, '3001', color=4, owner='alice')
+
+            def near(revision, point):
+                return manual_build.placements(engine, model, revision, '3001', 1, point, owner='alice')
+
+            def fresh(revision, point):
+                manual_build._checked.clear()
+                return near(revision, point)
+
+            expected = fresh(1, (20, -24, 0))
+            fresh(1, (0, -24, 0))
+            with patch.object(engine.mechanics, 'check', wraps=engine.mechanics.check) as check:
+                self.assertEqual(near(1, (20, -24, 0)), expected)  # One stud over.
+                reused = check.call_count
+                check.reset_mock()
+                self.assertEqual(fresh(1, (20, -24, 0)), expected)
+                self.assertLess(reused, check.call_count)
+
+            chosen = next(c for c in near(1, (0, -24, 0))['candidates'] if c['position'] == (0, -24, 0))
+            engine.add_part(model, 1, chosen['id'], owner='alice')
+            # The place just filled is free no longer.
+            after = near(2, (0, -24, 0))
+            self.assertNotIn((0, -24, 0), [c['position'] for c in after['candidates']])
+            self.assertEqual(after, fresh(2, (0, -24, 0)))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -183,19 +183,27 @@ def clear_seated_stud_cavities(shape, service, receiver, pose, other, other_pose
     return result
 
 
+@lru_cache(maxsize=256)
+def _studs(connectors):
+    """A part's studs and their positions, which every pose tried against it needs."""
+    studs = [c for c in connectors if c.kind == 'stud']
+    return studs, np.array([c.position for c in studs])
+
+
 def _seats(service, sockets, pose, other, other_pose):
     """Positions of the sockets that a stud of the other part is exactly seated in."""
-    studs = [c for c in other.connectors if c.kind == 'stud']
+    studs, local = _studs(other.connectors)
     if not studs:
         return []
-    local = np.array([c.position for c in studs])
     inverse, other_inverse = pose.inverse(), other_pose.inverse()
+    placed = [socket.placed(pose) for socket in sockets]
+    # Place only the studs that could coincide; a baseplate has over a thousand.
+    targets = np.array([other_inverse.point(fixed.position) for fixed in placed])
+    close = (np.abs(local[None, :, :] - targets[:, None, :]) < .01).all(axis=2)
     seats = []
-    for socket in sockets:
-        fixed = socket.placed(pose)
-        # Place only the studs that could coincide; a baseplate has over a thousand.
-        near = np.flatnonzero(np.abs(local - other_inverse.point(fixed.position)).max(axis=1) < .01)
-        for stud in (studs[i].placed(other_pose) for i in near):
+    for row in np.flatnonzero(close.any(axis=1)):
+        socket, fixed = sockets[row], placed[row]
+        for stud in (studs[i].placed(other_pose) for i in np.flatnonzero(close[row])):
             if any(abs(a-b)>1e-6 for a,b in zip(stud.position,fixed.position)):
                 continue
             if any(abs(a-b)>1e-8 for a,b in zip(inverse.direction(stud.axis),(0,-1,0))):

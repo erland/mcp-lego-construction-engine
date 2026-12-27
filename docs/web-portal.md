@@ -155,7 +155,8 @@ revisionskontroll som MCP använder, och bara motorns kandidat-ID kan
 monteras. Delar utan stöd för kontakt i motorn kan därför inte placeras
 manuellt heller. Sökningen täcker ett litet område kring klicket (högst 256
 förslag och 384 mekaniska kontroller); vyn säger till om allt inte hann
-prövas. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
+prövas. Närliggande sökningar återanvänder redan gjorda kontroller så länge
+modellen är oförändrad. Ändras modellen på annat håll, till exempel via MCP, laddas den om.
 
 **Ångra senaste** använder motorns vanliga `undo`: den kan också ångra en
 ändring som gjorts via MCP. Dra-och-släpp och montering av delmodeller ingår
