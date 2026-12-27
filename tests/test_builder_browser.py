@@ -145,6 +145,7 @@ class BuilderBrowserTest(unittest.TestCase):
         self.press('✕ Avbryt')
         self.expect(self.button('✓ Montera')).to_be_hidden()  # Nothing is left to mount.
         self.assertEqual(self.revision(model), 1)
+        self.select_part('3001')
         self.click_view()
         self.press('✓ Montera')
         self.assertEqual(len(self.pieces(model)), 2)
@@ -159,13 +160,14 @@ class BuilderBrowserTest(unittest.TestCase):
         self.find('3001')
         self.select_part('3001')
         self.expect(remove).to_be_hidden()  # Building hides the tools for mounted parts.
+        self.expect(page.locator('#edited')).to_contain_text('3001')  # Shown as a marked part is.
         self.view('Uppifrån')
         self.click_view()
         self.press('✓ Montera')
         self.assertEqual(len(self.pieces(model)), 2)
         self.expect(remove).to_be_visible()
         self.expect(remove).to_be_disabled()
-        self.expect(page.locator('#chosen')).to_be_hidden()
+        self.expect(page.locator('#edited')).to_be_hidden()
         self.expect(page.locator('#part-list button[aria-pressed="true"]')).to_have_count(0)
         self.click_view()  # The same click now marks what was mounted.
         self.expect(remove).to_be_enabled()
@@ -174,17 +176,20 @@ class BuilderBrowserTest(unittest.TestCase):
         self.expect(remove).to_be_disabled()
         self.assertEqual(page.locator('#build-canvas').get_attribute('data-marked'), '')
 
-    def test_cancel_steps_back_to_changing(self):
+    def test_one_cancel_lets_go_of_a_new_and_a_mounted_part(self):
         model = self.model(('3001', 4, None))
-        self.open(model)
+        page = self.open(model)
         self.find('3001')
         self.select_part('3001')
         self.view('Uppifrån')
         self.click_view()
-        self.press('✕ Avbryt')  # The proposal goes, the part stays chosen.
-        self.expect(self.button('Ta bort')).to_be_hidden()
         self.press('✕ Avbryt')
-        self.expect(self.button('Ta bort')).to_be_visible()
+        self.expect(page.locator('#edited')).to_be_hidden()
+        self.expect(self.button('✕ Avbryt')).to_be_hidden()
+        self.click_view()  # Marks the mounted part.
+        self.press('Höger')
+        self.press('✕ Avbryt')
+        self.expect(page.locator('#edited')).to_be_hidden()
         self.expect(self.button('✕ Avbryt')).to_be_hidden()
         self.assertEqual(self.revision(model), 1)
 
@@ -223,6 +228,7 @@ class BuilderBrowserTest(unittest.TestCase):
         self.press('Höger')
         self.press('✕ Avbryt')
         self.assertEqual(self.pieces(model), before)
+        self.click_view()
         self.press('Höger')
         self.assertEqual(self.pieces(model), before)
         self.press('✓ Montera')
@@ -323,7 +329,7 @@ class BuilderBrowserTest(unittest.TestCase):
         self.view('Uppifrån')
         self.press('Pipett')
         self.click_view()
-        self.expect(self.page.locator('#chosen')).to_contain_text('3001')
+        self.expect(self.page.locator('#edited')).to_contain_text('3001')
         self.expect(self.page.locator('#colour')).to_have_value('1')
         self.assertEqual(len(self.pieces(model)), 2)
 

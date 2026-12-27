@@ -39,7 +39,7 @@ select,textarea{font:inherit;max-width:100%;padding:8px;border:1px solid #aeb8bf
 .metric{font-size:1.75rem;font-weight:700;margin:0}.coverage-details td{white-space:normal;vertical-align:top;min-width:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}
 input[type=text]{font:inherit;padding:9px 10px;border:1px solid #aeb8bf;border-radius:8px;max-width:100%;width:320px}
 label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36;color:#fff}
-[hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}.busy-note{display:flex;align-items:center;gap:8px;font-weight:600}.busy-note[hidden]{display:none}.spinner{width:18px;height:18px;flex:none;border:3px solid #c5d5db;border-top-color:#235c72;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.stage{position:relative}.stage .working{display:none;position:absolute;top:10px;left:10px;margin:0;padding:8px 12px;border-radius:8px;background:#fffffff0;pointer-events:none}.is-working .stage .working{display:flex}.is-working #build-canvas{cursor:progress}#builder [hidden]{display:none!important}.viewer #edited canvas{width:48px;height:48px;flex:none}#edited{display:flex;align-items:center;gap:8px;width:100%;margin:0;font-weight:600}#part-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;max-height:340px;overflow:auto;margin:12px 0}#part-list button{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;overflow-wrap:anywhere}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}#chosen{display:flex;align-items:center;gap:10px}#chosen[hidden]{display:none}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}#alone,#only-remaining{font-weight:400;margin:0}
+[hidden]{display:none!important}.viewer{padding:0;overflow:hidden}.viewer-controls{flex-wrap:wrap}.viewer-controls button:disabled{opacity:.45}.busy-note{display:flex;align-items:center;gap:8px;font-weight:600}.busy-note[hidden]{display:none}.spinner{width:18px;height:18px;flex:none;border:3px solid #c5d5db;border-top-color:#235c72;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.stage{position:relative}.stage .working{display:none;position:absolute;top:10px;left:10px;margin:0;padding:8px 12px;border-radius:8px;background:#fffffff0;pointer-events:none}.is-working .stage .working{display:flex}.is-working #build-canvas{cursor:progress}#builder [hidden]{display:none!important}.viewer #edited canvas{width:48px;height:48px;flex:none}#edited{display:flex;align-items:center;gap:8px;width:100%;margin:0;font-weight:600}#part-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;max-height:340px;overflow:auto;margin:12px 0}#part-list button{display:flex;align-items:center;gap:8px;text-align:left;min-width:0;overflow-wrap:anywhere}.part-picture{width:48px;height:48px;flex:none;border-radius:6px;background:#e8eff2}.viewer-controls button[aria-pressed="true"]{background:#235c72;color:#fff}.viewer canvas.picking{cursor:crosshair}#part-list button{background:#fff;color:#235c72;border:1px solid #c9d1d6;font-size:.88rem;font-weight:400;padding:6px 10px}#part-list button[aria-pressed="true"]{background:#235c72;color:#fff}#alone,#only-remaining{font-weight:400;margin:0}
 .viewer canvas{display:block;width:100%;height:clamp(280px,52vw,520px);touch-action:none;cursor:grab;background:#e8eff2}
 .pad{position:absolute;display:flex;gap:4px;pointer-events:none}
 .pad button,.menu summary{pointer-events:auto;min-width:44px;height:44px;padding:0 10px;border:1px solid #c9d1d6;border-radius:8px;background:rgba(255,255,255,.9);color:#235c72;font-weight:600}
@@ -76,7 +76,7 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 #edited{display:flex;align-items:center;gap:8px}
 #part-panel{overflow-y:auto;padding:10px}
 #part-panel .actions{margin:0 0 8px;gap:8px}#part-panel .search{flex-wrap:nowrap}#part-panel #part-query{flex:1;min-width:0;width:auto}
-#part-panel select{flex:1;min-width:0;padding:6px}#part-panel #chosen{margin:0 0 6px}#part-panel #part-list{margin:6px 0}
+#part-panel select{flex:1;min-width:0;padding:6px}#part-panel #part-list{margin:6px 0}
 #part-panel #part-list{max-height:none;overflow:visible}
 #part-fold{display:none}
 @media(orientation:portrait) and (max-width:899px){
@@ -84,10 +84,10 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 #part-panel{max-height:42vh;max-height:42dvh}
 #part-fold{display:block;width:100%;margin-bottom:8px;padding:3px}
 #part-panel.folded>:not(#part-fold){display:none!important}
-/* The view needs the height while a mounted part is changed, and the row of
-   tools for it is only there then. */
+/* The row under the view is only there when a part is chosen. The view needs
+   the height while a mounted part is changed, with its row of tools. */
 #builder:has(#build-canvas[data-marked]:not([data-marked=""])) #part-panel{max-height:24vh;max-height:24dvh}
-#builder:not(:has(#build-canvas[data-marked]:not([data-marked=""]))) .viewer-bar{display:none}}
+#builder:has(#edited[hidden]) .viewer-bar{display:none}}
 /* A narrow screen: the status gets a line above the view instead of covering the
    model, and the parts stand three abreast. */
 @media(orientation:portrait) and (max-width:560px){

@@ -124,7 +124,6 @@ class ManualBuilder:
             '<select id="part-category" aria-label="Kategori"><option value="">Alla kategorier</option></select>'
             f'<select id="colour" aria-label="Färg">{options}</select>'
             '<label id="only-remaining" hidden><input type="checkbox" checked> Bara delar kvar</label></div>'
-            '<p id="chosen" hidden><canvas></canvas><span></span></p>'
             '<p id="part-busy" class="busy-note" role="status" hidden><span class="spinner"></span>Söker delar…</p>'
             '<div id="part-list"></div>'
             '<p><button type="button" id="part-more" hidden>Visa fler</button></p></section>'

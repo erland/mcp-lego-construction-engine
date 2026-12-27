@@ -87,21 +87,22 @@ studs ligger delen kvar.
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
 | Lägga tillbaka vald del eller avmarkera | Avbryt | Esc |
 
-Byggvyn har inga lägesknappar. Väljer du en del i listan bygger du med den;
+Byggvyn har inga lägesknappar. Vald del, ny eller monterad, visas med bild och färgval i raden under vyn. Väljer du en del i listan bygger du med den;
 verktygen för monterade delar göms tills delen är monterad. Därefter är ingen
 del vald, och du ändrar modellen igen. Välj delen på nytt, eller ta den med
 pipetten, för att bygga en till.
 
 Ett förslag flyttas när du klickar på en annan plats. Ett klick på förslaget
 självt, **Montera** eller Enter monterar det. Väljer du en annan del i listan,
-tar pipetten eller går tillbaka till modellen monteras det också. **Avbryt**,
-Esc och **Ångra** tar bort förslaget utan att montera; **Avbryt** eller Esc en
-gång till lägger tillbaka delen. Stängs fliken går förslaget förlorat.
+tar pipetten eller går tillbaka till modellen monteras det också. **Avbryt**
+och Esc tar bort förslaget utan att montera och släpper den valda delen;
+**Ångra** tar bara bort förslaget. Stängs fliken går förslaget förlorat.
 
 Klicka på en monterad del för att ändra den. Samma knappar och tangenter som
 när du bygger flyttar, vrider och tippar den. Flytt och färgbyte visas först
 bara som förhandsvisning: **Montera** (eller Enter) sparar och avmarkerar
-delen, **Avbryt** (Esc eller ångra) går tillbaka till hur delen var. Går du
+delen, **Avbryt** (Esc) går tillbaka till hur delen var och avmarkerar den, medan ångra
+behåller den markerad. Går du
 vidare, till en annan del, till listan, till **Vrid led** eller till modellen,
 sparas ändringen. **Ta bort** och ledvridning sparas direkt.
 

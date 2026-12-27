@@ -108,9 +108,10 @@ import {createInput} from "./builder/input.js";
     button("place").disabled = !state.ghost && !state.pending;
     button("cancel").disabled = !state.ghost && !state.pending && !state.selected && !state.marked;
   }
-  // The tools for a mounted part give way while a new one is being placed.
+  // The row under the view shows the chosen part; the tools for a mounted part
+  // give way while a new one is being placed.
   function showMode() {
-    root.querySelector(".viewer-bar").hidden = !editing();
+    for (const tool of [button("joint"), button("remove"), alone.parentElement]) tool.hidden = !editing();
     canvas.classList.toggle("picking", editing() || picking());
     enableMoves();
   }
@@ -118,6 +119,7 @@ import {createInput} from "./builder/input.js";
   function stopBuilding() {
     cancel();
     state.selected = null;
+    mark_piece(null);
     parts.mark();
     eyedropper(false);
     showMode();
@@ -288,12 +290,9 @@ import {createInput} from "./builder/input.js";
         mark_piece(null);
       }
     },
-    // One step back at a time: the change, then the part that was chosen or marked.
+    // Drops the proposal or the change, and lets go of the part.
     cancel: async () => {
-      if (state.pending) { discard(); say("Ändringen är avbruten."); return; }
-      if (state.ghost) { cancel(); say("Förslaget togs bort."); return; }
       stopBuilding();
-      mark_piece(null);
       say(idle());
     },
     // With a part still only proposed, undo just takes the proposal away.
@@ -369,6 +368,11 @@ import {createInput} from "./builder/input.js";
     propose: places.propose, drop: places.drop, render});
 
   pieceColour.addEventListener("change", () => {
+    if (state.selected) {  // The colour of the part being built with.
+      colourSelect.value = pieceColour.value;
+      colourSelect.dispatchEvent(new Event("change"));
+      return;
+    }
     const piece = state.pieces.find(each => each.id === state.marked);
     if (state.busy) { pieceColour.value = String(state.pending?.colour ?? piece.colour); return; }
     run(async () => {
