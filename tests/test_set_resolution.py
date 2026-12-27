@@ -27,18 +27,19 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
             parts=[('alpha','Plate',1,'Plastic'),('beta','Plate',1,'Plastic'),
                    ('67688','Plate Special 2 x 2 with Wheel Holder with Widened Center Pin',1,'Plastic'),
                    ('4488','Plate Special 2 x 2 with Wheel Holder',1,'Plastic'),
-                   ('3005','Brick 1 x 1',1,'Plastic')],
+                   ('3005','Brick 1 x 1',1,'Plastic'),
+                   ('3070b','Tile 1 x 1 with Groove',1,'Plastic')],
             sets=[('42-1','Root',2025,1,10),('43-1','Child',2025,1,1),
-                  ('44-1','Mold',2025,1,1),('45-1','Unmapped',2025,1,1),('46-1','Ambiguous',2025,1,1),('47-1','Mixed',2025,1,6)],
+                  ('44-1','Mold',2025,1,1),('45-1','Unmapped',2025,1,1),('46-1','Ambiguous',2025,1,1),('47-1','Mixed',2025,1,6),('48-1','Tile',2025,1,2)],
             inventories=[(1,1,'42-1'),(2,2,'42-1'),(3,1,'43-1'),(4,1,'fig-1'),
-                         (5,1,'44-1'),(6,1,'45-1'),(7,1,'46-1'),(8,1,'47-1')],
+                         (5,1,'44-1'),(6,1,'45-1'),(7,1,'46-1'),(8,1,'47-1'),(9,1,'48-1')],
             inventory_parts=[(1,'alpha',1,99,'False'),(2,'alpha',1,2,'False'),
                              (2,'alpha',1,1,'True'),(2,'alpha',2,3,'False'),
                              (3,'alpha',2,1,'False'),(4,'beta',1,1,'False'),
-                             (5,'67688',2,1,'False'),(6,'alpha',3,1,'False'),(7,'alpha',4,1,'False'),(8,'alpha',1,2,'False'),(8,'67688',2,3,'False'),(8,'alpha',3,1,'False')],
+                             (5,'67688',2,1,'False'),(6,'alpha',3,1,'False'),(7,'alpha',4,1,'False'),(8,'alpha',1,2,'False'),(8,'67688',2,3,'False'),(8,'alpha',3,1,'False'),(9,'3070b',1,2,'False')],
             elements=[('100','alpha',1,'3023'),('101','alpha',2,'3023'),
                       ('102','beta',1,'3023'),('103','alpha',3,'3023'),('104','alpha',4,'3023'),('105','alpha',4,'3020'),
-                      ('106','3005',1,'3005')],
+                      ('106','3005',1,'3005'),('107','3070b',1,'3070')],
             part_relationships=[('M','67688','4488')])
         import_catalog(self.root,self.database)
         self.e = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), self.root/'cache'))
@@ -64,6 +65,28 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
             resolve_inventory(self.e,csv='a,b\n1,2',database=self.database)
         with self.assertRaisesRegex(ValueError,'exactly one'):
             resolve_inventory(self.e,csv=text,set_number='42',database=self.database)
+
+    def test_set_keeps_its_mould_letter_and_refusals_name_the_stock(self):
+        result = self.resolve('48')
+        self.assertEqual(result['color_inventory'],[dict(part_id='3070b',color=1,quantity=2)])
+        model = self.e.create_model(color_inventory=result['color_inventory'])['model_id']
+        refused = self.e.build_step(model,0,[{'ref':'a','part_id':'3070a','color':1}])
+        self.assertEqual(refused['diagnostic']['in_stock_instead'],
+                         [{'part_id':'3070b','color':1,'remaining':2,'relation':'mould_variant'}])
+        # Another colour or an unrelated part is not offered.
+        other = self.e.build_step(model,0,[{'ref':'a','part_id':'3070a','color':4}])
+        self.assertNotIn('in_stock_instead',other['diagnostic'])
+        self.assertEqual(self.e.inspect_model(model)['pieces'],[])
+        self.e.seed_part(model,0,'3070b',1)
+        self.assertEqual(self.e.find_placements(model,1,'3070a',1)['in_stock_instead'],
+                         [{'part_id':'3070b','color':1,'remaining':1,'relation':'mould_variant'}])
+
+    def test_a_wheel_with_tyre_names_its_parts(self):
+        model = self.e.create_model(color_inventory=[dict(part_id='11208',color=0,quantity=1),
+                                                     dict(part_id='11209',color=0,quantity=1)])['model_id']
+        refused = self.e.build_step(model,0,[{'ref':'a','part_id':'11208c01','color':0}])
+        self.assertEqual([(r['part_id'],r['relation']) for r in refused['diagnostic']['in_stock_instead']],
+                         [('11208','component_of_assembly'),('11209','component_of_assembly')])
 
     def test_exact_stock_nested_minifig_and_aliases(self):
         result = self.resolve('42')

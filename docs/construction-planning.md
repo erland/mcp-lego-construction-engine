@@ -171,8 +171,8 @@ samma orientering finns inom 40 LDU får den som `nearby`.
 Rader som byggde på en avvisad del får `depends_on_failed_ref`.
 
 `build_step` svarar kompakt (ref, instans-ID och pose); `compact=false` ger
-även kontakter och rotationer. `find_placements` har `compact=true` som
-tillval. Med begränsat lager anger `remaining_parts` hur många delar som
+även kontakter och rotationer. `find_placements` gör likadant: `compact=false`
+ger kandidaternas kontakter, kontroller och rotationer. Med begränsat lager anger `remaining_parts` hur många delar som
 finns kvar.
 
 `on.under=true` hänger delen under en annan: `stud` räknas då över den

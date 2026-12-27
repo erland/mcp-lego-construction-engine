@@ -51,8 +51,8 @@ def register(context):
                           allow_mold_references: bool = True,
                           set_number: str | None = None, include_spares: bool = False,
                           allow_partial_inventory: bool = True,
-                          csv: Annotated[str, Field(min_length=1, max_length=MAX_CSV_CHARS)] | None = None
-                          ) -> dict[str, object]:
+                          csv: Annotated[str, Field(min_length=1, max_length=MAX_CSV_CHARS)] | None = None,
+                          include_rows: bool = True) -> dict[str, object]:
         """Turn a set number, a parts CSV or a list of part IDs into a color_inventory. Changes nothing.
 
         Give set_number; csv, the text of a Rebrickable parts list (Part,Color,Quantity
@@ -63,14 +63,18 @@ def register(context):
         inventory are allowed by default: when ready_to_create=true, pass
         color_inventory and allow_mold_references to create_model, even if
         complete=false, and report omitted_rows. Set both flags false for exact only.
-        Approximate printed parts lose their decoration.
+        Approximate printed parts lose their decoration. include_rows=false leaves
+        out the per-row evidence; omitted_rows and color_inventory remain.
         """
         owner()
-        return resolve_inventory_rows(engine, rows, set_number=set_number, csv=csv,
+        result = resolve_inventory_rows(engine, rows, set_number=set_number, csv=csv,
                                       include_spares=include_spares,
                                       allow_mold_references=allow_mold_references,
                                       allow_partial_inventory=allow_partial_inventory,
                                       database=catalog_refresh.database)
+        if not include_rows:
+            result.pop('rows', None)
+        return result
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

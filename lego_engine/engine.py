@@ -9,7 +9,7 @@ from app.connect import Pose, SpatialHash
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
 from . import (submodels, build_steps, construction_options,
-    construction_space, connector_requirements as connector_rules)
+    construction_space, inventory_alternatives, connector_requirements as connector_rules)
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
 # Keep the existing public imports from engine stable.
@@ -179,7 +179,9 @@ class Engine:
         shortage = self._inventory_rules.inventory_shortage(model, part_id, color, required)
         if shortage is None:
             return None
+        instead = inventory_alternatives.alternatives(self, model, part_id, color)
         return {**self._inventory_rules.geometry_notice(model), **self._inventory_rules.reference_fields(model, part_id), 'revision': model.revision, 'candidates': [], 'rejected': {}, 'filtered_out': 0,
+                **({'in_stock_instead': instead} if instead else {}),
                 'complete': True, 'truncated_by': None,
                 'diagnostic': 'insufficient_inventory', 'inventory': shortage}
 

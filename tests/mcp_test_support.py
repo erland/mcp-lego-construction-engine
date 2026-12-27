@@ -40,6 +40,8 @@ def mcp_scenario(test):
                 await session.initialize()
 
                 async def call(name, expect_error=None, **args):
+                    if name == 'find_placements':
+                        args.setdefault('compact', False)  # Tests read contacts and checks.
                     result = await session.call_tool(name, args)
                     if expect_error:
                         self.assertTrue(result.isError, name)

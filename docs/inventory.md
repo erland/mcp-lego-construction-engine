@@ -88,7 +88,14 @@ katalogen ger just den delen det designnumret (3005), eller numret med
 formbokstaven borttagen (3062b har design 3062). Raden märks då med
 `design_number_evidence`.
 
-Ange exakt en av `rows`, `set_number` eller `csv`. Setuppslaget använder senaste
+Ange exakt en av `rows`, `set_number` eller `csv`. `include_rows=false`
+utelämnar underlaget per rad.
+
+Delar två formbokstäver samma designnummer behåller setimporten den bokstav
+setet anger (3070b, inte 3070a). Saknas en del i lagret vid `build_step` eller
+`find_placements` namnger `in_stock_instead` vad som finns i samma färg: en
+annan formvariant, en ungefärlig rad för samma nummer eller geometri, eller
+beståndsdelarna i en sammansatt del. Inget byts automatiskt. Setuppslaget använder senaste
 lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
 antal per Rebrickable-del/färg och använder samma LDraw-identitets- och
 färgregler som CSV-elementuppslag. Lösta kanoniska alias summeras per färg

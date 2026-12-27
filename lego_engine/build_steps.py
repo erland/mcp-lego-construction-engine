@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
 from . import construction_space, step_placement
+from .inventory_alternatives import alternatives
 from .model_state import Piece
 from .part_transform import LDU
 
@@ -232,8 +233,9 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
             key = engine._inventory_rules.stock_key(model, row.part_id, row.color)
             remaining = stock.get(key, 0) - used[key]
             if remaining < 1:
+                instead = alternatives(engine, model, row.part_id, row.color)
                 fail(name, 'insufficient_inventory', **engine._stock_fields(key),
-                     required=1, remaining=remaining)
+                     required=1, remaining=remaining, **({'in_stock_instead': instead} if instead else {}))
                 continue
         region = construction_space.prepare(model,row.construction_region)
         if violation := construction_space.check(engine,model,row.part_id,pose,region):
