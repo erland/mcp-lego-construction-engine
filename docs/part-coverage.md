@@ -91,14 +91,17 @@ Klickgångjärn i `Hinge` använder FormBlocks kompatibla gångjärnshalvor och 
 ## Technic-axelhål och pinnar
 
 `technic_primitives.py` läser axelhål som LDraw ritar med fyra kvartständer
-eller med omkretsen av ett förminskat hål (vinkelknutar, flera kugghjul, runda
-2×2-klossar), och friktionspinnarna av typ 2 (61332, 42924) utifrån deras
+eller med omkretsen av ett förminskat eller rundat hål (vinkelknutar, flera
+kugghjul, runda 2×2-klossar och -plattor), och friktionspinnarna av typ 2 (61332, 42924) utifrån deras
 ändkragar. Delar som FormBlocks redan läser får inget tillagt. Halvpinnen 61184
 saknar pinnritning och har ett noterat fäste. Däcket 61481 får sitt säte från
 fälgen det sitter på i LDraws färdiga hjul. När en axel
 sitter exakt i ett hål bortser kollisionskontrollen från det material som
 voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Kuggarnas
 ingrepp och rörelse kontrolleras inte.
+En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst längs
+stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
+`bar_hole_contact`). Stången ska gå igenom hela hålet.
 49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
 gjutningar 18352 och 48496.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.

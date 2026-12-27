@@ -61,11 +61,8 @@ class CatalogCategoriesTest(unittest.TestCase):
     def test_admission_does_not_invent_contacts(self):
         m = self.mechanics
         self.assertEqual(m.catalog_part('10178').category, 'Rock')
-        self.assertFalse(m.capabilities('10178'))
-        report = analyze_coverage(m, [dict(source='ldraw', id='10178', quantity=1)])
-        self.assertEqual(report['parts'][0]['status'], 'no_supported_connections')
-        with self.assertRaisesRegex(ValueError, 'Unsupported parts'):
-            Engine(m).create_model(allowed_parts=['10178'])
+        # The stepped rock has no studs or sockets, only the axle hole it draws.
+        self.assertEqual(m.capabilities('10178'), ('axle_hole',))
         # Unrelated unsupported categories remain outside the scope.
         self.assertIsNone(m.catalog_part('86210'))
         self.assertIsNone(m.catalog_part('2421'))

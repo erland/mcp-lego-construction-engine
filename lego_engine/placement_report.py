@@ -14,6 +14,7 @@ def checks(connection_types):
             'wheel_pin_contact': 'verified' if 'wheel_pin' in connection_types else 'not_applicable',
             'tyre_seat_contact': 'verified' if 'tyre_seat' in connection_types else 'not_applicable',
             'bar_socket_contact': 'verified' if 'bar_socket' in connection_types else 'not_applicable',
+            'bar_hole_contact': 'verified' if 'bar_hole' in connection_types else 'not_applicable',
             'clip_contact': 'verified' if 'clip' in connection_types else 'not_applicable',
             'minifig_neck_contact': 'verified' if 'minifig_neck' in connection_types else 'not_applicable',
             'minifig_hip_contact': 'verified' if 'minifig_hip' in connection_types else 'not_applicable',
