@@ -25,7 +25,7 @@ export function createView(canvas, {say, scene, pieces, front}) {
       if (!gl_FrontFacing) n = -n;
       float light = 0.48 + 0.43 * max(0.0, dot(n, normalize(vec3(0.5, 1.0, 0.65))))
                          + 0.09 * max(0.0, dot(n, normalize(vec3(-0.9, 0.25, -0.5))));
-      // 1 is a proposed or moving part (cyan), 2 the marked part (orange, opaque).
+      // 1 is a part that moves or turns with another (cyan), 2 the proposed or marked part (orange, opaque).
       bool marked = ghost > 1.5;
       vec3 c = marked ? mix(vColor, vec3(1.0, 0.62, 0.0), 0.8) : mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
       vec3 shade = c * light;
@@ -108,7 +108,7 @@ export function createView(canvas, {say, scene, pieces, front}) {
     solid.forEach(([instance, style]) => draw(instance, style));
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    faded.forEach(instance => draw(instance, true));
+    faded.forEach(([instance, style]) => draw(instance, style));
   }
   // Draw one part into a corner of the view and copy it out before the next paint.
   function thumbnail(mesh, target) {

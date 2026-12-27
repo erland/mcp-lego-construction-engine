@@ -46,8 +46,9 @@ import {createInput} from "./builder/input.js";
     const style = piece => piece.id === state.marked ? 2
       : piece.id === state.jointOn || !state.jointOn && !alone.checked && state.carried.includes(piece.id);
     const shifted = part => ({...part, offset: add(part.offset, state.drag.delta)});
-    const faded = shown.filter(lifted).map(shifted);
-    if (state.ghost) faded.push(state.drag?.ghost ? shifted(state.ghost) : state.ghost);
+    // The part being placed is shown as a marked one is.
+    const faded = shown.filter(lifted).map(piece => [shifted(piece), style(piece)]);
+    if (state.ghost) faded.push([state.drag?.ghost ? shifted(state.ghost) : state.ghost, 2]);
     return {solid: shown.filter(piece => !lifted(piece)).map(piece => [piece, style(piece)]), faded};
   }
   const view = createView(canvas, {say, scene, pieces: () => state.pieces, front: () => state.front});
