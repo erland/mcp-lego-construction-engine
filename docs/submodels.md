@@ -51,7 +51,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    Även om utkastets första del inte själv vidrör huvudmodellen kan en
    senare del skapa den externa kontakten. En kollision i en annan
    del än monteringsankaret stoppar hela kandidaten.
-5. `preview_placements` visar den kompletta kandidaten. `add_part`
+5. `preview_changes` (med `placement_ids`) visar den kompletta kandidaten. `add_part`
    kontrollerar båda revisionerna, lager och mekanik igen före atomär
    montering. Sökning är begränsad (max 32 delar, 4096 förslag,
    64 kontrollerade transformationer, 16 svar) och rapporterar om den
@@ -68,7 +68,7 @@ samma fysiska ID måste överensstämma mellan källa och mål.
 
 Använd det monterade `submodel_id` från `add_part` eller
 `inspect_model`, inte det ursprungliga utkastets modell-ID.
-`transform_submodel` använder samma semantiska ram, kvartsvarv,
+`transform_parts` med `submodel_id` och `transform` använder samma semantiska ram, kvartsvarv,
 LDU-translation och studförflyttning som `transform_parts`. Standardpivot
 är centrum för den kombinerade geometriska begränsningsboxen, beräknad
 från alla medlemmars lokala bounds i första medlemmens koordinatsystem,
@@ -116,7 +116,7 @@ Exempel:
 }
 ```
 
-`preview_submodel_transform` visar den validerade slutgeometrin med
+`preview_changes` med `submodel_id` och `transform` visar den validerade slutgeometrin med
 gruppen markerad. En ogiltig begäran returnerar diagnostik, inte en
 felaktig bild eller delvis uppdaterad modell.
 Förflyttning inkluderar alla undergrupper och behåller grupp-ID, instans-ID, lager, interna relativa

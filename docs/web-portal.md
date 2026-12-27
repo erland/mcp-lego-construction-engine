@@ -275,7 +275,7 @@ enskild avvisad placering.
 
 En monterad delmodell är **inte** ett separat muterbart modell-ID.
 Ändra dess faktiska delar med huvudmodellens ID, aktuella revision och
-instans-ID:n från inspektionen. Använd `transform_submodel` för gruppen som
+instans-ID:n från inspektionen. Använd `transform_parts` med `submodel_id` för gruppen som
 helhet. Gruppvyn återger även historiska grupper vars källutkast har
 raderats; vid kopplingsmarkeringar används hela huvudmodellens
 kopplingsindex, även när övriga delar inte syns i bilden.

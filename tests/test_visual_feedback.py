@@ -69,7 +69,7 @@ class VisualMcpTest(unittest.TestCase):
                 options=await call('find_placements',**ref,expected_revision=2,part_id='3024',color=36,
                                    position_ldu=[10,-8,10],quarter_turns=[0])
                 pose=options['candidates'][0]
-                candidate=await call('preview_placements',**ref,expected_revision=2,
+                candidate=await call('preview_changes',**ref,expected_revision=2,
                    placement_ids=[pose['placement_id']],views=['top','front'],
                    selection={'hide_instance_ids':[anchor],'show_connectors':True})
                 metadata=json.loads(candidate[0].text)
@@ -110,7 +110,7 @@ class VisualMcpTest(unittest.TestCase):
                 self.assertIn('collision',bad['reasons'])
                 transforms=[[{'instance_id':part,'translate_frame_ldu':[-20,0,0]}],
                             [{'instance_id':part,'translate_frame_ldu':[0,30,0]}]]
-                response=await call('preview_transforms',**args,alternatives=transforms,views=['top'])
+                response=await call('preview_changes',**args,alternatives=transforms,views=['top'])
                 meta=json.loads(response[0].text)
                 self.assertEqual([a['rendered'] for a in meta['alternatives']],[True,False])
                 dry=await call('transform_parts',**args,changes=transforms[0],dry_run=True)

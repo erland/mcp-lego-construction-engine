@@ -165,7 +165,7 @@ def search(engine, model_id, model, part, placement, limit, budget, owner):
     if len(candidates) > limit:
         truncation.add('result_limit')
     candidates = candidates[:limit]
-    # Only returned candidates become usable by add_part/preview_placements.
+    # Only returned candidates become usable by add_part/preview_changes.
     # No revision, model state or stock changes, and no losing alternatives retained.
     model.candidates.update({r['placement_id']:sink[r['placement_id']] for r in candidates})
     reasons = [reason for reason in ('catalog_budget','part_budget','proposal_budget','pose_budget','result_limit')

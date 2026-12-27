@@ -73,19 +73,6 @@ class FlexiblePlacementTest(unittest.TestCase):
         self.assertEqual(r['candidates'][0]['position_ldu'],(0,0,-80))
         self.assertEqual(r['candidates'][0]['position_distance_ldu'],0)
 
-    def test_four_parts_without_exact_heights(self):
-        rows = [dict(ref=str(i),part={'part_id':p,'color':c},placement={
-            'anchor_id':self.a,'position_ldu':[x,None,z],'quarter_turns':[turn]})
-            for i,(p,c,x,z,turn) in enumerate([
-                ('71752',19,0,-80,0),('2412b',36,0,-50,0),
-                ('3710',368,-50,0,1),('3710',368,50,0,1)])]
-        r = self.e.find_build_steps(self.m,1,rows,limit=1)
-        self.assertTrue(r['alternatives'],r)
-        parts = r['alternatives'][0]['parts']
-        self.assertEqual([x['position_ldu'] for x in parts],
-                         [(0,0,-80),(0,8,-50),(-50,8,0),(50,8,0)])
-        self.assertTrue(self.e.build_step(self.m,1,parts,dry_run=False)['valid'])
-
     def test_invalid_positions(self):
         for value in ((None,None,None),(0,None),(0,float('nan'),0)):
             with self.subTest(value=value), self.assertRaises(ValueError):

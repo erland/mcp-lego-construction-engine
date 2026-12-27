@@ -81,22 +81,8 @@ def register(context):
                 **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
         return preview_response(info, [data])
 
-    @server.tool(structured_output=False, meta=tool_meta,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=False))
-    def preview_placements(model_id: str, expected_revision: int,
-                           placement_ids: Annotated[list[str], Field(min_length=1, max_length=4)],
-                           views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
-                           highlight_new_parts: bool = True,
-                           dim_existing_parts: bool = True,
-                           selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
-        """Compare up to four placement IDs from a search before mounting one.
-
-        One numbered contact sheet per view (default isometric, at most two), same
-        camera and scale. New parts are pink and existing ones gray unless disabled.
-        Mount the chosen ID with add_part.
-        Returns JSON metadata (image_count), then PNG items (content/content_items).
-        """
+    def placements(model_id, expected_revision, placement_ids, views, highlight_new_parts,
+                   dim_existing_parts, selection):
         base, alternatives = engine.placement_preview_snapshot(
             model_id, expected_revision, placement_ids, owner=owner())
         requested = views or ['isometric']
@@ -130,20 +116,7 @@ def register(context):
                            for i, (view, data) in enumerate(images.items())]}
         return preview_response(info, images.values())
 
-    @server.tool(structured_output=False, meta=tool_meta,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=False))
-    def preview_transforms(model_id: str, expected_revision: int,
-                           alternatives: Annotated[list[Annotated[list[PartTransform],Field(min_length=1,max_length=MAX_CHANGES)]],
-                                                   Field(min_length=1,max_length=4)],
-                           views: Annotated[list[ModelView],Field(min_length=1,max_length=2)] | None = None
-                           ) -> list[TextContent | ImageContent]:
-        """Compare up to four independent dry-run transform requests. Only validated
-        final poses are rendered; invalid/ambiguous alternatives retain diagnostics.
-        Images share framing and labels use the original alternative number. Changed
-        instances are highlighted; no revision, inventory or candidate is changed.
-        Returns JSON metadata (image_count), then PNG items (content/content_items).
-        """
+    def transforms(model_id, expected_revision, alternatives, views):
         base, results = engine.transform_preview_snapshot(model_id,expected_revision,alternatives,owner=owner())
         reference = base['reference_frame']
         requested = views or ['isometric']
@@ -170,22 +143,7 @@ def register(context):
                               for i,(v,r) in enumerate(zip(requested,resolved))]
         return preview_response(info, images.values())
 
-    @server.tool(structured_output=False, meta=tool_meta,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=False))
-    def preview_submodel_transform(model_id: str, expected_revision: int, submodel_id: str,
-                                   transform: SubmodelTransform,
-                                   views: Annotated[list[ModelView], Field(min_length=1,max_length=2)] | None = None
-                                   ) -> list[TextContent | ImageContent]:
-        """Preview a validated rigid group correction with the whole group highlighted.
-
-        Invalid transforms return diagnostics without an image; no changes
-        are committed. For rejected rotations inspect result.suggested_transform
-        or result.suggested_alternatives and preview a selected exact request.
-        For successful snap replay result.resolved_transform or submit the
-        same transform at the same revision.
-        Returns JSON metadata (image_count), then PNG items (content/content_items).
-        """
+    def submodel(model_id, expected_revision, submodel_id, transform, views):
         result,snapshot = engine.submodel_transform_preview_snapshot(
             model_id,expected_revision,submodel_id,transform,owner=owner())
         info = {'model_id':model_id,'revision':expected_revision,'visual_preview_only':True,
@@ -208,6 +166,48 @@ def register(context):
                                'height':struct.unpack_from('>I',images[r],20)[0]}
                               for i,(v,r) in enumerate(zip(requested,resolved))]
         return preview_response(info, images.values())
+
+    @server.tool(structured_output=False, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
+    def preview_changes(model_id: str, expected_revision: int,
+                        placement_ids: Annotated[list[str], Field(min_length=1, max_length=4)] | None = None,
+                        alternatives: Annotated[list[Annotated[list[PartTransform],
+                            Field(min_length=1,max_length=MAX_CHANGES)]], Field(min_length=1,max_length=4)] | None = None,
+                        submodel_id: str | None = None,
+                        transform: SubmodelTransform | None = None,
+                        views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
+                        highlight_new_parts: bool = True,
+                        dim_existing_parts: bool = True,
+                        selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
+        """Picture proposed changes before committing them; nothing is changed.
+
+        Give exactly one of:
+        - placement_ids: up to four search results (also pair_id or submodel
+          placements), numbered on one sheet per view; mount one with add_part.
+          New parts are pink and existing ones gray unless highlight_new_parts or
+          dim_existing_parts is false; selection adds highlights and markers.
+        - alternatives: up to four independent lists of transform_parts changes.
+          Only valid ones are drawn; others keep their diagnostics and number.
+        - submodel_id with transform: one transform_submodel request. A rejected
+          rotation returns result.suggested_transform or suggested_alternatives;
+          a successful snap returns result.resolved_transform.
+        At most two views (default isometric), same camera and scale.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
+        """
+        group = submodel_id is not None or transform is not None
+        if sum((placement_ids is not None, alternatives is not None, group)) != 1:
+            raise ValueError('Give exactly one of placement_ids, alternatives, or submodel_id with transform')
+        if placement_ids is not None:
+            return placements(model_id, expected_revision, placement_ids, views,
+                              highlight_new_parts, dim_existing_parts, selection)
+        if selection is not None or not highlight_new_parts or not dim_existing_parts:
+            raise ValueError('selection, highlight_new_parts and dim_existing_parts apply to placement_ids only')
+        if alternatives is not None:
+            return transforms(model_id, expected_revision, alternatives, views)
+        if submodel_id is None or transform is None:
+            raise ValueError('submodel_id and transform go together')
+        return submodel(model_id, expected_revision, submodel_id, transform, views)
 
     @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

@@ -90,7 +90,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
                             quarter_turns=[1,3], limit=4, **ref)
         self.assertEqual({p['quarter_turns'] for p in panels['candidates']}, {1,3})
         ids = [p['placement_id'] for p in panels['candidates']]
-        comparison = await session.call_tool('preview_placements', {**ref,
+        comparison = await session.call_tool('preview_changes', {**ref,
             'expected_revision':revision, 'placement_ids':ids, 'views':['isometric','top']})
         self.assertFalse(comparison.isError, comparison.content)
         info = json.loads(comparison.content[0].text)
@@ -124,7 +124,7 @@ class BodyworkMCPTest(MCPScenarioTestCase):
         wrong = await call('find_symmetric_placements', **{**pair_args, 'positive_anchor_id':front})
         self.assertFalse(wrong['candidates'])
         self.assertGreater(wrong['rejected'].get('no_free_anchor_contact', 0), 0)
-        preview = await session.call_tool('preview_placements', {**ref, 'expected_revision':revision,
+        preview = await session.call_tool('preview_changes', {**ref, 'expected_revision':revision,
                                                                 'placement_ids':[pair['pair_id']], 'views':['top']})
         self.assertFalse(preview.isError, preview.content)
         self.assertEqual(json.loads(preview.content[0].text)['candidates'][0]['kind'], 'pair')

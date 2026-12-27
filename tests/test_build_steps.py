@@ -219,12 +219,6 @@ class BuildOnStudTest(unittest.TestCase):
         self.assertEqual(result['connector_kinds']['part'], ['bar'])
         self.assertNotIn('connector_kinds', self.e.find_placements(self.m, 1, '3024'))
 
-    def test_step_search_builds_on_an_earlier_exact_row(self):
-        result = self.e.find_build_steps(self.m, 0, self.stack()[:2])
-        self.assertEqual(len(result['alternatives']), 1, result)
-        parts = result['alternatives'][0]['parts']
-        self.assertTrue(self.e.build_step(self.m, 0, parts)['valid'])
-
     def test_free_studs_address_what_can_be_built_on(self):
         self.e.build_step(self.m, 0, self.stack(), dry_run=False)
         result = model_overview.free_studs(self.e, self.m, 1)

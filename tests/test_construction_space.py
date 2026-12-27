@@ -101,12 +101,8 @@ class ConstructionSpaceTest(unittest.TestCase):
         failed=e.build_step(m,3,rows,dry_run=False,owner='alice')
         self.assertEqual(failed['diagnostic']['reason'],'reserved_volume_overlap')
         self.assertEqual(e.inspect_model(m,owner='alice'),before)
-        search=e.find_build_steps(m,3,[{'ref':'good','part':{'part_id':'3024'},
-              'placement':{'anchor_id':a,'construction_region':'rear','quarter_turns':[0]}}],
-              owner='alice')
-        self.assertTrue(search['alternatives'],search)
-        parts=search['alternatives'][0]['parts']
-        self.assertEqual(parts[0]['construction_region'],'rear')
+        parts=[{'ref':'good','part_id':'3024','position_ldu':ALLOWED,
+                'anchor_id':a,'construction_region':'rear'}]
         result=e.build_step(m,3,parts,dry_run=False,owner='alice')
         instance=result['parts'][0]['instance_id']
         current=e.inspect_model(m,owner='alice')

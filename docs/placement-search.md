@@ -71,7 +71,7 @@ för att begränsa den negativa delens position (t.ex. 10 LDU inåt från sitt a
 innan motorn speglar den. Uppfyllda villkor redovisas per par. Varje kandidat
 anger vilket ankare respektive del måste ha kontakt med samt verifierade kontakter.
 Båda delarna valideras tillsammans mot hela modellen; samma revisionsbundna
-`pair_id`, lagerkontroll, `preview_placements` och `add_part` (med `pair_id`) används.
+`pair_id`, lagerkontroll, `preview_changes` och `add_part` (med `pair_id`) används.
 Det äldre ankarlokala läget med `mirror_axis` (standard x) är oförändrat.
 
 Motorn härleder delens möjliga spegelaxlar från hörnpunkterna i komplett LDraw-geometri och använder rotationsmatriser med positiv determinant. Det intygar speglingen av hörnpunkterna. Dekorationer och hållfasthet ingår inte i kontrollen. Om ingen lokal spegelaxel kan härledas returneras `no_verified_local_mirror_axis` med `complete: false`.
@@ -91,7 +91,7 @@ kandidater men flyttar inga delar. Samma ram är en no-op.
 `bounds_frame_ldu` och `quarter_turns_frame` (0–3 relativt ramens LDraw-nollorientering,
 lokalt +X=höger, +Y=nedåt, +Z=bakåt). De kombineras med tidigare filter före
 kontrollbudgeten. `inspect_model` och kandidatresultat visar båda koordinatsystemen.
-`preview_model` och `preview_placements` visar R/U/F (röd/grön/blå)
+`preview_model` och `preview_changes` visar R/U/F (röd/grön/blå)
 och accepterar dessutom front/back/right/left/above/below som kamerariktningar.
 Råa LDraw-vyer fungerar oförändrat; semantiska kameravyer byter riktning, inte
 automatisk kamerarullning. Ramen ändrar inte den mekaniska validatorn.

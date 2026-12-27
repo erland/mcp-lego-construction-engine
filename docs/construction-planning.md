@@ -98,7 +98,7 @@ preferenser som singelsökningen.
 
 Resultatet innehåller verifierade del-/färgkombinationer, poser,
 kontakter, kvarvarande antal, placerings-ID:n och sökdiagnostik.
-Använd `preview_placements` för bild eller `add_part` för att montera
+Använd `preview_changes` för bild eller `add_part` för att montera
 ett valt placerings-ID vid samma revision (lager och pose kontrolleras
 på nytt); exakta poser kan också användas i `build_step`. Sökningen
 ändrar inte modellen eller lagret.
