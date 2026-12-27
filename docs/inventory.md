@@ -91,10 +91,11 @@ formbokstaven borttagen (3062b har design 3062). Raden märks då med
 Ange exakt en av `rows`, `set_number` eller `csv`. `include_rows=false`
 utelämnar underlaget per rad.
 
-Delar två formbokstäver samma designnummer behåller setimporten den bokstav
+Delar två formvarianter samma designnummer behåller setimporten den bokstav
 setet anger (3070b, inte 3070a). Saknas en del i lagret vid `build_step` eller
 `find_placements` namnger `in_stock_instead` vad som finns i samma färg: en
-annan formvariant, en ungefärlig rad för samma nummer eller geometri, eller
+formvariant eller en alternativdel enligt Rebrickables relationsfil
+(`part_relationships`, typ M och A), en ungefärlig rad för samma nummer eller geometri, eller
 beståndsdelarna i en sammansatt del. Inget byts automatiskt. Setuppslaget använder senaste
 lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
 antal per Rebrickable-del/färg och använder samma LDraw-identitets- och

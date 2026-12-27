@@ -2,9 +2,10 @@
 import re
 
 from .assembly_inventory import direct_refs
+from .element_catalog import related_parts
 
 MAX_ALTERNATIVES = 6
-VARIANT_LETTER = re.compile(r'(?<=[0-9])[a-z]$')
+RELATIONS = {'M': 'mould_variant', 'A': 'alternate_part'}
 
 
 def _number(model, part_id):
@@ -20,7 +21,9 @@ def alternatives(engine, model, part_id, color):
     used = engine._inventory_rules.usage(model, model.pieces)
     left = {key: quantity - used[key] for key, quantity in stock.items() if quantity > used[key]}
     wanted = engine.mechanics.canonical_part_id(part_id) if engine.mechanics.native_part(part_id) else part_id
-    mould = VARIANT_LETTER.sub('', wanted)
+    related = {}
+    for neighbours in related_parts([part_id, wanted]).values():
+        related.update(neighbours)
     found = []
     for (other, other_color), remaining in sorted(left.items()):
         if other_color != color or other == part_id:
@@ -29,8 +32,8 @@ def alternatives(engine, model, part_id, color):
         reference = model.mold_references.get(other, {})
         if number in (part_id, wanted):
             relation = 'same_number'
-        elif VARIANT_LETTER.sub('', number) == mould:
-            relation = 'mould_variant'
+        elif number in related:
+            relation = RELATIONS[related[number]]
         elif wanted in (reference.get('ldraw_id'), *reference.get('legacy_ldraw_targets', ())):
             relation = 'approximated_by_this_geometry'
         else:

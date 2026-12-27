@@ -40,7 +40,7 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
             elements=[('100','alpha',1,'3023'),('101','alpha',2,'3023'),
                       ('102','beta',1,'3023'),('103','alpha',3,'3023'),('104','alpha',4,'3023'),('105','alpha',4,'3020'),
                       ('106','3005',1,'3005'),('107','3070b',1,'3070')],
-            part_relationships=[('M','67688','4488')])
+            part_relationships=[('M','67688','4488'),('M','3070b','3070a'),('A','3005','3024')])
         import_catalog(self.root,self.database)
         self.e = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), self.root/'cache'))
 
@@ -67,6 +67,9 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
             resolve_inventory(self.e,csv=text,set_number='42',database=self.database)
 
     def test_set_keeps_its_mould_letter_and_refusals_name_the_stock(self):
+        catalog = patch.dict(os.environ,{'REBRICKABLE_CATALOG_PATH':str(self.database)})
+        catalog.start()
+        self.addCleanup(catalog.stop)
         result = self.resolve('48')
         self.assertEqual(result['color_inventory'],[dict(part_id='3070b',color=1,quantity=2)])
         model = self.e.create_model(color_inventory=result['color_inventory'])['model_id']
@@ -80,6 +83,15 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
         self.e.seed_part(model,0,'3070b',1)
         self.assertEqual(self.e.find_placements(model,1,'3070a',1)['in_stock_instead'],
                          [{'part_id':'3070b','color':1,'remaining':1,'relation':'mould_variant'}])
+
+    def test_alternates_come_from_the_catalog_relations(self):
+        with patch.dict(os.environ,{'REBRICKABLE_CATALOG_PATH':str(self.database)}):
+            model = self.e.create_model(color_inventory=[dict(part_id='3005',color=1,quantity=1)])['model_id']
+            refused = self.e.build_step(model,0,[{'ref':'a','part_id':'3024','color':1}])
+            self.assertEqual([r['relation'] for r in refused['diagnostic']['in_stock_instead']],['alternate_part'])
+            # A shared number prefix alone relates nothing.
+            other = self.e.build_step(model,0,[{'ref':'a','part_id':'3004','color':1}])
+            self.assertNotIn('in_stock_instead',other['diagnostic'])
 
     def test_a_wheel_with_tyre_names_its_parts(self):
         model = self.e.create_model(color_inventory=[dict(part_id='11208',color=0,quantity=1),

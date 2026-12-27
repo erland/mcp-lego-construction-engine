@@ -22,7 +22,8 @@ def _set_rows(engine, set_number, include_spares, database):
     set_info = {k: v for k, v in inventory.items() if k not in ('rows', 'part_metadata', 'color_rows')}
     own = own_design_numbers([e['part_num'].casefold() for e in entries], database)
     results = [resolve_row(engine, InventoryReference(source='rebrickable', id=e['part_num'], quantity=e['quantity']),
-                           set_entry=e, imported_at=imported_at, own_number=e['part_num'].casefold() in own)
+                           set_entry=e, imported_at=imported_at, own_number=e['part_num'].casefold() in own,
+                           database=database)
                for e in entries]
     return results, set_info, 'not_requested', imported_at
 
