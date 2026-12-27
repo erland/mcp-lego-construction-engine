@@ -65,10 +65,15 @@ export function createParts(root, {state, call, mesh, thumbnail, run, choose}) {
   }
   function mark() {
     pressParts();
-    // Rows with their own colour need no colour choice until one of them is chosen.
-    colourSelect.hidden = !state.selected && Boolean(partList.querySelector("button[data-colour]"));
-    describe(root.querySelector("#chosen"), state.selected, colourSelect.value,
-             `Vald del: ${state.selected}, ${colourSelect.selectedOptions[0]?.textContent}`);
+    // Rows with their own colour need no colour choice for the list.
+    colourSelect.hidden = Boolean(partList.querySelector("button[data-colour]"));
+    if (!state.selected) return;
+    // The part being built with is shown, with its colour, like a marked one.
+    describe(root.querySelector("#edited"), state.selected, colourSelect.value, `Vald del: ${state.selected}`);
+    const menu = root.querySelector("#piece-colour");
+    menu.replaceChildren(...[...colourSelect.options].map(option => new Option(option.textContent, option.value)));
+    menu.value = colourSelect.value;
+    menu.disabled = colourSelect.disabled;
   }
   // Bring the colour choice up to date with the chosen part's stock.
   async function refreshColours() {
@@ -125,7 +130,7 @@ export function createParts(root, {state, call, mesh, thumbnail, run, choose}) {
     }));
     if (!parts.length) partList.textContent = "Inga delar hittades.";
     partList.scrollTop = scrolled;
-    colourSelect.hidden = !state.selected && parts.some(part => part.color !== undefined);
+    colourSelect.hidden = parts.some(part => part.color !== undefined);
     pressParts();
     paintList();
   }
