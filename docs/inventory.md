@@ -88,7 +88,21 @@ katalogen ger just den delen det designnumret (3005), eller numret med
 formbokstaven borttagen (3062b har design 3062). Raden märks då med
 `design_number_evidence`.
 
-Ange exakt en av `rows`, `set_number` eller `csv`. Setuppslaget använder senaste
+Ange exakt en av `rows`, `set_number` eller `csv`. `include_rows=false`
+utelämnar underlaget per rad.
+
+Delar två formvarianter samma designnummer behåller setimporten den bokstav
+setet anger (3070b, inte 3070a).
+
+Saknas den begärda delen i lagret byggs det med samma del i samma färg under
+annat nummer: samma nummer som ungefärlig rad, en formvariant enligt
+Rebrickables `part_relationships` (typ M) eller en rad som motorn redan ritar
+med den begärda geometrin (inte för tryckta delar). Svaret anger då
+`substituted_part` med `requested`, `used` och `relation`. Det gäller
+`build_step`, `find_placements`, `find_construction_options` med `part_id`,
+`diagnose_placement`, `find_symmetric_placements` och `replace_parts`
+(`substituted_parts`). En alternativdel (typ A) eller beståndsdelarna i en
+sammansatt del byts inte, utan namnges i `in_stock_instead`. Setuppslaget använder senaste
 lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
 antal per Rebrickable-del/färg och använder samma LDraw-identitets- och
 färgregler som CSV-elementuppslag. Lösta kanoniska alias summeras per färg

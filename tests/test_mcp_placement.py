@@ -9,6 +9,20 @@ from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 class PlacementMCPTest(MCPScenarioTestCase):
     @mcp_scenario
+    async def test_candidates_are_short_unless_asked(self, call, session, ldraw):
+        ref = {'model_id': (await call('create_model', inventory={'3020': 1, '3024': 1}))['model_id']}
+        await seed_first(call, **ref, expected_revision=0, part_id='3020')
+        args = {**ref, 'expected_revision': 1, 'part_id': '3024'}
+        short = (await session.call_tool('find_placements', args)).structuredContent['candidates'][0]
+        self.assertNotIn('contacts', short)
+        self.assertNotIn('checks', short)
+        self.assertIn('placement_id', short)
+        rows = [{'source': 'ldraw', 'id': '3024', 'color': 4, 'quantity': 1}]
+        brief = await call('resolve_inventory', rows=rows, include_rows=False)
+        self.assertNotIn('rows', brief)
+        self.assertEqual(len(brief['color_inventory']), 1)
+
+    @mcp_scenario
     async def test_placement_diagnostics(self, call, session, ldraw):
         ref = {'model_id':(await call('create_model', allowed_parts=['3020','3024']))['model_id']}
         seed = await seed_first(call, **ref, expected_revision=0, part_id='3020')

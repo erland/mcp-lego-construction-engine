@@ -4,6 +4,7 @@ from math import isfinite
 from app.connect import Pose
 from app.connect.vec import determinant, dot
 
+from .inventory_alternatives import substitute
 from . import construction_space, connector_requirements as connector_rules, search_diagnostics
 from .mechanics import ROTATIONS
 from .placement_validation import PreparedPlacementFilters, mechanical_rejection
@@ -48,9 +49,11 @@ def diagnose_placement(engine, model_id, expected_revision, part_id, color=16, *
         if frame_filter is not None and model.reference_frame is None:
             raise ValueError('Set the model reference frame before using frame filters')
         pose = Pose.from_ldraw(position_ldu,rotation_ldraw)
+        part_id, replaced = substitute(engine, model, part_id, color)
         result = {**engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id), 'revision':model.revision, 'part_id':part_id, 'color':color,
                   'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
                   **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
+                  **({'substituted_part':replaced} if replaced else {}),
                   'valid':False, 'reasons':[], 'suggestions':[]}
         if model.allowed is not None and part_id not in model.allowed:
             return {**result, 'reasons':['part_not_allowed'], 'mechanical_status':'not_checked'}

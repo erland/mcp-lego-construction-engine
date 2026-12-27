@@ -8,6 +8,7 @@ from math import isfinite, dist
 
 from app.connect import Pose
 
+from .inventory_alternatives import substitute
 from .model_state import Piece
 from . import construction_space, connector_requirements as connector_rules, search_diagnostics
 from .mechanics import ROTATIONS, ProposalKind
@@ -61,6 +62,7 @@ def find_placements(engine, model_id, expected_revision, part_id, color=16, anch
             raise ValueError('Suggestion radius must be between 0 and 80 LDU')
         search_diagnostics.validate_budget(diagnostic_limit, search_diagnostics.MAX_EXAMPLES, 'diagnostic_limit')
         samples = search_diagnostics.RejectionSamples(diagnostic_limit) if diagnostic_limit else None
+        part_id, replaced = substitute(engine, model, part_id, color)
         options = SearchOptions(
             side_studs_only=side_studs_only, placement_filter=placement_filter, anchor_intent=anchor_intent,
             frame_filter=frame_filter, constraints=constraints, preferences=preferences,
@@ -97,6 +99,8 @@ def find_placements(engine, model_id, expected_revision, part_id, color=16, anch
                 result, samples, diagnose, profile, model.reference_frame, origin)
             result['explanation']['anchor_profiles'] = search_diagnostics.anchor_profiles(
                 engine.mechanics, model, profile, anchor_id, connector_requirements)
+        if replaced:
+            result['substituted_part'] = replaced
         return result
 
 

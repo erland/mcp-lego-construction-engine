@@ -1,15 +1,15 @@
 """Exact resolution of one inventory row."""
-from .element_catalog import ldraw_color
+from .element_catalog import ldraw_color, related_parts
 from .part_references import csv_part_candidates, element_mapping, references
 
 
 def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_status=None, imported_at=None,
-                own_number=False):
+                own_number=False, database=None):
     """Resolve from the set entry, the element catalog or the reference itself."""
     out = {'input': row.model_dump(), 'status': 'unknown_id'}
     if set_entry is not None:
         return _from_csv(engine, out, row, set_entry, 'set_evidence', 'unmapped_set_color',
-                         'unresolved_set_part', imported_at)
+                         'unresolved_set_part', imported_at, own_number, database)
     if row.source == 'element' and element_rows:
         if len(element_rows) != 1:
             return {**out, 'status': 'ambiguous_id', 'element_candidates': element_rows}
@@ -22,15 +22,13 @@ def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_statu
     # LDraw names parts by design number: the catalog giving this part that
     # very number settles it where no LDraw header names Rebrickable.
     if not raw and own_number:
-        raw = references(engine.mechanics, 'design' if identifier.isdecimal() else 'ldraw', identifier)
-        if raw:
-            out['design_number_evidence'] = identifier
+        raw = _by_design_number(engine, out, identifier)
     if not raw:
         return out
     return _select_part(engine, out, row, raw, row.source, identifier, row.color)
 
 
-def _from_csv(engine, out, row, entry, field, unmapped, unresolved, imported_at):
+def _from_csv(engine, out, row, entry, field, unmapped, unresolved, imported_at, own_number=False, database=None):
     color_code, color_candidates = ldraw_color(engine.mechanics, entry)
     out[field] = {**entry, 'source': 'rebrickable_csv', 'catalog_imported_at': imported_at,
                   'ldraw_color': color_code, 'color_candidates': color_candidates}
@@ -40,11 +38,30 @@ def _from_csv(engine, out, row, entry, field, unmapped, unresolved, imported_at)
         return {**out, 'status': 'color_conflict'}
     raw, evidence, ambiguous = csv_part_candidates(engine.mechanics, entry)
     out[field].update(evidence)
+    # A design number shared by two moulds can lead to the other one: the set
+    # names 3070b, and design 3070 is the file 3070a.
+    number = entry['part_num'].casefold()
+    if (own_number and raw and number not in raw and not evidence['rebrickable_ldraw_references']
+            and all(kind == 'M' for kind in _relations(number, raw, database))
+            and (own := _by_design_number(engine, out, number))):
+        raw, ambiguous = own, False
     if ambiguous:
         return {**out, 'status': 'ambiguous_id', 'candidates': raw}
     if not raw:
         return {**out, 'status': unresolved}
     return _select_part(engine, out, row, raw, 'rebrickable', entry['part_num'], color_code)
+
+
+def _relations(number, parts, database):
+    related = related_parts([number], database)[number]
+    return [related.get(part) for part in parts]
+
+
+def _by_design_number(engine, out, identifier):
+    raw = references(engine.mechanics, 'design' if identifier.isdecimal() else 'ldraw', identifier)
+    if raw:
+        out['design_number_evidence'] = identifier
+    return raw
 
 
 def _from_element_mapping(engine, out, row, identifier, catalog_status):

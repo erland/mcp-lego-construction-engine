@@ -48,7 +48,7 @@ def register(context):
                         suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
                         connector_requirements: ConnectorRequirements | None = None,
                         diagnostic_limit: Annotated[int, Field(strict=True, ge=0, le=6)] = 0,
-                        compact: bool = False) -> dict[str, object]:
+                        compact: bool = True) -> dict[str, object]:
         """Search checked placements for one part; add_part mounts a returned placement_id.
 
         To put a part on a known stud, build_step with on is simpler. Hard filters
@@ -64,7 +64,8 @@ def register(context):
         from inspect_model(include_connectors=true) and preview_part(show_connectors=true).
         An empty exact-origin search may return suggestions to search again.
         diagnostic_limit adds examples of rejected poses. complete=false means a limit
-        was reached, not that no placement exists. compact=true shortens candidates.
+        was reached, not that no placement exists. compact=false adds contacts, checks
+        and rotations to candidates.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):

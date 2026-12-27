@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from app.connect import Pose
 
+from .inventory_alternatives import substitute
 from . import joint_edit, submodels, submodel_transform, swing
 from .part_transform import MAX_CHANGES, SnapTransform
 from . import construction_space
@@ -84,11 +85,16 @@ def replace_parts(engine, model_id, expected_revision, changes, *, dry_run=False
         by_id = {p.id:p for p in model.pieces}
         if any(instance not in by_id for instance in ids):
             raise ValueError('Unknown replacement instance')
-        edits = {}
+        edits, substituted = {}, []
         for change in changes:
             old = by_id[change.instance_id]
             part_id = old.part_id if change.part_id is None else change.part_id
             color = old.color if change.color is None else change.color
+            if change.part_id is not None and engine._inventory_rules.stock(model) is not None:
+                part_id, replaced = substitute(engine, model, part_id, color, used=engine._inventory_rules.usage(
+                    model, (edits.get(p.id, p) for p in model.pieces if p.id != old.id)))
+                if replaced:
+                    substituted.append({'instance_id': old.id, **replaced})
             engine._inventory_rules.part(model, part_id, color)
             if (part_id, color) != (old.part_id, old.color):
                 edits[old.id] = replace(old, part_id=part_id, color=color)
@@ -103,6 +109,8 @@ def replace_parts(engine, model_id, expected_revision, changes, *, dry_run=False
                             'changes':[], 'diagnostic':{'reason':'insufficient_inventory',
                             **engine._inventory_rules.stock_fields(key), 'required_total':count, 'available_total':available}}
         result, rebuilt, trial = evaluate_edits(engine, model, edits, replacement=True)
+        if substituted:
+            result['substituted_parts'] = substituted
         if not result['valid'] or dry_run or not result['changes']:
             return result
         model.transform_undo = engine._registry.piece_rows(model.pieces)

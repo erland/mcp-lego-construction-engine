@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from app.connect import SpatialHash
 
+from .inventory_alternatives import substitute
 from .model_state import Piece
 from . import construction_space
 from .symmetry import AXES, EPSILON, mesh_mirror_axes, mirror_pose
@@ -17,6 +18,7 @@ def find_symmetric_placements(engine, model_id, expected_revision, part_id, anch
                               color=16, limit=8, positive_anchor_id=None, mirror_plane_frame=None, negative_constraints=None, owner=None):
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
+        part_id, replaced = substitute(engine, model, part_id, color, 2)
         engine._inventory_rules.part(model, part_id, color)
         if not 1 <= limit <= 64:
             raise ValueError('Limit must be between 1 and 64')
@@ -120,7 +122,8 @@ def find_symmetric_placements(engine, model_id, expected_revision, part_id, anch
             ]})
             if constraint_result is not None:
                 candidates[-1]['negative_constraints'] = constraint_result
-        return {**engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id),
+        return {**({'substituted_part': replaced} if replaced else {}),
+                **engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id),
             'revision': model.revision, 'candidates': candidates, 'rejected': dict(rejected),
                 'complete': not budget_reached and len(found) <= limit,
                 'truncated_by': 'pair_budget' if budget_reached else 'result_limit' if len(found) > limit else None,

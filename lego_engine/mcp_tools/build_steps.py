@@ -46,6 +46,8 @@ def register(context):
 
         A refused step lists up to eight failing rows with what blocks them and
         a free pose nearby. compact=false adds contacts and rotations.
+        A part the stock lacks is replaced by the same part under another number
+        or mould, reported as substituted_part: tell the user.
         """
         result = engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
                                    steps=steps, owner=owner())

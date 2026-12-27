@@ -41,6 +41,26 @@ def lookup_elements(identifiers, database=None):
         return {}, 'unavailable', None
 
 
+def related_parts(identifiers, database=None):
+    """Rebrickable's own mould (M) and alternate (A) neighbours of each number."""
+    identifiers = sorted(set(identifiers))
+    found = {identifier: {} for identifier in identifiers}
+    if not identifiers:
+        return found
+    try:
+        with closing(sqlite3.connect(catalog_path(database).resolve().as_uri()+'?mode=ro', uri=True)) as db:
+            if db.execute('PRAGMA user_version').fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+                return found
+            for child, parent, kind in db.execute(
+                    "SELECT child_part_num,parent_part_num,rel_type FROM part_relationships WHERE rel_type IN ('A','M')"):
+                for one, other in ((child.casefold(), parent.casefold()), (parent.casefold(), child.casefold())):
+                    if one in found and found[one].get(other) != 'M':
+                        found[one][other] = kind
+    except sqlite3.Error:
+        pass  # No catalog: nothing is related.
+    return found
+
+
 def own_design_numbers(identifiers, database=None):
     """Which Rebrickable part numbers carry a LEGO design number of that same part.
 
