@@ -175,6 +175,16 @@ Rader som byggde på en avvisad del får `depends_on_failed_ref`.
 ger kandidaternas kontakter, kontroller och rotationer. Med begränsat lager anger `remaining_parts` hur många delar som
 finns kvar.
 
+`on.connector` bygger på en namngiven koppling i stället för en knopp:
+sidoknopp, klämma, stång, pinne eller hål, med ID från
+`inspect_model(include_connectors=true)` eller `preview_part(show_connectors=true)`.
+`angle_deg` vrider den nya delen kring kopplingen (högerhandsregeln; 0 vänder
+delens ovansida uppåt, eller dess framsida när kopplingen går längs delens
+höjdled), utan vinkel prövas kvartsvarven. `own_connector` väljer den egna
+kopplingen och `offset_ldu` flyttar längs kopplingen från utgångsläget (mitt
+för mitt, eller stången i botten av en hylsa). Svaret anger valet i `seat`.
+Ett avslag anger `free_angle_deg` när en annan vinkel (15° steg) går.
+
 `on.under=true` hänger delen under en annan: `stud` räknas då över den
 delens knopphål på undersidan (även rörlägen mellan knopparna, i halva steg)
 och `own_stud` över den nya delens knoppar.

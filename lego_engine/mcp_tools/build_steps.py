@@ -34,6 +34,11 @@ def register(context):
         "under":true hangs it below, counted over the underside sockets.
         "own_stud" picks which of the new part's own seats goes there.
         facing: forward|back|left|right turns its front (a slope's low side).
+        Side studs, clips, bars, pins and holes: on={"ref":..., "connector":"c3"}
+        with ids from inspect_model(include_connectors=true) or
+        preview_part(show_connectors=true); angle_deg turns about it (0 is
+        upright; omitted tries the quarter turns), own_connector picks the new
+        part's own, offset_ldu slides along it. seat reports what was used.
         Otherwise position_frame_ldu [right,up,forward] or raw position_ldu,
         with quarter_turns_frame, quarter_turns or rotation_ldraw. anchor_id or
         anchor_ref requires contact with that part. The first part of an empty

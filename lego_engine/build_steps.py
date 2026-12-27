@@ -8,7 +8,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
-from . import construction_space, step_placement
+from . import connector_seat, construction_space, step_placement
 from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
@@ -27,19 +27,36 @@ StudCell = tuple[Annotated[float, Field(ge=-64, le=64, allow_inf_nan=False)],
                  Annotated[float, Field(ge=-64, le=64, allow_inf_nan=False)]]
 
 
+ConnectorAddress = Annotated[str, Field(pattern=r'^c[1-9][0-9]{0,8}$')]
+
+
 class OnStud(BaseModel):
-    """Where to build: a stud of a mounted or earlier part, as [column, row]."""
+    """Where to build on a mounted or earlier part.
+
+    A stud as [column, row], or one of its connectors: a side stud, clip, bar,
+    pin or hole, addressed as inspect_model and preview_part number them.
+    angle_deg turns the new part about that connector from upright.
+    """
     model_config = ConfigDict(extra='forbid')
     stud: StudCell = (0, 0)
     ref: LocalRef | None = None
     instance_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
     own_stud: StudCell = (0, 0)
     under: bool = False  # Hang below the part instead of building on it.
+    connector: ConnectorAddress | None = None
+    own_connector: ConnectorAddress | None = None
+    angle_deg: Annotated[float, Field(ge=-360, le=360, allow_inf_nan=False)] | None = None
+    offset_ldu: LDU | None = None  # Along the connector, such as along a bar.
 
     @model_validator(mode='after')
     def validate_request(self):
         if (self.ref is None) == (self.instance_id is None):
             raise ValueError('on needs exactly one of ref or instance_id')
+        if self.connector is None:
+            if (self.own_connector, self.angle_deg, self.offset_ldu) != (None, None, None):
+                raise ValueError('own_connector, angle_deg and offset_ldu need connector')
+        elif self.under or {'stud', 'own_stud'} & self.model_fields_set:
+            raise ValueError('Give a stud or a connector, not both')
         return self
 
 
@@ -78,6 +95,9 @@ class BuildStepPart(BaseModel):
         if sum(v is not None for v in (self.rotation_ldraw, self.quarter_turns, self.quarter_turns_frame,
                                        self.facing)) > 1:
             raise ValueError('Choose at most one rotation representation')
+        if self.on is not None and self.on.connector is not None and sum(v is not None for v in (
+                self.rotation_ldraw, self.quarter_turns, self.quarter_turns_frame, self.facing)):
+            raise ValueError('A connector sets the orientation; turn the part with angle_deg')
         if self.anchor_id is not None and self.anchor_ref is not None:
             raise ValueError('Choose anchor_id or anchor_ref')
         if self.rotation_ldraw is not None:
@@ -166,7 +186,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
     trial = SpatialHash()
     trial.extend(model.index.all())
     pieces, placed_rows, failures = [], [], []
-    substitutions = {}
+    substitutions, seated = {}, {}
     step_id = uuid4().hex
     stock = engine._inventory_rules.stock(model)
     used = engine._inventory_rules.usage(model, model.pieces) if stock is not None else None
@@ -217,13 +237,21 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
         except ValueError as exc:
             fail(name, 'invalid_part_or_color', message=str(exc))
             continue
+        seat = None
         if k:
             pose = step_placement.turned_about_up(
                 frame, repeat.center_frame_ldu, k * (4 // repeat.count), poses[row.ref])
         elif row.on is not None:
             anchor_piece = next((p for p in [*model.pieces, *pieces] if p.id == anchor), None)
             try:
-                pose = step_placement.on_stud(
+                if row.on.connector is not None:
+                    pose, seat = connector_seat.solve(
+                        engine.mechanics, frame, anchor, info_of(anchor_piece.part_id), anchor_piece.pose,
+                        engine._geometry_id(model, row.part_id), row.on.connector, trial,
+                        own_connector=row.on.own_connector, angle_deg=row.on.angle_deg,
+                        offset_ldu=row.on.offset_ldu)
+                else:
+                    pose = step_placement.on_stud(
                     frame, info_of(anchor_piece.part_id), anchor_piece.pose, info_of(row.part_id),
                     row.rotation(model.reference_frame), row.on.stud, row.on.own_stud,
                     under=row.on.under)
@@ -268,15 +296,18 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
                 reason = 'no_free_contact'
             elif anchor is not None and anchor not in contacts:
                 reason = 'required_anchor_contact_missing'
+            if seat is not None and 'reason' in seat:
+                reason = seat['reason']
             if reason:
-                details = {'position_ldu': pose.translation, 'rotation_ldraw': pose.rotation}
+                details = {'position_ldu': pose.translation, 'rotation_ldraw': pose.rotation,
+                           **({k: v for k, v in seat.items() if k != 'reason'} if seat else {})}
                 if collision != 'verified':
                     # Asked again only now, to name what is in the way.
                     engine.mechanics.check(part_id, pose, trial, evidence=evidence)
                     if blocker := (evidence.get('blocking_collision') or {}).get('instance_id'):
                         other = names().get(blocker)
                         details['blocked_by'] = {'ref': other} if other else {'instance_id': blocker}
-                if model_id is not None and len(failures) < MAX_FAILURES:
+                if model_id is not None and seat is None and len(failures) < MAX_FAILURES:
                     if free := _nearby(engine, model_id, model, pieces, trial, row, pose):
                         details['nearby'] = free
                 fail(name, reason, **details)
@@ -289,6 +320,8 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
         refs[name] = piece.id
         pieces.append(piece)
         placed_rows.append((name, piece))
+        if seat:
+            seated[name] = seat
     if failures:
         return {'valid': False, 'applied': False, 'revision': model.revision,
                 'diagnostic': failures[0], 'diagnostics': failures}, None, None
@@ -297,6 +330,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
              'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
              'contacts': [{'ref': reverse[c]} if c in reverse else {'instance_id': c} for c in sorted(p.contacts, key=lambda c: (c not in reverse, reverse.get(c, c)))],
              **({'substituted_part': substitutions[name]} if name in substitutions else {}),
+             **({'seat': seated[name]} if name in seated else {}),
              **engine._reference_fields(model, p.part_id)}
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,
