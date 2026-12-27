@@ -38,7 +38,7 @@ class WallTest(MCPScenarioTestCase):
         ids = [left['placement_id'], other['placement_id']]
         snapshot_before = await call('inspect_model', **ref)
         args = {**ref, 'expected_revision': 1, 'placement_ids': ids}
-        compare = await session.call_tool('preview_placements', {**args, 'views': ['isometric', 'top']})
+        compare = await session.call_tool('preview_changes', {**args, 'views': ['isometric', 'top']})
         self.assertFalse(compare.isError, compare.content)
         meta = json.loads(compare.content[0].text)
         self.assertEqual([x['placement_id'] for x in meta['candidates']], ids)
@@ -56,18 +56,18 @@ class WallTest(MCPScenarioTestCase):
                 self.assertTrue(np.any(pixels[:24, x:x+480] < 100))  # visible number
             self.assertFalse(np.array_equal(pixels[:, :480], pixels[:, 480:]))
         self.assertEqual(await call('inspect_model', **ref), snapshot_before)
-        await call('preview_placements', expect_error='Unknown placement', **{**args, 'placement_ids':['unknown']})
-        await call('preview_placements', expect_error='distinct placement', **{**args, 'placement_ids':[ids[0]]*2})
-        await call('preview_placements', expect_error='distinct views', **args, views=['top', 'top'])
-        await call('preview_placements', expect_error='validation error', **{**args, 'placement_ids':ids*3})
-        await call('preview_placements', expect_error='Stale revision', **{**args, 'expected_revision':0})
-        actual = await session.call_tool('preview_placements', {**args, 'highlight_new_parts':False,
+        await call('preview_changes', expect_error='Unknown placement', **{**args, 'placement_ids':['unknown']})
+        await call('preview_changes', expect_error='distinct placement', **{**args, 'placement_ids':[ids[0]]*2})
+        await call('preview_changes', expect_error='distinct views', **args, views=['top', 'top'])
+        await call('preview_changes', expect_error='validation error', **{**args, 'placement_ids':ids*3})
+        await call('preview_changes', expect_error='Stale revision', **{**args, 'expected_revision':0})
+        actual = await session.call_tool('preview_changes', {**args, 'highlight_new_parts':False,
                                                                'dim_existing_parts':False})
         self.assertFalse(actual.isError)
         self.assertNotEqual(actual.content[1].data, compare.content[1].data)
 
         first = await call('add_part', expected_revision=1, placement_id=left['placement_id'], **ref)
-        await call('preview_placements', expect_error='Unknown placement', **{**args, 'expected_revision':2})
+        await call('preview_changes', expect_error='Unknown placement', **{**args, 'expected_revision':2})
 
         await call('add_part', expect_error='Stale revision', expected_revision=1, placement_id=left['placement_id'], **ref)
         await call('add_part', expect_error='Unknown placement', expected_revision=2, placement_id=left['placement_id'], **ref)

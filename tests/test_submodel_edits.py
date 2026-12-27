@@ -235,11 +235,11 @@ class SubmodelEditMCPTest(unittest.TestCase):
                 await call('set_model_frame',model_id=parent,expected_revision=2,forward='-z',up='-y',right='+x')
                 args={'model_id':parent,'expected_revision':3,'submodel_id':group,
                       'transform':{'rotate_y_deg':180}}
-                preview=await session.call_tool('preview_submodel_transform',args)
+                preview=await session.call_tool('preview_changes',args)
                 self.assertFalse(preview.isError,preview)
                 self.assertTrue(json.loads(preview.content[0].text)['result']['valid'])
                 self.assertEqual(preview.content[1].type,'image')
-                transformed=await call('transform_submodel',**args)
+                transformed=await call('transform_parts',**args)
                 self.assertTrue(transformed['applied'],transformed)
                 detached=await call('detach_submodel',model_id=parent,expected_revision=4,submodel_id=group)
                 self.assertTrue(detached['applied'],detached)

@@ -29,7 +29,7 @@ class PreviewResponseTest(MCPScenarioTestCase):
         tools = {t.name:t for t in (await session.list_tools()).tools}
         names = {name for name in tools if name.startswith('preview_')}
         self.assertEqual(names, {'preview_model','preview_catalog_parts','preview_part',
-            'preview_placements','preview_transforms','preview_submodel_transform'})
+            'preview_changes'})
         for name in names:
             self.assertIn('content_items', tools[name].description)
             self.assertIn('image_count', tools[name].description)
@@ -46,6 +46,13 @@ class PreviewResponseTest(MCPScenarioTestCase):
         self.assert_preview(await session.call_tool('preview_catalog_parts', {'model_id':m,'query':'3024'}), 1)
         found = await call('find_placements', **ref, part_id='3024', anchor_id=anchor,
                            position_ldu=[10,-8,10], quarter_turns=[0])
-        self.assert_preview(await session.call_tool('preview_placements', {**ref,
+        self.assert_preview(await session.call_tool('preview_changes', {**ref,
             'placement_ids':[found['candidates'][0]['placement_id']], 'views':['isometric','top']}), 2)
+        picked = [found['candidates'][0]['placement_id']]
+        move = [[{'instance_id':anchor,'rotate_y_deg':90}]]
+        for wrong in ({}, {'placement_ids':picked,'alternatives':move}, {'submodel_id':'group'},
+                      {'alternatives':move,'dim_existing_parts':False}):
+            await call('preview_changes', expect_error='Error executing tool preview_changes', **ref, **wrong)
+        for wrong in ({}, {'submodel_id':'group'}, {'changes':move[0],'submodel_id':'group'}):
+            await call('transform_parts', expect_error='Give changes, or submodel_id', **ref, **wrong)
         self.assertEqual(await call('inspect_model', model_id=m), before)

@@ -127,7 +127,7 @@ strikt rotation utan explicit förskjutning söker även horisontellt, på alla
 tre ramaxlar inom 20 LDU från den begärda posen. `suggestion_search`
 redovisar om sökningen slutfördes. `suggested_transform` innehåller
 verifierade exakta ändringar inklusive använd pivot, men tillämpas aldrig
-automatiskt. Jämför `suggested_alternatives` med `preview_transforms`.
+automatiskt. Jämför `suggested_alternatives` med `preview_changes`.
 Vill du tillåta automatisk justering, ange
 `snap: {"axes":["right","up","forward"]}`. Delar med asymmetriska utskott
 kan behöva en sådan korrigering eller en explicit kopplingsbaserad pivot.

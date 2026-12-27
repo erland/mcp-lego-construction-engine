@@ -220,7 +220,7 @@ class SubmodelMCPTest(unittest.TestCase):
                     submodel_id=child,submodel_revision=2,anchor_id=anchor,source_anchor_id=seed,quarter_turns_frame=[0],limit=1)
                 self.assertEqual(opts['candidates'][0]['quarter_turns_frame'],0)
                 ident=opts['candidates'][0]['placement_id']
-                preview=await session.call_tool('preview_placements',{'model_id':parent,'expected_revision':2,'placement_ids':[ident]})
+                preview=await session.call_tool('preview_changes',{'model_id':parent,'expected_revision':2,'placement_ids':[ident]})
                 self.assertFalse(preview.isError,preview)
                 self.assertEqual(json.loads(preview.content[0].text)['candidates'][0]['kind'],'submodel')
                 mounted=await call('add_part',model_id=parent,expected_revision=2,placement_id=ident)

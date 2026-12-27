@@ -29,7 +29,7 @@ class CenteredRotationTest(MCPScenarioTestCase):
         self.assertEqual(row['previous_pivot_position_ldu'],row['pivot_position_ldu'])
         # A change in LDraw origin is necessary to keep the footprint fixed.
         self.assertEqual(row['position_ldu'][0]-old['position_ldu'][0],20)
-        preview = await session.call_tool('preview_transforms',{**args,'alternatives':[[rotate]],'views':['top']})
+        preview = await session.call_tool('preview_changes',{**args,'alternatives':[[rotate]],'views':['top']})
         self.assertFalse(preview.isError,preview.content)
         self.assertEqual(json.loads(preview.content[0].text)['alternatives'][0]['changes'],exact['changes'])
         self.assertEqual(await call('inspect_model',**args,include_geometry=True),before)

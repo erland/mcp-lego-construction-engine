@@ -50,7 +50,7 @@ def server_for(engine: Engine, oauth: GoogleOAuth | None = None, catalog_refresh
         'Before adding detail use list_free_studs (direction=down for undersides); after each section use measure_model_profile against the intended widths and preview_model. '
         'Choose parts with list_parts, preview_part or preview_catalog_parts. '
         'Only when on cannot express a position (sideways studs, bars, pins, axles, hinges): find_placements or find_construction_options, then add_part. diagnose_placement explains a refused pose. '
-        'Fixing: transform_parts, replace_parts, undo. Joints: swing_parts, set_joint_angle. Groups: create_submodel, find_submodel_placements, add_part, transform_submodel, detach_submodel. History: list_model_revisions, historical_revision, copy_model_revision, restore_model_revision. Coverage: start_coverage_analysis, get_coverage_analysis. '
+        'Fixing: transform_parts, replace_parts, undo. Joints: swing_parts, set_joint_angle. Groups: create_submodel, find_submodel_placements, add_part, transform_parts, detach_submodel. History: list_model_revisions, historical_revision, copy_model_revision, restore_model_revision. Coverage: start_coverage_analysis, get_coverage_analysis. '
         'Always pass the latest revision. With a finite inventory never switch to unlimited; report omitted and approximate parts. complete=false means a search limit, not that nothing fits. position_ldu is raw LDraw; position_frame_ldu is [right,up,forward]. '
         'Preview tools return JSON metadata followed by PNG image items (type=image); claim visual verification only after seeing them.'
     ), **settings)

@@ -86,7 +86,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
         self.assertTrue(ranged['candidates'])
         self.assertTrue(all(c['position_frame_ldu'][2] >= 0 for c in ranged['candidates']))
         for tool, parameters in [('preview_model', {'view':'front'}),
-                                 ('preview_placements', {'views':['front'], 'placement_ids':[candidate['placement_id']]})]:
+                                 ('preview_changes', {'views':['front'], 'placement_ids':[candidate['placement_id']]})]:
             response = await session.call_tool(tool, {**ref, 'expected_revision':2, **parameters})
             self.assertFalse(response.isError, response.content)
             meta = json.loads(response.content[0].text)
@@ -219,7 +219,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
         self.assertFalse(dry['applied'])
         self.assertEqual(dry['revision'],revision)
         self.assertEqual(await call('inspect_model', include_geometry=True, **ref),before)
-        check_preview = await session.call_tool('preview_placements',{**args,'placement_ids':[old_id]})
+        check_preview = await session.call_tool('preview_changes',{**args,'placement_ids':[old_id]})
         self.assertFalse(check_preview.isError) # rejected/dry run preserve candidates
         actual = await call('transform_parts', **args, changes=changes)
         self.assertTrue(actual['valid'])
@@ -344,7 +344,7 @@ class PlacementMCPTest(MCPScenarioTestCase):
         self.assertTrue(pairs['candidates'])
         self.assertTrue(all(pair['placements'][0]['position_ldu'][0] <= -30 for pair in pairs['candidates']))
         pair_id = pairs['candidates'][0]['pair_id']
-        result = await session.call_tool('preview_placements', {**ref, 'expected_revision':1, 'placement_ids':[pair_id]})
+        result = await session.call_tool('preview_changes', {**ref, 'expected_revision':1, 'placement_ids':[pair_id]})
         self.assertFalse(result.isError, result.content)
         data = json.loads(result.content[0].text)['candidates'][0]
         self.assertEqual(data['kind'], 'pair')

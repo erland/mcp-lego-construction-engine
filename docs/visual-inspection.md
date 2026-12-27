@@ -63,7 +63,7 @@ Omodifierat anrop behåller tidigare svar.
 
 ### Jämför placeringskandidater före montering
 
-`preview_placements(model_id, expected_revision, placement_ids, views=["isometric", "top"])`
+`preview_changes(model_id, expected_revision, placement_ids=[...], views=["isometric", "top"])`
 visar 1–4 redan godkända kandidater (även pair-ID från symmetrisökningen), med högst två kameravyer.
 Varje vy returneras som ett MCP PNG-bildblock med numrerade rutor à 480 × 300 pixlar och samma
 kamera, skala och utsnitt för alla alternativ. Metadata mappar rutans nummer och position till
@@ -79,7 +79,7 @@ förblir synliga även utanför fokusområdet; cyan kopplingscentrum kan visas o
 temporära kandidatmarkörer mappas till kandidatens delnummer i metadata. Inget
 temporärt ID är en monterad instans.
 
-`preview_transforms(model_id, expected_revision, alternatives, views)` jämför upp till
+`preview_changes(model_id, expected_revision, alternatives=[...], views=[...])` jämför upp till
 fyra oberoende listor med samma `PartTransform`-parametrar som `transform_parts`.
 Endast giltiga dry-run-alternativ visas, med verkliga validerade slutposer och
 markerade ändrade instanser. Ogiltiga/tvetydiga alternativ returnerar diagnostik
@@ -143,7 +143,7 @@ upp till 128 kopplingar per profil visas, med explicit truncering.
 - `preview_model` med `selection={"number_holes_of": "<instance_id>"}`
   markerar den delen och skriver hålnumren i bilden; svaret listar raderna
   i `hole_numbers`. Högst 32 hål numreras, och valet kan inte kombineras med
-  `show_connectors` eller andra markeringar. I `preview_placements` kan
+  `show_connectors` eller andra markeringar. I `preview_changes` med `placement_ids` kan
   `candidate-1` anges för den nya delen.
 - `connector_metadata` skiljer identifierad, partiell, saknad
   (`unavailable`) och ej identifierad (`not_identified`) metadata.

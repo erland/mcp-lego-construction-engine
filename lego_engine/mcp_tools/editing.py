@@ -49,32 +49,30 @@ def register(context):
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,
-                        changes: Annotated[list[PartTransform], Field(min_length=1, max_length=MAX_CHANGES)],
+                        changes: Annotated[list[PartTransform], Field(min_length=1, max_length=MAX_CHANGES)] | None = None,
+                        submodel_id: str | None = None,
+                        transform: SubmodelTransform | None = None,
                         dry_run: bool = False) -> dict[str, object]:
-        """Move or rotate mounted parts together, keeping part, colour and stock.
+        """Move or rotate mounted parts, or a whole mounted group, keeping part, colour and stock.
 
+        Give changes (parts moved together) or submodel_id with transform (the group,
+        nested groups included, as one rigid body; its id is from inspect_model).
         Needs set_model_frame. rotate_x_deg (about right), rotate_y_deg (down) and
-        rotate_z_deg (back) are quarter turns about the part's geometry centre, or
-        pivot_local_ldu in its own coordinates; then translate_frame_ldu
-        [right,up,forward] or translate_studs {right,left,forward,backward}.
-        Nothing moves beyond that unless snap={"axes":["up"],"max_distance_ldu":20}
-        allows a correction along the named axes. A failed pure rotation may return
-        suggested_transform or suggested_alternatives to replay. All poses must
-        validate or nothing changes. dry_run checks without committing; undo reverts.
+        rotate_z_deg (back) are quarter turns about the geometry centre of the part or
+        group, or pivot_local_ldu in its own coordinates (a group also takes
+        pivot_instance_id); then translate_frame_ldu [right,up,forward] or
+        translate_studs {right,left,forward,backward}. Nothing moves beyond that
+        unless snap={"axes":["up"],"max_distance_ldu":20} allows a correction along
+        the named axes. A failed pure rotation may return suggested_transform or
+        suggested_alternatives to replay or compare with preview_changes. All poses
+        must validate or nothing changes. dry_run checks without committing; undo reverts.
         """
-        return engine.transform_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
-
-    @server.tool(structured_output=True, meta=tool_meta)
-    def transform_submodel(model_id: str, expected_revision: int, submodel_id: str,
-                           transform: SubmodelTransform, dry_run: bool = False) -> dict[str, object]:
-        """Move or rotate a mounted group, nested groups included, as one rigid body.
-
-        submodel_id is from inspect_model. Rotations, translations and
-        snap work as in transform_parts; the pivot is the group's geometry centre, or
-        pivot_instance_id / pivot_local_ldu. A failed pure rotation may suggest
-        corrections to compare with preview_submodel_transform. dry_run checks
-        without committing; undo reverts.
-        """
+        if changes is not None:
+            if submodel_id is not None or transform is not None:
+                raise ValueError('Give changes, or submodel_id with transform')
+            return engine.transform_parts(model_id, expected_revision, changes, dry_run=dry_run, owner=owner())
+        if submodel_id is None or transform is None:
+            raise ValueError('Give changes, or submodel_id with transform')
         return engine.transform_submodel(model_id, expected_revision, submodel_id, transform,
                                          dry_run=dry_run, owner=owner())
 

@@ -8,7 +8,7 @@ from app.connect import Pose, SpatialHash
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import (submodels, build_steps, construction_options, step_search,
+from . import (submodels, build_steps, construction_options,
     construction_space, connector_requirements as connector_rules)
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
@@ -311,28 +311,6 @@ class Engine:
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             return construction_options.search(self, model_id, model, part, placement, limit, budget, owner)
-
-    def find_build_steps(self, model_id, expected_revision, parts, *, limit=2, budget=None, owner=None):
-        with self.lock:
-            model = self._registry.get(model_id, expected_revision, owner=owner)
-            return step_search.search(self, model_id, model, parts, limit, budget)
-
-    def build_step_preview_snapshot(self, model_id, expected_revision, alternatives, *, owner=None):
-        """Revalidate exact steps against the current revision for a detached preview."""
-        with self.lock:
-            model = self._registry.get(model_id, expected_revision, owner=owner)
-            if not 1 <= len(alternatives) <= 4:
-                raise ValueError('Provide one to four build step alternatives')
-            base = self.inspect_model(model_id, expected_revision=expected_revision, owner=owner)
-            results = []
-            for parts in alternatives:
-                result, pieces, _ = build_steps.evaluate(self, model, parts)
-                if not result['valid']:
-                    raise ValueError(f"Invalid build step: {result['diagnostic']}")
-                results.append({'kind':'build_step', 'parts':result['parts'], 'pieces':[
-                    {**r, 'ldraw_id':self._inventory_rules.catalog_part(model, p.part_id).ldraw_id}
-                    for r,p in zip(result['parts'],pieces)]})
-            return base, results
 
     def mount(self, model_id, expected_revision, placement_id, *, owner=None, include_change_summary=False):
         """Mount whatever a search returned under this ID: a part, a pair or a draft."""

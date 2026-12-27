@@ -24,7 +24,7 @@ class GroupSnapMCPTest(MCPScenarioTestCase):
         args = {'model_id':parent,'expected_revision':3,'submodel_id':group}
         before = await call('inspect_model',model_id=parent,expected_revision=3)
         rotate = {'rotate_y_deg':180}
-        rejected = await session.call_tool('preview_submodel_transform',{**args,'transform':rotate})
+        rejected = await session.call_tool('preview_changes',{**args,'transform':rotate})
         self.assertFalse(rejected.isError,rejected.content)
         meta = json.loads(rejected.content[0].text)
         self.assertEqual(meta['image_count'],0)
@@ -33,18 +33,18 @@ class GroupSnapMCPTest(MCPScenarioTestCase):
         self.assertTrue(failure['suggestion_search']['complete'])
         proposed = failure['suggested_transform']
         self.assertEqual(proposed['translate_frame_ldu'],[0,0,5])
-        preview = await session.call_tool('preview_submodel_transform',{**args,'transform':proposed})
+        preview = await session.call_tool('preview_changes',{**args,'transform':proposed})
         self.assertFalse(preview.isError,preview.content)
         self.assertEqual(preview.content[1].type,'image')
         rendered = json.loads(preview.content[0].text)['result']
         self.assertTrue(rendered['valid'],rendered)
-        auto = await call('transform_submodel',**args,transform={**rotate,'snap':{'axes':['right','up','forward']}},
+        auto = await call('transform_parts',**args,transform={**rotate,'snap':{'axes':['right','up','forward']}},
                           dry_run=True)
         self.assertTrue(auto['valid'],auto)
         self.assertEqual(auto['resolved_transform'],proposed)
         self.assertEqual(auto['changes'],rendered['changes'])
         self.assertEqual(await call('inspect_model',model_id=parent,expected_revision=3),before)
-        applied = await call('transform_submodel',**args,transform=proposed)
+        applied = await call('transform_parts',**args,transform=proposed)
         self.assertTrue(applied['applied'],applied)
         self.assertEqual(applied['changes'],rendered['changes'])
         self.assertEqual(len(applied['changes']),2)
@@ -54,12 +54,12 @@ class GroupSnapMCPTest(MCPScenarioTestCase):
         await call('undo',model_id=parent,expected_revision=4)
         self.assertEqual(await call('inspect_model',model_id=parent,expected_revision=5),{**before,'revision':5})
         # A lifted module returns rigidly to its only valid mounting height.
-        adjusted = await call('transform_submodel',**{**args,'expected_revision':5},
+        adjusted = await call('transform_parts',**{**args,'expected_revision':5},
                               transform={'translate_frame_ldu':[0,8,0],'snap':{'axes':['up']}})
         self.assertTrue(adjusted['valid'],adjusted)
         self.assertFalse(adjusted['applied']) # snap back to unchanged original pose
         self.assertEqual(adjusted['snap']['delta_frame_ldu'],[0,-8,0])
-        auto_applied = await call('transform_submodel',**{**args,'expected_revision':5},
+        auto_applied = await call('transform_parts',**{**args,'expected_revision':5},
                                   transform={**rotate,'snap':{'axes':['right','up','forward']}})
         self.assertTrue(auto_applied['applied'],auto_applied)
         self.assertEqual(auto_applied['changes'],applied['changes'])

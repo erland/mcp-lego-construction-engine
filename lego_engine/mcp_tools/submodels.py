@@ -48,7 +48,7 @@ def register(context):
         anchor_id is a parent instance, source_anchor_id optionally the draft part
         that must touch it. Position and rotation filters apply to the draft's origin.
         connector_requirements name draft and parent connectors that must be used.
-        Mount with add_part; compare with preview_placements. An incomplete search
+        Mount with add_part; compare with preview_changes. An incomplete search
         does not show that none exists.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,

@@ -60,7 +60,7 @@ class ConnectorMCPTest(MCPScenarioTestCase):
         self.assertTrue(all(c['occupancy']=='free' for c in seed['connectors']))
         options = await call('find_placements',**ref,expected_revision=1,part_id='3024',anchor_id=anchor,
                              position_ldu=[10,-8,10],quarter_turns=[0])
-        candidate = await preview('preview_placements',**ref,expected_revision=1,
+        candidate = await preview('preview_changes',**ref,expected_revision=1,
                                   placement_ids=[options['candidates'][0]['placement_id']],views=['top'],
                                   selection={'highlight_instance_ids':[anchor],'show_connectors':True})
         markers = candidate['candidates'][0]['visual_selection']['connector_markers']
