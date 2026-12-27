@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from lego_engine import model_overview
 from lego_engine.engine import Engine
-from lego_engine.mcp_tools.export import download_url
+from lego_engine.mcp_tools.export import download_url, model_url
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartReplacement
@@ -296,6 +296,8 @@ class BuildOnStudTest(unittest.TestCase):
 class BuildStepMCPTest(MCPScenarioTestCase):
     def test_download_address(self):
         self.assertEqual(download_url('https://x.test','m',3), 'https://x.test/models/m/download?revision=3')
+        self.assertEqual(model_url('https://x.test','m',3), 'https://x.test/models/m')
+        self.assertEqual(model_url('https://x.test','m',3,historical=True), 'https://x.test/models/m/revisions/3')
         self.assertEqual(download_url('https://x.test','m',3,historical=True),
                          'https://x.test/models/m/revisions/3/download')
 

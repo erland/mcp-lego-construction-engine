@@ -13,6 +13,11 @@ def download_url(origin, model_id, revision, *, historical=False):
     return origin + path
 
 
+def model_url(origin, model_id, revision, *, historical=False):
+    """The portal page of the model, or of the saved revision that was asked for."""
+    return f'{origin}/models/{model_id}' + (f'/revisions/{revision}' if historical else '')
+
+
 def register(context):
     server = context.server
     engine = context.engine
@@ -28,7 +33,8 @@ def register(context):
         (saved snapshot). Historical export uses the installed LDraw catalog.
         download_url, when the web portal is on, is where the signed-in user
         downloads this exact file; give it to them instead of retyping mpd, and
-        set include_mpd=false to leave the file text out.
+        set include_mpd=false to leave the file text out. model_url is the model's
+        page there, with its 3D view: give it to the user too.
         """
         revision = require_view_revision(expected_revision, historical_revision)
         result = engine.export_model(model_id, revision, owner=owner(), historical=historical_revision is not None)
@@ -37,6 +43,8 @@ def register(context):
         if context.public_origin is not None:
             result['download_url'] = download_url(context.public_origin, model_id, revision,
                                                   historical=historical_revision is not None)
+            result['model_url'] = model_url(context.public_origin, model_id, revision,
+                                            historical=historical_revision is not None)
         if not include_mpd:
             del result['mpd']
         return result

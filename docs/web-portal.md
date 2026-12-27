@@ -260,7 +260,8 @@ De viktigaste funktionerna för en modellbyggare är:
 | `preview_model(model_id, expected_revision=19, submodel_id=...)` | Visa endast den monterade gruppen inklusive undergrupper i huvudmodellens koordinatsystem. Samma urval/vyer fungerar historiskt. |
 
 `export_model` ger även `download_url` när portalen är på: adressen där den
-inloggade användaren laddar ner samma MPD-fil. Med `include_mpd=false` utelämnas
+inloggade användaren laddar ner samma MPD-fil, och `model_url` till modellsidan
+(eller till den historiska revisionen). Med `include_mpd=false` utelämnas
 filtexten ur svaret.
 
 Ange inte både `expected_revision` och `historical_revision`. Historiska
