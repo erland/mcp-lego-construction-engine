@@ -6,11 +6,13 @@ from typing import Annotated, Callable, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.utilities.types import Image
 from mcp.types import ImageContent, TextContent
+from app.connect import Pose
 from pydantic import Field
 
 from ..coverage_portal import CoverageJobs
 from ..engine import Engine
 from ..model_frame import ModelFrame
+from ..placement_report import quarter_turns
 from ..rebrickable_catalog import CatalogRefresh
 from ..thumbnail import ThumbnailCache
 
@@ -64,5 +66,9 @@ def compact_part(row):
                                 'geometry_approximate') if row.get(k) is not None}
     # Keep the matrix where quarter turns cannot express the orientation.
     if row.get('quarter_turns') is None:
-        kept['rotation_ldraw'] = row['rotation_ldraw']
+        turns = quarter_turns(Pose(rotation=tuple(row['rotation_ldraw'])))
+        if turns is None:
+            kept['rotation_ldraw'] = row['rotation_ldraw']
+        else:
+            kept['quarter_turns'] = turns
     return kept

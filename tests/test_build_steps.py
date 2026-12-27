@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from lego_engine import model_overview
 from lego_engine.engine import Engine
-from lego_engine.mcp_tools.export import download_url
+from lego_engine.mcp_tools.export import download_url, model_url
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartReplacement
@@ -296,6 +296,8 @@ class BuildOnStudTest(unittest.TestCase):
 class BuildStepMCPTest(MCPScenarioTestCase):
     def test_download_address(self):
         self.assertEqual(download_url('https://x.test','m',3), 'https://x.test/models/m/download?revision=3')
+        self.assertEqual(model_url('https://x.test','m',3), 'https://x.test/models/m')
+        self.assertEqual(model_url('https://x.test','m',3,historical=True), 'https://x.test/models/m/revisions/3')
         self.assertEqual(download_url('https://x.test','m',3,historical=True),
                          'https://x.test/models/m/revisions/3/download')
 
@@ -318,7 +320,23 @@ class BuildStepMCPTest(MCPScenarioTestCase):
         self.assertEqual([r['ref'] for r in result['parts']],['base','slope','slope~2'])
         plate=[{'ref':'base','part_id':'3031','color':2}]
         result=await call('build_step',model_id=model,expected_revision=2,parts=plate,dry_run=False,compact=True)
-        self.assertEqual(set(result['parts'][0]),{'ref','instance_id','position_ldu','rotation_ldraw'})
+        self.assertIn('quarter_turns',result['parts'][0])
+        self.assertNotIn('rotation_ldraw',result['parts'][0])
+        revision=result['revision']
+        full=await call('list_free_studs',model_id=model,expected_revision=revision)
+        brief=await call('list_free_studs',model_id=model,expected_revision=revision,summary=True)
+        self.assertIn('parts',full['levels'][0])
+        self.assertNotIn('parts',brief['levels'][0])
+        exported=await call('export_model',model_id=model,expected_revision=revision,include_mpd=False)
+        self.assertNotIn('mpd',exported)
+        self.assertIn('sha256',exported)
+        other=(await call('create_model',inventory={'3005':2}))['model_id']
+        refused=await call('build_step',model_id=other,expected_revision=0,parts=[
+            {'ref':'a','part_id':'3005','position_ldu':[0,-24,0]},
+            {'ref':'b','part_id':'3005','on':{'ref':'a','stud':[0,0]}}])
+        self.assertEqual([d['reason'] for d in refused['diagnostics']],['seed_requires_origin'])
+        self.assertIn('leave out',refused['diagnostic']['message'])
+        self.assertEqual(set(result['parts'][0]),{'ref','instance_id','position_ldu','quarter_turns'})
         self.assertNotIn('contacts',result['parts'][0])
         args={'model_id':model,'expected_revision':3}
         found=await call('find_placements',**args,part_id='3001',compact=True,limit=2)

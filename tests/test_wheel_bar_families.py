@@ -22,6 +22,21 @@ class WheelBarFamiliesTest(unittest.TestCase):
         anchor = engine.seed_part(model, 0, seed)['instance_id']
         return engine, model, anchor
 
+    def test_a_bar_runs_through_hollow_studs(self):
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        engine.seed_part(model, 0, '3062b')
+        found = engine.find_placements(model, 1, '30374')['candidates']
+        engine.add_part(model, 1, found[0]['placement_id'])
+        # Above and along the bar, held by nothing but their bores.
+        for part, height in (('3062b', -30), ('3062b', -48), ('4733', -48)):
+            with self.subTest(part=part, height=height):
+                result = engine.build_step(model, 2, [{'ref': 'a', 'part_id': part, 'position_ldu': [0, height, 0]}])
+                self.assertTrue(result['valid'], result)
+        aside = engine.build_step(model, 2, [{'ref': 'a', 'part_id': '3062b', 'position_ldu': [5, -48, 0]}])
+        self.assertFalse(aside['valid'])
+        self.assertNotIn('bar_socket', self.mechanics.capabilities('3005'))
+
     def test_shared_rim_body_and_existing_wheel_holder_family(self):
         for part in ('93593', '93594', '93595', '93595p01', '93595p02', '93595p03', '30838'):
             with self.subTest(part=part):

@@ -40,19 +40,24 @@ def register(context):
                         instance_ids: Annotated[list[str], Field(min_length=1, max_length=64)] | None = None,
                         direction: Literal['up', 'down'] = 'up',
                         fits_part: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
-                        from_plate: float | None = None, to_plate: float | None = None
-                        ) -> dict[str, object]:
+                        from_plate: float | None = None, to_plate: float | None = None,
+                        summary: bool = False) -> dict[str, object]:
         """Where a part can still be added, per height, with a text grid.
 
         direction=up lists studs; down lists seats under parts, for hanging.
         Only seats where fits_part (default 1x1 plate up, round 1x1 plate down)
         really fits are listed. Use a result as build_step
         on={"instance_id":...,"stud":[column,row]}, adding "under":true for down.
-        from_plate/to_plate limit the heights.
+        from_plate/to_plate limit the heights. summary=true gives only the grids;
+        then ask for the heights you build on to get each part's studs.
         """
-        return model_overview.free_studs(engine, model_id, expected_revision, instance_ids=instance_ids,
-                                         direction=direction, fits_part=fits_part, from_plate=from_plate,
-                                         to_plate=to_plate, owner=owner())
+        result = model_overview.free_studs(engine, model_id, expected_revision, instance_ids=instance_ids,
+                                           direction=direction, fits_part=fits_part, from_plate=from_plate,
+                                           to_plate=to_plate, owner=owner())
+        if summary:
+            for level in result['levels']:
+                del level['parts']
+        return result
 
     @server.tool(structured_output=True, meta=tool_meta, annotations=read_only)
     def measure_model_profile(model_id: str, expected_revision: int,

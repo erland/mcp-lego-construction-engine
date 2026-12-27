@@ -75,7 +75,20 @@ Alternativt kan hela setets lager hämtas direkt, utan att läsa PDF-listan:
 {"set_number":"60383"}
 ```
 
-Ange exakt en av `rows` eller `set_number`. Setuppslaget använder senaste
+En Rebrickable-dellista kan skickas som text i `csv`, med rubrikerna
+`Part,Color,Quantity` och valfri `Is Spare`. Färgerna är Rebrickables
+nummer och översätts via den lokala katalogen; en färg utan entydig
+LDraw-motsvarighet utelämnas och redovisas med namn. Lika rader summeras,
+reservdelar hoppas över om inte `include_spares=true`, och `csv_summary`
+anger lästa rader och antal så att summan kan stämmas av. Svaret saknar
+`rows`.
+
+Ett Rebrickable-nummer utan LDraw-rubrik godtas som samma LDraw-nummer när
+katalogen ger just den delen det designnumret (3005), eller numret med
+formbokstaven borttagen (3062b har design 3062). Raden märks då med
+`design_number_evidence`.
+
+Ange exakt en av `rows`, `set_number` eller `csv`. Setuppslaget använder senaste
 lokala inventeringsversion, inkluderar minifigurdelar och delset, bevarar
 antal per Rebrickable-del/färg och använder samma LDraw-identitets- och
 färgregler som CSV-elementuppslag. Lösta kanoniska alias summeras per färg

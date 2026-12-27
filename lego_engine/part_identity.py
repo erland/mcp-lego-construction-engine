@@ -1,7 +1,8 @@
 """Non-mutating inventory import: exact rows, then approximations, then finite stock."""
 from collections import Counter
 
-from .element_catalog import lookup_elements
+from .element_catalog import lookup_elements, own_design_numbers
+from . import inventory_csv
 from .inventory_approximation import approximate
 from .inventory_rows import resolve_row
 # Keep the existing public imports from part_identity stable.
@@ -24,38 +25,46 @@ def _set_rows(engine, set_number, include_spares, database):
     return results, set_info, 'not_requested', imported_at
 
 
-def _listed_rows(engine, rows, database):
-    if not 1 <= len(rows) <= MAX_IMPORT_ROWS:
-        raise ValueError(f'Provide one to {MAX_IMPORT_ROWS} inventory rows')
+def _listed_rows(engine, rows, database, limit=MAX_IMPORT_ROWS):
+    if not 1 <= len(rows) <= limit:
+        raise ValueError(f'Provide one to {limit} inventory rows')
     inputs = [InventoryReference.model_validate(row) for row in rows]
     catalog, status, imported_at = lookup_elements(
         [r.id.strip().casefold() for r in inputs if r.source == 'element'], database)
-    results = [resolve_row(engine, row,
+    own = own_design_numbers([r.id.strip().casefold() for r in inputs if r.source == 'rebrickable'], database)
+    results = [resolve_row(engine, row, own_number=row.id.strip().casefold() in own,
                            element_rows=catalog.get(row.id.strip().casefold()) if row.source == 'element' else None,
                            catalog_status=status, imported_at=imported_at) for row in inputs]
     return results, None, status, imported_at
 
 
 def _omission(row):
-    source = row.get('set_evidence') or row.get('element_evidence', {})
+    source = row.get('set_evidence') or row.get('csv_color') or row.get('element_evidence', {})
     return {'input': row['input'], 'status': row['status'],
             **{k: source[k] for k in ('color_id', 'color_name', 'ldraw_color') if k in source},
             **({'part_id': row['part_id']} if 'part_id' in row else {})}
 
 
-def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=False,
+def resolve_inventory(engine, rows=None, *, set_number=None, csv=None, include_spares=False,
                       allow_mold_references=True, allow_partial_inventory=True, database=None):
     """Resolve inventory; return finite accepted stock and explicit exclusions."""
-    if (rows is None) == (set_number is None):
-        raise ValueError('Provide exactly one of rows or set_number')
-    if include_spares and set_number is None:
-        raise ValueError('include_spares requires set_number')
+    if sum(value is not None for value in (rows, set_number, csv)) != 1:
+        raise ValueError('Provide exactly one of rows, set_number or csv')
+    if include_spares and rows is not None:
+        raise ValueError('include_spares requires set_number or csv')
+    csv_summary = colours = None
+    if csv is not None:
+        rows, colours, csv_summary = inventory_csv.parse(engine.mechanics, csv, include_spares=include_spares,
+                                                         database=database)
     if set_number is not None:
         results, set_info, catalog_status, imported_at = _set_rows(engine, set_number, include_spares, database)
     else:
-        results, set_info, catalog_status, imported_at = _listed_rows(engine, rows, database)
+        results, set_info, catalog_status, imported_at = _listed_rows(
+            engine, rows, database, MAX_SET_IMPORT_ROWS if csv_summary else MAX_IMPORT_ROWS)
     approximation_status = approximate(engine, results, database) if allow_mold_references else None
-    if set_info is None:
+    for row, colour in zip(results, colours or ()):
+        row['csv_color'] = colour
+    if set_info is None and csv_summary is None:
         # Set rows are independent physical catalog records; only a manually
         # listed part/color may not be given twice. Never choose one or double count.
         counts = Counter((r['part_id'], r['color']) for r in results if r['status'] in RESOLVED)
@@ -88,7 +97,8 @@ def resolve_inventory(engine, rows=None, *, set_number=None, include_spares=Fals
             **({'set_inventory': set_info} if set_info is not None else {}),
             **({'element_catalog_status': catalog_status, 'element_catalog_imported_at': imported_at}
                if catalog_status != 'not_requested' else {}),
-            'rows': results,
+            # A CSV is the caller's own long list; only what was left out is repeated.
+            **({'csv_summary': csv_summary} if csv_summary else {'rows': results}),
             'allow_mold_references': any(r['status'] == 'resolved_approximate' for r in accepted),
             'color_inventory': ([{'part_id': p, 'color': c, 'quantity': q} for (p, c), q in stock.items()]
                                 if ready else None)}
