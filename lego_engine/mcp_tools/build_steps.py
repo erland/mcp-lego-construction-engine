@@ -5,7 +5,7 @@ from typing import Annotated
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
-from ..build_steps import BuildStepPart, MAX_STEP_PARTS
+from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS
 from ..step_search import StepPart, StepSearchBudget, MAX_SEARCH_STEP_PARTS
 from .common import ModelView, preview_response, resolve_view
 
@@ -22,23 +22,37 @@ def register(context):
                                              idempotentHint=False, openWorldHint=False))
     def build_step(model_id: str, expected_revision: int,
                    parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)],
-                   dry_run: bool = True) -> dict[str, object]:
+                   dry_run: bool = True, repeat: Repeat | None = None) -> dict[str, object]:
         """Validate an ordered group of exact poses, then optionally commit atomically.
 
-        Each part has a unique ref, part_id, color and either raw position_ldu
-        or semantic position_frame_ldu. Choose raw rotation_ldraw, raw
-        quarter_turns or quarter_turns_frame; default raw identity. anchor_id
+        Each part has a unique ref, part_id, color and one of on, raw
+        position_ldu or semantic position_frame_ldu. Prefer on, which needs no
+        coordinates: {"ref":"core","stud":[1,0]} (or instance_id) seats the part
+        on that upward stud, counted [column, row] to the right of and in front
+        of the rear-left stud, in the model frame (without one: right=+X,
+        forward=-Z). on.own_stud picks which of the new part's own underside studs
+        goes there, counted the same way as turned; default [0,0], its rear-left.
+        facing=forward|back|left|right turns its front (the low side of a
+        slope) that way. Otherwise choose raw rotation_ldraw, raw quarter_turns
+        or quarter_turns_frame; default raw identity. anchor_id
         refers to a mounted instance; anchor_ref refers to an earlier part in
         this same step. A first seed must be at raw origin and identity.
         Optional construction_region requires full bounds inside a named region.
         No searching or snapping occurs. All later parts require verified
         contact and collision checks, and aggregate inventory must suffice.
+        repeat={"count":4} (or 2) adds copies turned about the vertical axis
+        through center_frame_ldu [right, forward] (default the frame origin) of
+        all rows, or of refs; copies are named ref~2, ref~3, ref~4.
         dry_run=true (default) does not modify the model or create IDs usable
         for later placement. dry_run=false revalidates and commits only if the
         entire group passes. Returns local refs, poses, contacts and committed
-        instance IDs, or the failing ref and reason. Undo removes the step.
+        instance IDs. A refused step lists up to eight failing refs in
+        diagnostics (diagnostic is the first), with blocked_by for a collision
+        and, when one is found, a free nearby pose with the same orientation.
+        Undo removes the step.
         """
-        return engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, owner=owner())
+        return engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
+                                 owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

@@ -39,6 +39,17 @@ class SearchOptions:
     connector_requirements: ConnectorRequirements | None = None
 
 
+def _unconnectable(engine, model, part_id, anchors):
+    """Say so when no connector of the part fits one on the parts it may build on."""
+    geometry = engine._inventory_rules.geometry_id(model, part_id)
+    if next(engine.mechanics.proposals(geometry, anchors), None) is not None:
+        return {}
+    return {'diagnostic': 'no_compatible_connectors',
+            'connector_kinds': {
+                'part': sorted({c.kind for c in engine.mechanics.info(geometry).connectors}),
+                'anchors': sorted({c.kind for a in anchors for c in a.info.connectors})}}
+
+
 def find_placements(engine, model_id, expected_revision, part_id, color=16, anchor_id=None, limit=20, *,
                     side_studs_only=False, placement_filter=None, anchor_intent=None, frame_filter=None, constraints=None, preferences=None, owner=None,
                     diagnostic_target=None, diagnostic_radius=40, construction_region=None, _pose_budget=None,
@@ -419,8 +430,11 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
         found = _spread_shaft_directions(found)
     candidates = _candidates(model_id, model, part_id, color, options, restrictions, ranking, found[:limit],
                              diagnostic_target=diagnostic_target, sink=candidate_sink)
+    outcome = _outcome(candidates, tally, len(found), limit, pose_budget, proposal_budget)
+    if outcome.get('diagnostic') == 'no_verified_placement' and not tally.proposals_seen:
+        outcome.update(_unconnectable(engine, model, part_id, restrictions.anchors))
     return {
         **engine._inventory_rules.geometry_notice(model), **engine._inventory_rules.reference_fields(model, part_id),
         'revision': model.revision,
-        **_outcome(candidates, tally, len(found), limit, pose_budget, proposal_budget),
+        **outcome,
     }
