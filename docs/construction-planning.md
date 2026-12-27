@@ -170,6 +170,24 @@ första). En kollision anger `blocked_by`, och den första raden där en
 ledig pose med samma orientering finns inom 40 LDU får den som `nearby`.
 Rader som byggde på en avvisad del får `depends_on_failed_ref`.
 
+`compact=true` (även i `find_placements`) ger bara ref, instans-ID eller
+placement_id och pose.
+
+#### Överblick: lediga knoppar och form
+
+`list_free_studs(model_id, expected_revision, instance_ids=null)` visar
+uppåtriktade knoppar där en 1×1-platta får plats, per höjd, med en
+textkarta och för varje del de `[kolumn, rad]` som går att använda i `on`.
+Högst 1024 knoppar kontrolleras; `complete` säger om alla kom med.
+Undersidor listas inte.
+
+`measure_model_profile(model_id, expected_revision, target=null)` ger bredd
+och djup i knoppar per plattas höjd, räknat från modellens lägsta punkt.
+Med `target` (rader med `from_plate`, `to_plate`, `width`, `depth`) får
+varje intervall `width_difference`/`depth_difference`; positivt betyder för
+brett. Måtten tas på delarnas omslutande lådor, så en takbit räknas med
+hela sitt fotavtryck. Ingen bild med målformen inritad finns.
+
 #### Sök och förhandsvisa ett helt byggmoment
 
 `find_build_steps(model_id, expected_revision, parts, limit=2, budget=...)`

@@ -15,7 +15,7 @@ from ..model_frame import FrameFilter
 from ..relative_constraints import PlacementPreferences, RelativeConstraints
 from ..construction_options import PartSelection, PlacementSelection, ConstructionSearchBudget
 from ..construction_space import VolumeName
-from .common import ModelView, preview_response, DIRECTION_LEGEND, resolve_view
+from .common import ModelView, compact_part, preview_response, DIRECTION_LEGEND, resolve_view
 
 
 def register(context):
@@ -51,7 +51,8 @@ def register(context):
                         preferred_position_frame_ldu: SearchPositionLDU | None = None,
                         suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
                         connector_requirements: ConnectorRequirements | None = None,
-                        diagnostic_limit: Annotated[int, Field(strict=True, ge=0, le=6)] = 0) -> dict[str, object]:
+                        diagnostic_limit: Annotated[int, Field(strict=True, ge=0, le=6)] = 0,
+                        compact: bool = False) -> dict[str, object]:
         """Find checked placements; prefer model-frame coordinates after set_model_frame.
 
         anchor_id must be a mounted instance_id (not a catalog part_id) and requires
@@ -108,6 +109,8 @@ def register(context):
         Search reports checked, filtered_by and truncation_reasons. complete=false
         means a budget or result limit was reached; zero results in an incomplete
         search do not prove that no valid pose exists. Narrow the region or anchor.
+        compact=true returns each candidate as placement_id, position and
+        turns only, a fraction of the size.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -123,12 +126,15 @@ def register(context):
         target = None
         if preferred_position_ldu is not None or preferred_position_frame_ldu is not None:
             target = PositionPreference(preferred_position_ldu, preferred_position_frame_ldu)
-        return engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
+        result = engine.find_placements(model_id, expected_revision, part_id, color, anchor_id, limit,
                                       side_studs_only=side_studs_only, placement_filter=placement_filter,
                                       anchor_intent=anchor_intent, frame_filter=frame_filter, constraints=constraints,
                                       preferences=preferences, construction_region=construction_region, owner=owner(),
                                       position_preference=target, suggestion_radius_ldu=suggestion_radius_ldu,
                                       connector_requirements=connector_requirements, diagnostic_limit=diagnostic_limit)
+        if compact:
+            result['candidates'] = [compact_part(row) for row in result['candidates']]
+        return result
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

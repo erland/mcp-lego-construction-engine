@@ -6,7 +6,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from lego_engine import model_overview
 from lego_engine.engine import Engine
+from lego_engine.mcp_tools.export import download_url
 from lego_engine.mechanics import Mechanics
 from lego_engine.model_frame import ModelFrame
 from lego_engine.part_transform import PartReplacement
@@ -217,9 +219,44 @@ class BuildOnStudTest(unittest.TestCase):
         self.assertEqual(result['connector_kinds']['part'], ['bar'])
         self.assertNotIn('connector_kinds', self.e.find_placements(self.m, 1, '3024'))
 
+    def test_step_search_builds_on_an_earlier_exact_row(self):
+        result = self.e.find_build_steps(self.m, 0, self.stack()[:2])
+        self.assertEqual(len(result['alternatives']), 1, result)
+        parts = result['alternatives'][0]['parts']
+        self.assertTrue(self.e.build_step(self.m, 0, parts)['valid'])
+
+    def test_free_studs_address_what_can_be_built_on(self):
+        self.e.build_step(self.m, 0, self.stack(), dry_run=False)
+        result = model_overview.free_studs(self.e, self.m, 1)
+        self.assertTrue(result['complete'])
+        base = result['levels'][0]
+        self.assertEqual(base['height_plates'], 0)
+        # 16 studs, less the 4 under the core and the 2 under the slope.
+        self.assertEqual(sum(len(p['studs']) for p in base['parts']), 10)
+        self.assertEqual(sum(row.count('#') for row in base['grid']), 10)
+        for part in base['parts']:
+            row = {'ref':'new','part_id':'3024','color':4,
+                   'on':{'instance_id':part['instance_id'],'stud':part['studs'][0]}}
+            self.assertTrue(self.e.build_step(self.m, 1, [row])['valid'])
+
+    def test_profile_against_a_target(self):
+        self.e.build_step(self.m, 0, self.stack()[:2], dry_run=False)
+        profile = model_overview.size_profile(self.e, self.m, 1)
+        self.assertEqual(profile['height_plates'], 4)
+        self.assertEqual([(r['width'], r['depth']) for r in profile['levels']], [(4, 4)] + [(2, 2)] * 3)
+        result = model_overview.size_profile(self.e, self.m, 1, target=[
+            {'from_plate':0,'to_plate':1,'width':4,'depth':4}, {'from_plate':1,'to_plate':4,'width':3}])
+        self.assertEqual(result['target'][1]['width_difference'], -1)
+        self.assertFalse(result['matches'])
+
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class BuildStepMCPTest(MCPScenarioTestCase):
+    def test_download_address(self):
+        self.assertEqual(download_url('https://x.test','m',3), 'https://x.test/models/m/download?revision=3')
+        self.assertEqual(download_url('https://x.test','m',3,historical=True),
+                         'https://x.test/models/m/revisions/3/download')
+
     @mcp_scenario
     async def test_mcp_dry_run_apply_and_undo(self, call, session, ldraw):
         model=(await call('create_model'))['model_id']
@@ -237,3 +274,11 @@ class BuildStepMCPTest(MCPScenarioTestCase):
             {'ref':'slope','part_id':'3040b','color':2,'on':{'ref':'base','stud':[1,0]},'facing':'forward'}])
         self.assertTrue(result['valid'],result)
         self.assertEqual([r['ref'] for r in result['parts']],['base','slope','slope~2'])
+        plate=[{'ref':'base','part_id':'3031','color':2}]
+        result=await call('build_step',model_id=model,expected_revision=2,parts=plate,dry_run=False,compact=True)
+        self.assertEqual(set(result['parts'][0]),{'ref','instance_id','position_ldu','rotation_ldraw'})
+        args={'model_id':model,'expected_revision':3}
+        found=await call('find_placements',**args,part_id='3001',compact=True,limit=2)
+        self.assertNotIn('checks',found['candidates'][0])
+        self.assertEqual((await call('list_free_studs',**args))['studs_checked'],16)
+        self.assertEqual((await call('measure_model_profile',**args))['levels'][0]['width'],4)

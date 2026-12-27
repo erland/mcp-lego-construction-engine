@@ -7,7 +7,7 @@ from pydantic import Field
 
 from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS
 from ..step_search import StepPart, StepSearchBudget, MAX_SEARCH_STEP_PARTS
-from .common import ModelView, preview_response, resolve_view
+from .common import ModelView, compact_part, preview_response, resolve_view
 
 
 def register(context):
@@ -22,7 +22,8 @@ def register(context):
                                              idempotentHint=False, openWorldHint=False))
     def build_step(model_id: str, expected_revision: int,
                    parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)],
-                   dry_run: bool = True, repeat: Repeat | None = None) -> dict[str, object]:
+                   dry_run: bool = True, repeat: Repeat | None = None,
+                   compact: bool = False) -> dict[str, object]:
         """Validate an ordered group of exact poses, then optionally commit atomically.
 
         Each part has a unique ref, part_id, color and one of on, raw
@@ -49,10 +50,14 @@ def register(context):
         instance IDs. A refused step lists up to eight failing refs in
         diagnostics (diagnostic is the first), with blocked_by for a collision
         and, when one is found, a free nearby pose with the same orientation.
-        Undo removes the step.
+        Undo removes the step. compact=true returns only ref, instance_id and
+        pose for each part.
         """
-        return engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
-                                 owner=owner())
+        result = engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
+                                   owner=owner())
+        if compact and result['valid']:
+            result['parts'] = [compact_part(row) for row in result['parts']]
+        return result
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

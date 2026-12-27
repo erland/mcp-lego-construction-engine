@@ -6,6 +6,13 @@ from pydantic import Field
 from .common import require_view_revision
 
 
+def download_url(origin, model_id, revision, *, historical=False):
+    """The portal address of exactly this revision's MPD file."""
+    path = (f'/models/{model_id}/revisions/{revision}/download' if historical
+            else f'/models/{model_id}/download?revision={revision}')
+    return origin + path
+
+
 def register(context):
     server = context.server
     engine = context.engine
@@ -19,9 +26,14 @@ def register(context):
         """Return MPD contents, build steps, BOM and hash.
         Provide exactly one of expected_revision (current) or historical_revision
         (saved snapshot). Historical export uses the installed LDraw catalog.
+        download_url, when the web portal is on, is where the signed-in user
+        downloads this exact file; give it to them instead of retyping mpd.
         """
         revision = require_view_revision(expected_revision, historical_revision)
         result = engine.export_model(model_id, revision, owner=owner(), historical=historical_revision is not None)
         if historical_revision is not None:
             result.update(filename=f'model-rev-{revision}.mpd', historical_revision=revision)
+        if context.public_origin is not None:
+            result['download_url'] = download_url(context.public_origin, model_id, revision,
+                                                  historical=historical_revision is not None)
         return result
