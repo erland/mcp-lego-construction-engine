@@ -31,28 +31,16 @@ def register(context):
                       historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
                       submodel_id: str | None = None,
                       large: bool = False) -> list[TextContent | ImageContent]:
-        """Return a real PNG image of the specified model revision for visual inspection.
+        """PNG of the model at a revision, for looking at it (not a physical validation).
 
-        The image is a lightweight preview of actual LDraw geometry, not a physical
-        validation or high-quality render. Choose isometric, opposite, top, bottom,
-        or an axis view (positive_x, negative_x, positive_z, negative_z) according
-        to LDraw coordinates, or front/back/right/left/above/below with a reference
-        frame. A defined frame adds a projected R/U/F direction legend. The image is normally 640x400, or smaller for complex
-        geometry. large=true gives up to 1200 pixels a side, cut to the model's
-        own proportions, for detail and tall or narrow models. Hidden parts may require another view or inspect_model. Does not
-        mutate the model or use a paid rendering service. Supply views for up to
-        two images. selection can highlight up to 16 selected/recent instances with
-        numbered x-ray labels, hide up to 64 instances visually, select whole parts
-        intersecting focus_bounds_ldu, and show numbered, versioned connector addresses on highlighted parts.
-        selection.number_holes_of=<instance_id> instead writes each hole's
-        hole_number on that one part and lists the rows in hole_numbers.
-        Provide exactly one of expected_revision (current) or historical_revision
-        (saved snapshot). submodel_id isolates a mounted group including nested
-        groups from that parent revision, not the independent source model.
-        Connector observations still use the full parent assembly.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper;
-        metadata alone is not visual evidence. A zero count means no image emitted.
+        view/views: isometric, opposite, top, bottom, positive_x, negative_x,
+        positive_z, negative_z (LDraw axes), or front, back, right, left, above, below
+        once a reference frame is set. large=true gives up to 1200 pixels a side cut to
+        the model. selection highlights (highlight_instance_ids, highlight_recent),
+        hides, focuses on focus_bounds_ldu, shows connectors, or with
+        number_holes_of=<instance_id> numbers that part's holes. Give
+        expected_revision or historical_revision; submodel_id shows one mounted group.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         revision = require_view_revision(expected_revision, historical_revision)
         subject = owner()
@@ -102,17 +90,12 @@ def register(context):
                            highlight_new_parts: bool = True,
                            dim_existing_parts: bool = True,
                            selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
-        """Compare up to four previously validated single, pair or submodel placement IDs before mounting.
+        """Compare up to four placement IDs from a search before mounting one.
 
-        Each ID is a separate alternative applied to the same current model revision.
-        Return one numbered PNG contact sheet per requested view (default isometric,
-        at most two). Tiles share camera, scale and crop; their numbers match metadata.
-        New geometry is highlighted pink and existing geometry muted gray by default;
-        disable either option to see original colours. Use add_part or add_placement_pair
-        or add_submodel with the selected ID after inspection. No model or revision is changed.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper;
-        metadata alone is not visual evidence. A zero count means no image emitted.
+        One numbered contact sheet per view (default isometric, at most two), same
+        camera and scale. New parts are pink and existing ones gray unless disabled.
+        Mount the chosen ID with add_part, add_placement_pair or add_submodel.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         base, alternatives = engine.placement_preview_snapshot(
             model_id, expected_revision, placement_ids, owner=owner())
@@ -159,9 +142,7 @@ def register(context):
         final poses are rendered; invalid/ambiguous alternatives retain diagnostics.
         Images share framing and labels use the original alternative number. Changed
         instances are highlighted; no revision, inventory or candidate is changed.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper;
-        metadata alone is not visual evidence. A zero count means no image emitted.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         base, results = engine.transform_preview_snapshot(model_id,expected_revision,alternatives,owner=owner())
         reference = base['reference_frame']
@@ -203,9 +184,7 @@ def register(context):
         or result.suggested_alternatives and preview a selected exact request.
         For successful snap replay result.resolved_transform or submit the
         same transform at the same revision.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper;
-        metadata alone is not visual evidence. A zero count means no image emitted.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         result,snapshot = engine.submodel_transform_preview_snapshot(
             model_id,expected_revision,submodel_id,transform,owner=owner())
@@ -241,21 +220,12 @@ def register(context):
                      rotations_ldraw: Annotated[list[RotationLDraw],Field(min_length=1,max_length=4)] | None = None,
                      model_id: str | None = None
                      ) -> list[TextContent | ImageContent]:
-        """Inspect one catalog part at its origin, without changing any model.
+        """One catalog part at its origin: how it looks and is oriented.
 
-        Compare up to four Y-axis rotations (default 0, 1, 2, 3), labelled by
-        actual quarter_turns used by find_placements. Alternatively provide up to four
-        rotations_ldraw matrices (numbered 1–4), including horizontal rotations. Each sheet shows one view
-        with shared scale, real LDraw colours and a rotated local +X/+Y/+Z triad
-        (red/green/blue). Optional numbered cyan markers show known versioned connector addresses as
-        an x-ray overlay, not visible-only geometry. No model or inventory needed
-        for exact catalog IDs. Supply model_id for a model-scoped approximate
-        Rebrickable part; the image and connectors describe its reference.
-        Missing connector metadata is reported, not inferred; this does not prove
-        physical fit. Use preview_placements to inspect a specific candidate.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper;
-        metadata alone is not visual evidence. A zero count means no image emitted.
+        Up to four quarter_turns (default all) or rotations_ldraw, with its local
+        X/Y/Z axes (red/green/blue). show_connectors numbers the known connectors and
+        returns their addresses. model_id is needed for approximate Rebrickable parts.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         subject = owner()
         geometry_id, evidence = part_id, {}

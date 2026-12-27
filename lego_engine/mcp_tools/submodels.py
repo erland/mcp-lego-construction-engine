@@ -43,26 +43,13 @@ def register(context):
                                  quarter_turns_frame: list[int] | None = None,
                                  connector_requirements: SubmodelConnectorRequirements | None = None
                                  ) -> dict[str, object]:
-        """Search rigid placements of an entire built draft (1–32 parts).
+        """Search where a whole built draft (1-32 parts) can be mounted on a parent part.
 
-        model_id and anchor_id identify the parent model and mounted part;
-        submodel_id and submodel_revision identify the independent draft.
-        Optional source_anchor_id restricts contact to a specific draft part.
-        Position/rotation filters apply to the draft's local origin transformed
-        into parent LDraw coordinates, not to an individual piece. Semantic
-        frame filters use the parent model reference frame. All rigid
-        poses are checked for parent collision, internal/external contacts and
-        remaining inventory, including nested groups. Incomplete searches do
-        not prove there is no placement. Preview with preview_placements.
-
-        connector_requirements chooses exactly which connections must be made:
-        source_instance_id is a draft part, target_instance_id a parent part,
-        and the connector IDs and profile versions come from
-        inspect_model(include_connectors=true) on each of the two models.
-        source_connector_id (with source_profile_version) is optional. All
-        requirements must hold in the same pose, and contact with anchor_id is
-        still required. Approximate parts can be named; their connectors come
-        from the reference geometry and the result says it is approximate.
+        anchor_id is a parent instance, source_anchor_id optionally the draft part
+        that must touch it. Position and rotation filters apply to the draft's origin.
+        connector_requirements name draft and parent connectors that must be used.
+        Mount with add_submodel; compare with preview_placements. An incomplete search
+        does not show that none exists.
         """
         placement_filter = PlacementFilter(position_ldu, position_tolerance_ldu,
                                             bounds_ldu, quarter_turns, rotation_ldraw)

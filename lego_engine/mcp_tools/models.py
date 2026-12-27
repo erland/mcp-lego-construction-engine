@@ -24,24 +24,13 @@ def register(context):
                      name: str | None = None,
                      color_inventory: list[ColorInventoryEntry] | None = None,
                      allow_mold_references: bool | None = None) -> dict[str, object]:
-        """Create a model with an optional allowlist and finite inventory.
+        """Create a model, unlimited or with a finite stock.
 
-        inventory maps exact supported part IDs to available quantities across
-        all colors. When supplied, absent IDs have zero stock. allowed_parts
-        can further restrict these IDs. Alternatively color_inventory is a list of
-        {part_id, color, quantity} rows, using explicit physical LDraw color codes
-        (not 16/24). Quantities are per canonical part/color; duplicate canonical
-        entries (including aliases) are rejected. Missing combinations have zero
-        stock. Do not mix the two inventory formats. Omit both for unlimited counts.
-        Set name to identify the model in the web portal. Approximate references
-        default to enabled for finite color_inventory (set false to require exact
-        native IDs). Without color_inventory the default is unchanged. With allow_mold_references=true,
-        missing rebrickable:<id> rows in color_inventory may use a unique server-
-        validated direct mould, same-part design-family, corroborated legacy variant,
-        colour-specific rigid assembly or undecorated direct print-parent geometry;
-        physical ID and stock stay separate. Printed reference geometry
-        omits the original decoration in preview and export.
-        This is approximate geometry, not verified interchangeability.
+        color_inventory: rows {part_id, color, quantity} with physical LDraw colours;
+        combinations left out have zero stock. inventory: part ID to quantity over all
+        colours (not both). allowed_parts restricts the parts. name shows in the web
+        portal. allow_mold_references (default true with color_inventory) accepts
+        server-validated approximate geometry for rebrickable: IDs.
         """
         return engine.create_model(allowed_parts, inventory=inventory, color_inventory=color_inventory,
                                    name=name, owner=owner(), allow_mold_references=allow_mold_references,
@@ -66,17 +55,12 @@ def register(context):
                                              idempotentHint=True, openWorldHint=False))
     def set_construction_space(model_id: str, expected_revision: int,
                                space: ConstructionSpace | None) -> dict[str, object]:
-        """Replace the model's construction envelope, reserved volumes and named regions.
+        """Set, replace or clear (space=null) the model's allowed volume.
 
-        Set the model frame first. All boxes use [min,max] in [right,up,forward]
-        LDU. envelope keeps complete part bounds inside; reserved volumes keep
-        all part bounds outside, including future edits and submodel mounts.
-        Named regions are optional per-placement construction_region targets.
-        Boundary contact is permitted; conservative AABB overlap is rejected,
-        not an exact solid or motion-path test. Replacing the complete policy
-        is atomic; if existing parts violate it, returns violations and changes
-        nothing. Pass space=null to clear. Inspect_model returns active policy.
-        A change increments revision and clears stale candidate IDs and edit undo.
+        Needs set_model_frame. Boxes are [min,max] in [right,up,forward] LDU:
+        envelope must hold whole parts, reserved volumes must stay empty, named regions
+        are targets for construction_region. Existing violations are returned and
+        nothing changes.
         """
         return engine.set_construction_space(model_id,expected_revision,space,owner=owner())
 

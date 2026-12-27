@@ -28,22 +28,13 @@ def register(context):
                    allow_horizontal_rotation: bool = True,
                    minimum_quantity: Annotated[int, Field(strict=True, ge=1)] | None = None,
                    color: Annotated[int, Field(strict=True, ge=0)] | None = None) -> list[dict[str, object]]:
-        """Search supported parts by ID, description, LDraw category and physical size.
+        """Search supported parts by ID, description, category, size and connections.
 
-        All filters combine before pagination. required_connections requires all
-        named capabilities (e.g. top_stud, underside_stud_socket, side_stud or
-        wheel_pin_bore, bar_socket). min/max_size_ldu constrain the full geometry extents
-        [X, Y, Z], including studs (20 LDU per stud pitch); X/Z may swap unless
-        allow_horizontal_rotation is false. Returned size_ldu is always local
-        LDraw orientation. minimum_quantity excludes insufficient remaining
-        inventory (omitted means include exhausted parts; unlimited stock passes).
-        Color inventory returns one row per canonical part/color combination, with
-        color, canonical_part_id, and quantity_remaining; color filters those
-        rows. Minimum quantity applies per color, not across colors. Legacy
-        inventory and unlimited models have no color availability information.
-        Use category/query to narrow broad geometry searches. Results are not
-        validated placements; use find_placements for that. Exact BrickLink/
-        Rebrickable IDs resolve only when unique; ldraw_id is the export reference.
+        required_connections needs all named ones (e.g. top_stud,
+        underside_stud_socket, side_stud, bar_socket). min/max_size_ldu are local
+        [X,Y,Z] with studs, 20 LDU per stud; X/Z may swap unless
+        allow_horizontal_rotation=false. With color_inventory there is one row per
+        part and colour with quantity_remaining. Results are not placements.
         """
         return engine.list_parts(model_id, query, category, limit, offset,
                                  required_connections=required_connections,
@@ -59,35 +50,15 @@ def register(context):
                           allow_mold_references: bool = True,
                           set_number: str | None = None, include_spares: bool = False,
                           allow_partial_inventory: bool = True) -> dict[str, object]:
-        """Resolve explicit LDraw, LEGO design/element, BrickLink or Rebrickable IDs.
+        """Turn a set number or a list of part IDs into a color_inventory. Changes nothing.
 
-        Provide either rows (source, id, quantity, optional LDraw color) or set_number.
-        Set inventory uses the local catalog with exact quantities per color, including
-        minifig parts and nested sets; include_spares defaults to false.
-        Element IDs use the local Rebrickable CSV element/colour catalog, with
-        the small curated mapping as fallback when no CSV row exists. Other
-        sources require explicit LDraw color. Unmapped element colours are
-        reported, never guessed. Unknown, ambiguous, unsupported,
-        conflicting and duplicate combinations are reported individually. Do not
-        guess a match. By default both allow_mold_references and allow_partial_inventory
-        are true. Use ready_to_create (not complete) to decide whether color_inventory
-        is usable. complete=false with partial_inventory=true means some parts are
-        omitted; report omitted_rows and inventory_summary, then build with the
-        finite accepted stock. Never switch to unlimited inventory. No usable
-        stock or a changed catalog snapshot yields ready_to_create=false.
-        For strict all-exact import set both flags false. With allow_mold_references=true, unknown Rebrickable IDs,
-        CSV-backed element IDs and set rows can resolve as resolved_approximate
-        through a direct CSV mould relation, a unique native geometry linked to the
-        same Rebrickable part, a corroborated directly named native variant whose
-        conflicting design hints are only old aliases/moves with explicit mould
-        relations, uniquely supported obsolete colour-specific rigid assemblies, or
-        a uniquely identified direct print parent. A plain lower-body assembly
-        requires matching hip and leg colours; conflicts are reported as
-        assembly_color_conflict. Printed
-        approximations omit decoration in preview and export. Exact rows and
-        unresolved conflicts not meeting these rules remain unchanged;
-        use the returned allow_mold_references flag and color_inventory at creation.
-        No model is created or modified.
+        Give set_number (include_spares defaults to false) or rows (source, id,
+        quantity, LDraw color; element IDs carry their own colour). Unknown or
+        ambiguous rows are reported, never guessed. Approximate references and partial
+        inventory are allowed by default: when ready_to_create=true, pass
+        color_inventory and allow_mold_references to create_model, even if
+        complete=false, and report omitted_rows. Set both flags false for exact only.
+        Approximate printed parts lose their decoration.
         """
         owner()
         return resolve_inventory_rows(engine, rows, set_number=set_number, include_spares=include_spares,

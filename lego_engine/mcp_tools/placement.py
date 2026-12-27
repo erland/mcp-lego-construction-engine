@@ -53,64 +53,22 @@ def register(context):
                         connector_requirements: ConnectorRequirements | None = None,
                         diagnostic_limit: Annotated[int, Field(strict=True, ge=0, le=6)] = 0,
                         compact: bool = False) -> dict[str, object]:
-        """Find checked placements; prefer model-frame coordinates after set_model_frame.
+        """Search checked placements for one part; add_part mounts a returned placement_id.
 
-        anchor_id must be a mounted instance_id (not a catalog part_id) and requires
-        contact with it. Filter the new part origin by raw LDraw position_ldu (tolerance per axis) or inclusive bounds_ldu
-        [min_xyz, max_xyz]. Limit orientation by quarter_turns about Y (0–3)
-        or the nine rotation_ldraw values returned for a placement. All filters
-        combine. Upright stud contacts work in both build orders: a moving underside
-        can meet an existing top stud, or a moving top stud can meet an existing
-        underside. Ordinary proposals rank before underside insertion when otherwise
-        unconstrained; use position or preferred position to target a lower part.
-        side_studs_only requires a horizontal stud contact.
-        connector_requirements: 1–16 explicitly versioned mounted target connectors,
-        optionally each paired with an explicitly versioned source connector. ALL
-        must be verified by the final-pose validator, not merely geometrically near.
-        Read addresses via inspect_model(include_connectors=true) and preview_part(show_connectors=true).
-        Without anchor_id, proposals are generated at the required target instances.
-        The returned placement_id binds the requirements; add_part rechecks them.
-        With anchor_id, anchor_top_region selects a flush edge, corner, or
-        center in the upright anchor's local X/Z frame. Edge results prefer
-        centered alignment along the edge. anchor_quarter_turns limits the
-        orientation relative to the anchor. inspect_model can show local bounds.
-        With set_model_frame, position_frame_ldu and bounds_frame_ldu constrain the
-        origin in [right, up, forward] LDU; quarter_turns_frame uses rotations
-        relative to the frame-aligned LDraw orientation. They combine with all other filters.
-        constraints adds hard geometric conditions in that frame: orientation longitudinal
-        (longer along forward) or transverse (longer along right), and up to eight
-        relations to existing reference_id instances (not necessarily contact anchors).
-        On axis right/up/forward, moving_feature minus reference_feature must equal
-        offset_ldu within tolerance_ldu; features are origin/min/max/center of the
-        transformed full LDraw bounds. E.g. moving min minus reference max = 80
-        gives four studs of projected clearance in the positive axis direction.
-
-        preferences is optional soft ranking in the defined model frame: orientation
-        (longitudinal/transverse), centered (near right=0), then region
-        (front/back/left/right, toward that direction). Uses transformed full bounds
-        centers and extents; smaller preference_rank is better. These never exclude
-        a geometrically valid pose. The best ranked eligible proposals are checked
-        first, up to 256 mechanical checks and 16384 enumerated proposals with
-        preferences. All hard filters and mechanical checks remain mandatory.
-        Global construction space is enforced automatically. construction_region
-        optionally requires the entire part bounds inside a named target.
-        Null axes in position_ldu or position_frame_ldu are unconstrained: let
-        the engine find mounting height, e.g. [0,null,-80]. Specify at least
-        one axis. preferred_position_ldu or preferred_position_frame_ldu ranks
-        by distance on supplied axes without excluding valid poses. Use these
-        for estimated coordinates rather than hard filters.
-        A completed empty exact-origin search may return advisory suggestions
-        within suggestion_radius_ldu (default 24, 0 disables). Only the origin
-        filter is relaxed; all other hard constraints remain. Suggestions lack
-        placement IDs; search the suggested exact pose again before mounting.
-        diagnostic_limit (0–6, default 0) adds bounded rejected-pose examples,
-        filter deviations, profile status and next actions, without changing
-        candidates, counters or normal search budgets. Examples have no placement ID.
-        Search reports checked, filtered_by and truncation_reasons. complete=false
-        means a budget or result limit was reached; zero results in an incomplete
-        search do not prove that no valid pose exists. Narrow the region or anchor.
-        compact=true returns each candidate as placement_id, position and
-        turns only, a fraction of the size.
+        To put a part on a known stud, build_step with on is simpler. Hard filters
+        combine: anchor_id (a mounted instance_id), position_ldu or bounds_ldu (raw
+        LDraw, part origin), position_frame_ldu or bounds_frame_ldu [right,up,forward]
+        (needs set_model_frame), quarter_turns, quarter_turns_frame, rotation_ldraw,
+        side_studs_only, construction_region. null in a position axis leaves it free.
+        preferred_position_ldu/_frame_ldu and preferences only rank.
+        anchor_top_region and anchor_quarter_turns place relative to the anchor.
+        constraints: geometric relations to reference_id parts, moving_feature minus
+        reference_feature = offset_ldu along an axis.
+        connector_requirements: exact connectors that must all be used, with addresses
+        from inspect_model(include_connectors=true) and preview_part(show_connectors=true).
+        An empty exact-origin search may return suggestions to search again.
+        diagnostic_limit adds examples of rejected poses. complete=false means a limit
+        was reached, not that no placement exists. compact=true shortens candidates.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -143,21 +101,12 @@ def register(context):
                                   placement: PlacementSelection | None = None,
                                   limit: Annotated[int, Field(strict=True, ge=1, le=16)] = 8,
                                   budget: ConstructionSearchBudget | None = None) -> dict[str, object]:
-        """Find a suitable available part AND a verified mounting pose in one call.
+        """Find an available part and a verified pose for it in one call.
 
-        part filters: exact part_id or query; category, physical LDraw color,
-        required_connections, local min/max LDU size, minimum_quantity.
-        Finite color stock yields its actual part/color rows. Otherwise specify
-        color or use inherited color 16. Unlimited catalog requires a narrowed
-        part_id/query/category. placement accepts the same hard anchor, raw
-        and frame filters, constraints and soft preferences as find_placements,
-        including null position axes and preferred_position_ldu/preferred_position_frame_ldu.
-        A shared bounded budget covers catalog rows, part/color rows, yielded
-        proposals and mechanical checks, not a full budget per part.
-        complete=false means search/result limits; no candidates then does not
-        prove no valid placement. Narrow filters or increase the bounded budget.
-        All returned placement_ids work with add_part and preview_placements
-        at the specified revision. Nothing is mounted or consumed by search.
+        part: part_id, query, category, color, required_connections, size or
+        minimum_quantity; an unlimited model needs part_id, query or category.
+        placement: the same filters and preferences as find_placements. complete=false
+        means a budget was reached. Mount a returned placement_id with add_part.
         """
         return engine.find_construction_options(model_id, expected_revision, part, placement,
                                                 limit=limit, budget=budget, owner=owner())
@@ -199,22 +148,12 @@ def register(context):
                            connector_requirements: ConnectorRequirements | None = None,
                            diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] = 0
                            ) -> dict[str, object]:
-        """Explain a specific pose using the same validator as placement/commit.
+        """Explain why an exact pose is or is not valid, without changing anything.
 
-        Provide exactly one raw LDraw position [x,y,z] or model-frame position
-        [right,up,forward]. rotation_ldraw is an explicit proper rigid matrix
-        in LDraw coordinates, not relative to the frame. Optional bounds, turns,
-        anchor intent, constraints and connector_requirements are hard conditions (as in find_placements).
-        Checks report matched instance/connector pairs, raw collision evidence
-        and any accepted refinement, unknown geometry or no free contact.
-        Collision scanning stops at the first blocker by default. Set
-        diagnostic_blocker_budget (0–32) to inspect that many additional nearby
-        instances after the first blocker, and include filter deviations and
-        exact correction vectors. Evidence lists remain capped.
-        An optional radius (0–80 LDU) searches nearby verified poses under
-        the same hard filters and bounded search budget; at most 3 suggestions,
-        no placement IDs. Search the suggested pose again before mounting.
-        This call does not mutate parts, revision, inventory or candidate IDs.
+        Give position_ldu or position_frame_ldu (frame [right,up,forward]) and
+        optionally rotation_ldraw and the hard conditions of find_placements. Reports
+        matched connectors, collisions and, with radius (0-80 LDU), nearby valid poses
+        to search again. diagnostic_blocker_budget looks past the first blocker.
         """
         return engine.diagnose_placement(model_id, expected_revision, part_id, color, owner=owner(),
                                          **diagnosis_options(
@@ -245,19 +184,11 @@ def register(context):
                            views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
                            max_alternatives: Annotated[int, Field(strict=True, ge=0, le=3)] = 2
                            ) -> list[TextContent | ImageContent]:
-        """Visualize an exact requested pose (including rejection) and nearby verified suggestions.
+        """Picture a rejected or valid exact pose with its blockers and nearby suggestions.
 
-        Same pose and hard filters as diagnose_placement. Default: 24 LDU nearby
-        search, 8 extra collision checks, up to 2 suggestions. Up to two views,
-        each a numbered contact sheet with shared camera and scale. The blue
-        translucent x-ray candidate is not mounted. Red marks solid-overlap blockers;
-        amber means approximate or unknown geometry, not exact solid collision.
-        Numbered connector callouts link to evidence (occupancy is observational).
-        Nothing changes on the model or in its candidate registry.
-        Response: JSON metadata (image_count) followed by PNG image items.
-        Inspect type=image in MCP content or the client's content_items wrapper.
-        If rendering is unavailable, diagnosis remains and preview_error explains why.
-        Suggestions must be searched again before mounting.
+        Same input as diagnose_placement. The candidate is blue, blockers red, unknown
+        geometry amber. Nothing is mounted; search a suggestion again before using it.
+        Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         diagnosis, base, ldraw_id = engine.placement_diagnosis_snapshot(
             model_id, expected_revision, part_id, color, owner=owner(), **diagnosis_options(
@@ -294,20 +225,12 @@ def register(context):
                                   positive_anchor_id: str | None = None,
                                   mirror_plane_frame: Literal['right', 'forward'] | None = None,
                                   negative_constraints: RelativeConstraints | None = None) -> dict[str, object]:
-        """Find a same-part pair mirrored across an explicit plane.
+        """Find two equal parts mirrored about a plane; mount with add_placement_pair.
 
-        By default mirror_axis x (or z) selects the anchor-local X=0 or Z=0
-        plane and both parts connect to anchor_id. Alternatively set
-        mirror_plane_frame to right (right=0) or forward (forward=0), using
-        set_model_frame first. anchor_id is the negative-side contact anchor;
-        positive_anchor_id is the positive-side anchor (defaults to anchor_id).
-        Do not combine mirror_axis with mirror_plane_frame. anchor_end ranks
-        toward min/max along the other horizontal axis (semantic axis in frame
-        mode). negative_quarter_turns limits the negative-side rotation relative
-        to the anchor or frame-aligned LDraw orientation, respectively.
-        negative_constraints (frame mode only) applies the same hard geometric
-        relations as find_placements to the negative-side candidate before
-        reflection. Both seats are checked together; search is read-only.
+        Either mirror_axis x or z (the anchor's local plane) or mirror_plane_frame
+        right or forward (the model's). anchor_id takes the negative side and
+        positive_anchor_id the other (default the same). negative_quarter_turns and
+        negative_constraints limit the negative side.
         """
         return engine.find_symmetric_placements(
             model_id, expected_revision, part_id, anchor_id, mirror_axis=mirror_axis,
