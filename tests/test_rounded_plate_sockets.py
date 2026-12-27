@@ -65,7 +65,8 @@ class RoundedSockets(unittest.TestCase):
             with self.subTest(part=part):
                 native = remove_roundoff(self.mechanics.service.info(part+'.dat')).connectors
                 final = self.mechanics.info(part).connectors
-                self.assertEqual(set(native),set(final))
+                # Hollow studs that are open underneath also take a bar.
+                self.assertEqual(set(native),{c for c in final if not c.source.startswith('through:')})
         for part, socket in [('18980',(-50,8,-10)),('18980',(50,8,-10)),
                              ('11833',(0,8,0)),
                              ('67095',(20,8,20))]:

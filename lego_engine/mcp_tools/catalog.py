@@ -8,6 +8,7 @@ from pydantic import Field
 from ..engine import PositionLDU
 from ..thumbnail import PreviewView
 from ..part_preview import catalog_comparison
+from ..inventory_csv import MAX_CSV_CHARS
 from ..part_identity import InventoryReference, MAX_IMPORT_ROWS, resolve_inventory as resolve_inventory_rows
 from .common import preview_response
 
@@ -49,11 +50,15 @@ def register(context):
                                          Field(min_length=1, max_length=MAX_IMPORT_ROWS)] | None = None,
                           allow_mold_references: bool = True,
                           set_number: str | None = None, include_spares: bool = False,
-                          allow_partial_inventory: bool = True) -> dict[str, object]:
-        """Turn a set number or a list of part IDs into a color_inventory. Changes nothing.
+                          allow_partial_inventory: bool = True,
+                          csv: Annotated[str, Field(min_length=1, max_length=MAX_CSV_CHARS)] | None = None
+                          ) -> dict[str, object]:
+        """Turn a set number, a parts CSV or a list of part IDs into a color_inventory. Changes nothing.
 
-        Give set_number (include_spares defaults to false) or rows (source, id,
-        quantity, LDraw color; element IDs carry their own colour). Unknown or
+        Give set_number; csv, the text of a Rebrickable parts list (Part,Color,Quantity
+        with Rebrickable colour numbers, optional Is Spare; answers with csv_summary
+        instead of rows); or rows (source, id, quantity, LDraw color; element IDs
+        carry their own colour). include_spares defaults to false. Unknown or
         ambiguous rows are reported, never guessed. Approximate references and partial
         inventory are allowed by default: when ready_to_create=true, pass
         color_inventory and allow_mold_references to create_model, even if
@@ -61,7 +66,8 @@ def register(context):
         Approximate printed parts lose their decoration.
         """
         owner()
-        return resolve_inventory_rows(engine, rows, set_number=set_number, include_spares=include_spares,
+        return resolve_inventory_rows(engine, rows, set_number=set_number, csv=csv,
+                                      include_spares=include_spares,
                                       allow_mold_references=allow_mold_references,
                                       allow_partial_inventory=allow_partial_inventory,
                                       database=catalog_refresh.database)

@@ -287,6 +287,7 @@ def augment_info(mechanics, part_id, part, info):
         if not category.startswith('minifig'):
             info = tube_seats.augment(mechanics.root, mechanics.service, info)
             info = technic_primitives.augment(mechanics.root, info)
+            info = bar_sockets.through_studs(mechanics.service, info)
         if final:
             return info
     # Wheel profiles are identified by the part itself, not by its category.

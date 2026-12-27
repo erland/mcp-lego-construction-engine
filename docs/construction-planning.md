@@ -188,13 +188,14 @@ kan referera till tidigare `ref`.
 #### Överblick: lediga knoppar och form
 
 `list_free_studs(model_id, expected_revision, instance_ids=null,
-direction="up", fits_part=null, from_plate=null, to_plate=null)` visar, per
+direction="up", fits_part=null, from_plate=null, to_plate=null, summary=false)` visar, per
 höjd, de fästen där `fits_part` verkligen får plats (provas i fyra
 vridningar): knoppar uppåt, eller med `direction="down"` lägen under delar.
 Standarddelen är 1×1-platta uppåt och rund 1×1-platta nedåt. Svaret har en
 textkarta (`character_studs` säger om ett tecken är en hel eller halv knopp)
 och för varje del de `[kolumn, rad]` som går att använda i `on`. Högst 1024
-fästen kontrolleras; `complete` säger om alla kom med.
+fästen kontrolleras; `complete` säger om alla kom med. `summary=true` ger bara
+kartorna, utan listan per del.
 
 `measure_model_profile(model_id, expected_revision, target=null)` ger bredd
 och djup i knoppar per plattas höjd, räknat från modellens lägsta punkt.

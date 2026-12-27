@@ -3,7 +3,8 @@ from .element_catalog import ldraw_color
 from .part_references import csv_part_candidates, element_mapping, references
 
 
-def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_status=None, imported_at=None):
+def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_status=None, imported_at=None,
+                own_number=False):
     """Resolve from the set entry, the element catalog or the reference itself."""
     out = {'input': row.model_dump(), 'status': 'unknown_id'}
     if set_entry is not None:
@@ -18,6 +19,12 @@ def resolve_row(engine, row, *, element_rows=None, set_entry=None, catalog_statu
     if row.source == 'element':
         return _from_element_mapping(engine, out, row, identifier, catalog_status)
     raw = references(engine.mechanics, row.source, identifier)
+    # LDraw names parts by design number: the catalog giving this part that
+    # very number settles it where no LDraw header names Rebrickable.
+    if not raw and own_number:
+        raw = references(engine.mechanics, 'design' if identifier.isdecimal() else 'ldraw', identifier)
+        if raw:
+            out['design_number_evidence'] = identifier
     if not raw:
         return out
     return _select_part(engine, out, row, raw, row.source, identifier, row.color)

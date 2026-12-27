@@ -244,8 +244,10 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
         if not model.pieces and not pieces:
             if anchor is not None or pose.translation != Pose().translation or (
                     pose.rotation != Pose().rotation):
-                fail(name, 'seed_requires_origin')
-                continue
+                fail(name, 'seed_requires_origin',
+                     message='The first part of an empty model goes at the origin: leave out '
+                             'on, anchor, position, quarter turns, rotation and facing')
+                break
             contacts, kinds, hinges = (), (), ()
         else:
             evidence = {}

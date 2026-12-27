@@ -41,6 +41,28 @@ def lookup_elements(identifiers, database=None):
         return {}, 'unavailable', None
 
 
+def own_design_numbers(identifiers, database=None):
+    """Which Rebrickable part numbers carry a LEGO design number of that same part.
+
+    3005 has design 3005; 3062b is mould b of design 3062.
+    """
+    identifiers = sorted(set(identifiers))
+    if not identifiers:
+        return set()
+    try:
+        with closing(sqlite3.connect(catalog_path(database).resolve().as_uri()+'?mode=ro', uri=True)) as db:
+            if db.execute('PRAGMA user_version').fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+                return set()
+            return {part.casefold() for start in range(0, len(identifiers), 500)
+                    for part, in db.execute(
+                        'SELECT DISTINCT part_num FROM elements WHERE (part_num=design_id '
+                        "OR part_num GLOB design_id || '[a-z]') AND part_num IN "
+                        f'({",".join("?" for _ in identifiers[start:start+500])})',
+                        identifiers[start:start+500])}
+    except (sqlite3.Error, OSError):
+        return set()
+
+
 # Exact catalog labels, not RGB proximity or equal numeric IDs. Gray/Grey and
 # hyphen/underscore are spelling differences. The pinned LDConfig.ldr comment
 # for LEGOID 368 explicitly names Vibrant Yellow above Neon_Yellow.
