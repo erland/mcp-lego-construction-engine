@@ -55,7 +55,7 @@ vald, eftersom varje rad i listan redan har sin färg.
 **Ändra** på en modells detaljsida (inte historiska revisioner)
 öppnar en byggvy. Där klickar du på en monterad del för att ändra den. För att
 bygga väljer du en del i listan och färg, och klickar på den monterade
-del du vill bygga på. En halvgenomskinlig cyan spökdel visar närmaste
+del du vill bygga på. En orange spökdel, i samma färg som en markerad del, visar närmaste
 verifierade placering. En tom modell får sin första del med **Montera
 första delen**.
 
