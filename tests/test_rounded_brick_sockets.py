@@ -9,7 +9,7 @@ from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
 from lego_engine.placement_intent import AnchorIntent
 from lego_engine.placement_validation import PositionPreference
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -143,7 +143,7 @@ class ReverseStudMCP(MCPScenarioTestCase):
     @mcp_scenario
     async def test_mount_under_existing_rounded_plate(self,call,session,ldraw):
         ref={'model_id':(await call('create_model',allowed_parts=['18980','3623']))['model_id']}
-        anchor=(await call('seed_part',**ref,expected_revision=0,part_id='18980'))['instance_id']
+        anchor=(await seed_first(call, **ref,expected_revision=0,part_id='18980'))['instance_id']
         args={**ref,'expected_revision':1,'part_id':'3623','anchor_id':anchor}
         pos=[0,8,0]
         exact=await call('diagnose_placement',**args,position_ldu=pos)

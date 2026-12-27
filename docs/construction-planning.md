@@ -30,7 +30,7 @@ namn (ASCII-bokstäver, siffror, bindestreck och understreck).
   Gränskontakt tillåts med tolerans 0,001 LDU.
 - `regions` (valfri) är namngivna, riktade byggområden.
   Ange `construction_region: "front"` i `find_placements`,
-  `diagnose_placement`, `find_construction_options` / `find_build_steps`
+  `diagnose_placement`, `find_construction_options`
   (i `placement`) eller i en exakt `build_step`-rad för att kräva
   full inneslutning i området. Områden är inte globala förbud; en
   region är ett krav på just den angivna placeringen, inte permanent
@@ -202,54 +202,3 @@ Med `target` (rader med `from_plate`, `to_plate`, `width`, `depth`) får
 varje intervall `width_difference`/`depth_difference`; positivt betyder för
 brett. Måtten tas på delarnas omslutande lådor, så en takbit räknas med
 hela sitt fotavtryck. Ingen bild med målformen inritad finns.
-
-#### Sök och förhandsvisa ett helt byggmoment
-
-`find_build_steps(model_id, expected_revision, parts, limit=2, budget=...)`
-söker efter 1–8 delar i angiven monteringsordning. Varje rad är antingen
-en exakt `build_step`-rad eller en rad med unik `ref`, `part` (samma
-delurval som find_construction_options), valfri `placement` och
-`anchor_ref` till en tidigare rad. Vanligt `anchor_id` refererar
-i stället till ett redan monterat objekt. Relativa constraints kan
-använda `reference_id: "ref:bas"` för en tidigare lokal rad. En tom
-modell kräver en exakt seed som första stegdel.
-
-Exempel på en sökt del följd av en känd del (rå LDraw-position):
-
-```json
-[
-  {
-    "ref": "bas",
-    "part": {"category": "Plate", "color": 4},
-    "placement": {"anchor_id": "<instance_id>", "quarter_turns": [0]}
-  },
-  {
-    "ref": "ovre",
-    "part": {"part_id": "3024", "color": 4},
-    "anchor_ref": "bas",
-    "placement": {"quarter_turns": [0]}
-  }
-]
-```
-
-Motorn försöker de rankade valen sekventiellt, i privata modeller
-med aktuellt lager och spatialindex, och backar om senare krav inte
-kan uppfyllas. Resultatets `alternatives[].parts` är kompletta,
-exakta byggsteg i samma revision, inte individuella placerings-ID:n.
-Förhandsvisa upp till fyra sådana parts-arrayer med
-`preview_build_steps(model_id, expected_revision, alternatives)`
-(PNG med gemensam kamera/skala, upp till två vyer). Använd vald array
-som `parts` i `build_step(dry_run=false)` för atomär commit;
-motorn återvaliderar lager, exakta poser och kontakter. Ingen
-reservation, modelländring eller sökkandidatcache skapas av sökningen.
-
-Standardbudgeten delas mellan alla sökgrenar: 64 noder, 6 returnerade
-lokala alternativ per söknod, 48 prövade del-/färgrader, 4 096
-katalograder, 16 384 poseförslag och 256 mekaniska kontroller
-(inklusive debitering per exakt poseförsök). Maxvärden är
-128/16/96/16 384/65 536/1 024. `limit` är 1–4 kompletta
-alternativ. `complete=false` betyder begränsad sökning/resultat;
-`search.truncation_reasons` namnger begränsningen. Ett tomt svar
-med `no_verified_step` är inte bevis på fysisk omöjlighet, särskilt
-om `rejected` innehåller okänd geometri. Sökningen är avgränsad
-och garanterar inte globalt bästa lösning eller fysisk monteringsväg.

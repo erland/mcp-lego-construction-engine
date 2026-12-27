@@ -209,7 +209,7 @@ utan PostgreSQL har ingen permanent versionshistorik.
 
 ## Monterade delmodeller och källutkast
 
-En delmodell som monteras med `add_submodel` blir en självständig,
+En delmodell som monteras med `add_part` blir en självständig,
 validerad kopia i huvudmodellen. Delar och nästlade grupper får egna
 instans-ID:n. Källmodellen är ett fristående original; ändringar i
 den monterade kopian (t.ex. färg- eller delbyte) uppdaterar inte källan,
@@ -256,7 +256,7 @@ De viktigaste funktionerna för en modellbyggare är:
 | `copy_model_revision(model_id, source_revision=12)` | Skapa en oberoende modell på revision 0; originalet ändras inte. |
 | `restore_model_revision(model_id, expected_revision=19, source_revision=12)` | Ersätt aktuellt tillstånd med revision 12 som ny revision 20. Revision 19 sparas fortfarande. |
 | `list_models(include_roles=true)` | Visa dessutom `draft_origin` och `mounted_source`, även när rollen saknas (null/false). |
-| `inspect_mounted_submodel(model_id, expected_revision=19, submodel_id=...)` | Läs faktiska delar, instans-ID:n, BOM, föräldragrupp, undergrupper och källproveniens i huvudmodellens revision. Stödjer även `historical_revision`. |
+| `inspect_model(model_id, expected_revision=19, submodel_id=...)` | Läs faktiska delar, instans-ID:n, BOM, föräldragrupp, undergrupper och källproveniens i huvudmodellens revision. Stödjer även `historical_revision`. |
 | `preview_model(model_id, expected_revision=19, submodel_id=...)` | Visa endast den monterade gruppen inklusive undergrupper i huvudmodellens koordinatsystem. Samma urval/vyer fungerar historiskt. |
 
 `export_model` ger även `download_url` när portalen är på: adressen där den

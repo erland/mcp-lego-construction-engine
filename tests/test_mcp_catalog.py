@@ -6,7 +6,7 @@ from test_thumbnail import read_png
 import os
 from pathlib import Path
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class CatalogMCPTest(MCPScenarioTestCase):
@@ -109,9 +109,9 @@ class CatalogMCPTest(MCPScenarioTestCase):
         self.assertEqual((len(first), len(second)), (1, 1))
         self.assertNotEqual(first[0]['part_id'], second[0]['part_id'])
         await call('create_model', expect_error='Unsupported parts', allowed_parts=['does_not_exist'])
-        await call('seed_part', expect_error='unsupported', model_id=model_id,
+        await seed_first(call, expect_error='unsupported', model_id=model_id,
                    expected_revision=0, part_id='does_not_exist')
-        base = await call('seed_part', model_id=model_id, expected_revision=0, part_id='3021')
+        base = await seed_first(call, model_id=model_id, expected_revision=0, part_id='3021')
         options = await call('find_placements', model_id=model_id, expected_revision=1,
                              part_id='3002', anchor_id=base['instance_id'])
         self.assertTrue(options['candidates'])
@@ -149,7 +149,7 @@ class CatalogMCPTest(MCPScenarioTestCase):
         self.assertEqual([r['part_id'] for r in await search(category='Tile', max_size_ldu=[20, 8, 20])], ['3070b'])
         state = await call('inspect_model', **ref)
         self.assertEqual(state['revision'], 0)
-        seed = await call('seed_part', expected_revision=0, part_id=rows[0]['part_id'], **ref)
+        seed = await seed_first(call, expected_revision=0, part_id=rows[0]['part_id'], **ref)
         self.assertEqual(await search(**args, minimum_quantity=2), [])
         await call('undo', expected_revision=seed['revision'], **ref)
         self.assertEqual(await search(**args, minimum_quantity=2), rows[:1])
@@ -185,7 +185,7 @@ class CatalogMCPTest(MCPScenarioTestCase):
             rows = (await call('list_parts', category=category, query=requested, **ref))['result']
             self.assertEqual(len(rows), 1)
             self.assertEqual((rows[0]['part_id'], rows[0]['ldraw_id']), (requested, canonical))
-            seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+            seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
             if canonical != requested:
                 await call('find_placements', expect_error='not allowed', expected_revision=1,
                            part_id=canonical, anchor_id=seed['instance_id'], **ref)
@@ -220,7 +220,7 @@ class CatalogMCPTest(MCPScenarioTestCase):
         # and the canonical LDraw file is exported even for the seed.
         ref = {'model_id': (await call('create_model', allowed_parts=[
             'bricklink:3660', '3024']))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='bricklink:3660', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='bricklink:3660', **ref)
         options = await call('find_placements', expected_revision=1, part_id='3024',
                              anchor_id=seed['instance_id'], limit=64, **ref)
         choice = options['candidates'][0]
@@ -249,7 +249,7 @@ class CatalogMCPTest(MCPScenarioTestCase):
             ref = {'model_id': (await call('create_model', allowed_parts=[part, base]))['model_id']}
             rows = (await call('list_parts', category=category, query=part, **ref))['result']
             self.assertIn(connection, next(row['connections'] for row in rows if row['part_id'] == part))
-            anchor = await call('seed_part', expected_revision=0, part_id=base, **ref)
+            anchor = await seed_first(call, expected_revision=0, part_id=base, **ref)
             options = await call('find_placements', expected_revision=1, part_id=part,
                                  anchor_id=anchor['instance_id'], limit=64, **ref)
             self.assertTrue(options['candidates'], (part, options['rejected']))
@@ -260,7 +260,7 @@ class CatalogMCPTest(MCPScenarioTestCase):
 
         # A known bar is insufficient when the cylinder collides with this clip.
         ref = {'model_id': (await call('create_model', allowed_parts=['58176', '15712']))['model_id']}
-        anchor = await call('seed_part', expected_revision=0, part_id='15712', **ref)
+        anchor = await seed_first(call, expected_revision=0, part_id='15712', **ref)
         options = await call('find_placements', expected_revision=1, part_id='58176',
                              anchor_id=anchor['instance_id'], **ref)
         self.assertFalse(options['candidates'])
@@ -275,12 +275,12 @@ class CatalogMCPTest(MCPScenarioTestCase):
         await call('create_model', inventory={'nonexistent': 1}, expect_error='Unsupported parts')
         empty = {'model_id': (await call('create_model', inventory={}))['model_id']}
         self.assertEqual((await call('list_parts', **empty))['result'], [])
-        await call('seed_part', expected_revision=0, part_id='3020',
-                   expect_error='Insufficient inventory', **empty)
+        await seed_first(call, expected_revision=0, part_id='3020',
+                   expect_error='insufficient_inventory', **empty)
 
         ref = {'model_id': (await call('create_model', allowed_parts=['3020', '3004'],
                                        inventory={'3020': 1, '3004': 1, '3024': 2}))['model_id']}
-        seed = await call('seed_part', expected_revision=0, part_id='3020', **ref)
+        seed = await seed_first(call, expected_revision=0, part_id='3020', **ref)
         anchor = seed['instance_id']
         listed = (await call('list_parts', **ref))['result']
         self.assertEqual({row['part_id']: row['quantity_remaining'] for row in listed}, {'3004': 1, '3020': 0})
@@ -310,11 +310,11 @@ class CatalogMCPTest(MCPScenarioTestCase):
         self.assertEqual(row, {'part_id': '3004', 'total': 1, 'used': 0, 'remaining': 1})
 
         alias = {'model_id': (await call('create_model', inventory={'3023': 1, '3024': 0}))['model_id']}
-        await call('seed_part', expected_revision=0, part_id='3023b',
-                   expect_error='Insufficient inventory', **alias)
-        await call('seed_part', expected_revision=0, part_id='3024',
-                   expect_error='Insufficient inventory', **alias)
-        await call('seed_part', expected_revision=0, part_id='3023', **alias)
+        await seed_first(call, expected_revision=0, part_id='3023b',
+                   expect_error='insufficient_inventory', **alias)
+        await seed_first(call, expected_revision=0, part_id='3024',
+                   expect_error='insufficient_inventory', **alias)
+        await seed_first(call, expected_revision=0, part_id='3023', **alias)
 
 
     @mcp_scenario
@@ -328,9 +328,9 @@ class CatalogMCPTest(MCPScenarioTestCase):
         await call('create_model', color_inventory=[{'part_id':'3020','color':4,'quantity':True}],
                    expect_error='validation error')
         ref = {'model_id':(await call('create_model', color_inventory=stock))['model_id']}
-        await call('seed_part', **ref, expected_revision=0, part_id='3020', color=4,
-                   expect_error='Insufficient inventory')
-        seed = await call('seed_part', **ref, expected_revision=0, part_id='3020', color=7)
+        await seed_first(call, **ref, expected_revision=0, part_id='3020', color=4,
+                   expect_error='insufficient_inventory')
+        seed = await seed_first(call, **ref, expected_revision=0, part_id='3020', color=7)
         rows = (await call('list_parts', **ref, query='3023', color=4, minimum_quantity=1))['result']
         self.assertEqual([(r['canonical_part_id'],r['color'],r['quantity_remaining']) for r in rows],
                          [('3023b',4,1)])

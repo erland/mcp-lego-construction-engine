@@ -14,21 +14,38 @@ def register(context):
     owner = context.owner
     tool_meta = context.tool_meta
 
-    @server.tool(structured_output=True, meta=tool_meta)
+    @server.tool(structured_output=True, meta=tool_meta,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=False))
     def inspect_model(model_id: str, include_geometry: bool = False, expected_revision: int | None = None,
                       instance_ids: Annotated[list[str], Field(min_length=1,max_length=64)] | None = None,
                       bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
                       limit: Annotated[int,Field(ge=1,le=128)] | None = None,
                       offset: Annotated[int,Field(ge=0)] = 0,
                       include_connectors: bool = False,
-                      historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
+                      historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
+                      submodel_id: str | None = None
                       ) -> dict[str, object]:
         """Read the model: pieces, inventory and, when asked, geometry and connectors.
 
         Filter by instance_ids or bounds_ldu and page with limit/offset.
         include_connectors gives versioned connector addresses, hole_number and what
         occupies them. historical_revision reads a saved state.
+
+        submodel_id instead returns one mounted group with its nested groups: parent
+        instance IDs, poses, BOM and source. It takes exactly one of
+        expected_revision or historical_revision and no other filter.
         """
+        if submodel_id is not None:
+            if include_geometry or include_connectors or instance_ids or bounds_ldu or limit or offset:
+                raise ValueError('submodel_id takes no other filter')
+            require_view_revision(expected_revision, historical_revision)
+            result = engine.mounted_submodel_view(model_id, submodel_id, owner=owner(),
+                                                  expected_revision=expected_revision,
+                                                  historical_revision=historical_revision)
+            if historical_revision is not None:
+                result['historical_revision'] = historical_revision
+            return result
         result = engine.inspect_model(model_id, include_geometry=include_geometry, owner=owner(),
                                       expected_revision=expected_revision,instance_ids=instance_ids,
                                       bounds_ldu=bounds_ldu,limit=limit,offset=offset,include_connectors=include_connectors,
@@ -54,24 +71,3 @@ def register(context):
         rows and counts gives the totals. Read only; requires PostgreSQL.
         """
         return engine.compare_model_revisions(model_id, from_revision, to_revision, owner=owner())
-
-    @server.tool(structured_output=True, meta=tool_meta,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=False))
-    def inspect_mounted_submodel(model_id: str, submodel_id: str,
-                                 expected_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
-                                 historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None
-                                 ) -> dict[str, object]:
-        """Inspect a mounted group (including nested groups) in its parent model.
-        Returns actual parent instance IDs, world poses, group BOM, nested groups
-        and source provenance. The source draft is independent and may be deleted.
-        Use the parent model ID and current parent revision to edit these pieces.
-        Historical snapshots are read-only; pass exactly one revision parameter.
-        """
-        require_view_revision(expected_revision, historical_revision)
-        result = engine.mounted_submodel_view(model_id, submodel_id, owner=owner(),
-                                              expected_revision=expected_revision,
-                                              historical_revision=historical_revision)
-        if historical_revision is not None:
-            result['historical_revision'] = historical_revision
-        return result

@@ -1,8 +1,9 @@
 """MCP tools: Searching, diagnosing and adding single parts."""
+import json
 import struct
 from typing import Annotated, Literal
 
-from mcp.types import ImageContent, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from ..engine import PlacementFilter, PositionLDU, RotationLDraw
@@ -24,11 +25,6 @@ def register(context):
     owner = context.owner
     tool_meta = context.tool_meta
     thumbnails = context.thumbnails
-
-    @server.tool(structured_output=True, meta=tool_meta)
-    def seed_part(model_id: str, expected_revision: int, part_id: str, color: int = 16, include_change_summary: bool = False) -> dict[str, object]:
-        """Place the first part at the model origin; include_change_summary returns actual IDs, poses and contacts."""
-        return engine.seed_part(model_id, expected_revision, part_id, color, owner=owner(), include_change_summary=include_change_summary)
 
     @server.tool(structured_output=True, meta=tool_meta)
     def find_placements(model_id: str, expected_revision: int, part_id: str, color: int = 16,
@@ -128,7 +124,7 @@ def register(context):
                     construction_region=construction_region, connector_requirements=connector_requirements,
                     diagnostic_blocker_budget=diagnostic_blocker_budget)
 
-    @server.tool(structured_output=True, meta=tool_meta,
+    @server.tool(structured_output=False, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                              idempotentHint=True, openWorldHint=False))
     def diagnose_placement(model_id: str, expected_revision: int, part_id: str, color: int = 16,
@@ -143,60 +139,40 @@ def register(context):
                            anchor_top_region: TopRegion | None = None,
                            anchor_quarter_turns: list[int] | None = None,
                            constraints: RelativeConstraints | None = None,
-                           suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 0,
+                           suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] | None = None,
                            construction_region: VolumeName | None = None,
                            connector_requirements: ConnectorRequirements | None = None,
-                           diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] = 0
-                           ) -> dict[str, object]:
+                           diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] | None = None,
+                           views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
+                           max_alternatives: Annotated[int, Field(strict=True, ge=0, le=3)] = 2):
         """Explain why an exact pose is or is not valid, without changing anything.
 
         Give position_ldu or position_frame_ldu (frame [right,up,forward]) and
         optionally rotation_ldraw and the hard conditions of find_placements. Reports
-        matched connectors, collisions and, with radius (0-80 LDU), nearby valid poses
-        to search again. diagnostic_blocker_budget looks past the first blocker.
+        matched connectors, collisions and, with suggestion_radius_ldu (0-80), nearby
+        valid poses to search again. diagnostic_blocker_budget looks past the first
+        blocker. views also pictures it: the candidate blue, blockers red, unknown
+        geometry amber, with up to max_alternatives suggestions (the radius and
+        budget then default to 24 and 8). With views the answer is JSON metadata
+        (image_count), then PNG items (content/content_items).
         """
-        return engine.diagnose_placement(model_id, expected_revision, part_id, color, owner=owner(),
-                                         **diagnosis_options(
+        if suggestion_radius_ldu is None:
+            suggestion_radius_ldu = 24 if views else 0
+        if diagnostic_blocker_budget is None:
+            diagnostic_blocker_budget = 8 if views else 0
+        options = diagnosis_options(
             position_ldu, position_frame_ldu, rotation_ldraw, anchor_id, side_studs_only,
             bounds_ldu, bounds_frame_ldu, quarter_turns, quarter_turns_frame, anchor_top_region,
             anchor_quarter_turns, constraints, suggestion_radius_ldu, construction_region,
-            connector_requirements, diagnostic_blocker_budget))
-
-    @server.tool(structured_output=False, meta=tool_meta,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=False))
-    def preview_placement_diagnosis(model_id: str, expected_revision: int, part_id: str, color: int = 16,
-                           position_ldu: PositionLDU | None = None,
-                           position_frame_ldu: PositionLDU | None = None,
-                           rotation_ldraw: RotationLDraw = (1,0,0,0,1,0,0,0,1),
-                           anchor_id: str | None = None, side_studs_only: bool = False,
-                           bounds_ldu: tuple[PositionLDU, PositionLDU] | None = None,
-                           bounds_frame_ldu: tuple[PositionLDU, PositionLDU] | None = None,
-                           quarter_turns: list[int] | None = None,
-                           quarter_turns_frame: list[int] | None = None,
-                           anchor_top_region: TopRegion | None = None,
-                           anchor_quarter_turns: list[int] | None = None,
-                           constraints: RelativeConstraints | None = None,
-                           suggestion_radius_ldu: Annotated[float, Field(ge=0, le=80, allow_inf_nan=False)] = 24,
-                           construction_region: VolumeName | None = None,
-                           connector_requirements: ConnectorRequirements | None = None,
-                           diagnostic_blocker_budget: Annotated[int, Field(strict=True, ge=0, le=32)] = 8,
-                           views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
-                           max_alternatives: Annotated[int, Field(strict=True, ge=0, le=3)] = 2
-                           ) -> list[TextContent | ImageContent]:
-        """Picture a rejected or valid exact pose with its blockers and nearby suggestions.
-
-        Same input as diagnose_placement. The candidate is blue, blockers red, unknown
-        geometry amber. Nothing is mounted; search a suggestion again before using it.
-        Returns JSON metadata (image_count), then PNG items (content/content_items).
-        """
+            connector_requirements, diagnostic_blocker_budget)
+        if not views:
+            result = engine.diagnose_placement(model_id, expected_revision, part_id, color,
+                                               owner=owner(), **options)
+            return CallToolResult(content=[TextContent(type='text', text=json.dumps(result))],
+                                  structuredContent=json.loads(json.dumps(result)))
         diagnosis, base, ldraw_id = engine.placement_diagnosis_snapshot(
-            model_id, expected_revision, part_id, color, owner=owner(), **diagnosis_options(
-            position_ldu, position_frame_ldu, rotation_ldraw, anchor_id, side_studs_only,
-            bounds_ldu, bounds_frame_ldu, quarter_turns, quarter_turns_frame, anchor_top_region,
-            anchor_quarter_turns, constraints, suggestion_radius_ldu, construction_region,
-            connector_requirements, diagnostic_blocker_budget))
-        requested = views or ['isometric']
+            model_id, expected_revision, part_id, color, owner=owner(), **options)
+        requested = views
         frame_data = base.get('reference_frame')
         resolved = [resolve_view(v, frame_data) for v in requested]
         if len(set(resolved)) != len(resolved):
@@ -225,7 +201,7 @@ def register(context):
                                   positive_anchor_id: str | None = None,
                                   mirror_plane_frame: Literal['right', 'forward'] | None = None,
                                   negative_constraints: RelativeConstraints | None = None) -> dict[str, object]:
-        """Find two equal parts mirrored about a plane; mount with add_placement_pair.
+        """Find two equal parts mirrored about a plane; mount with add_part(placement_id=pair_id).
 
         Either mirror_axis x or z (the anchor's local plane) or mirror_plane_frame
         right or forward (the model's). anchor_id takes the negative side and
@@ -239,11 +215,13 @@ def register(context):
             mirror_plane_frame=mirror_plane_frame, negative_constraints=negative_constraints, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
-    def add_placement_pair(model_id: str, expected_revision: int, pair_id: str, include_change_summary: bool = False) -> dict[str, object]:
-        """Apply both placements from a symmetric pair at the expected revision; include_change_summary returns actual IDs, poses and contacts."""
-        return engine.add_placement_pair(model_id, expected_revision, pair_id, owner=owner(), include_change_summary=include_change_summary)
-
-    @server.tool(structured_output=True, meta=tool_meta)
     def add_part(model_id: str, expected_revision: int, placement_id: str, include_change_summary: bool = False) -> dict[str, object]:
-        """Apply one returned placement ID at the expected revision, rechecking bound connector requirements. include_change_summary returns actual IDs, poses and contacts."""
-        return engine.add_part(model_id, expected_revision, placement_id, owner=owner(), include_change_summary=include_change_summary)
+        """Mount a search result at the revision it was found, rechecking it.
+
+        placement_id is one from find_placements or find_construction_options, a
+        pair_id from find_symmetric_placements (both parts), or one from
+        find_submodel_placements (the whole draft). include_change_summary returns
+        actual IDs, poses and contacts of single parts and pairs.
+        """
+        return engine.mount(model_id, expected_revision, placement_id, owner=owner(),
+                            include_change_summary=include_change_summary)

@@ -6,7 +6,7 @@ import unittest
 
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -83,9 +83,9 @@ class SubmodelConnectorMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_requirement_from_inspection_to_mount(self, call, session, ldraw):
         parent = (await call('create_model'))['model_id']
-        beam = (await call('seed_part', model_id=parent, expected_revision=0, part_id='32316'))['instance_id']
+        beam = (await seed_first(call, model_id=parent, expected_revision=0, part_id='32316'))['instance_id']
         draft = (await call('create_submodel', model_id=parent, expected_revision=1))['model_id']
-        pin = (await call('seed_part', model_id=draft, expected_revision=0, part_id='2780'))['instance_id']
+        pin = (await seed_first(call, model_id=draft, expected_revision=0, part_id='2780'))['instance_id']
         inspected = await call('inspect_model', model_id=parent, include_connectors=True)
         hole = inspected['pieces'][0]['connectors'][0]
         args = dict(model_id=parent, expected_revision=1, submodel_id=draft, submodel_revision=1, anchor_id=beam)
@@ -95,7 +95,7 @@ class SubmodelConnectorMCPTest(MCPScenarioTestCase):
         found = await call('find_submodel_placements', **args, connector_requirements=[requirement])
         self.assertTrue(found['candidates'], found)
         self.assertTrue(found['candidates'][0]['connector_requirements']['satisfied'])
-        await call('add_submodel', model_id=parent, expected_revision=1,
+        await call('add_part', model_id=parent, expected_revision=1,
                    placement_id=found['candidates'][0]['placement_id'])
         await call('find_submodel_placements', **args, connector_requirements=[requirement], expect_error='Stale revision')
 

@@ -6,7 +6,7 @@ import unittest
 
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -146,7 +146,7 @@ class SwingMCP(MCPScenarioTestCase):
     @mcp_scenario
     async def test_swing_single_stud(self, call, session, ldraw):
         ref = {'model_id': (await call('create_model'))['model_id']}
-        base = (await call('seed_part', **ref, expected_revision=0, part_id='3024'))['instance_id']
+        base = (await seed_first(call, **ref, expected_revision=0, part_id='3024'))['instance_id']
         found = await call('find_placements', **ref, expected_revision=1, part_id='3024', anchor_id=base)
         top = (await call('add_part', **ref, expected_revision=1,
                           placement_id=found['candidates'][0]['placement_id']))['instance_id']

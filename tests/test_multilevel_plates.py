@@ -8,7 +8,7 @@ import unittest
 from lego_engine.curved_sockets import RECESSED_PLATE_SOURCE
 from lego_engine.engine import Engine, PlacementFilter
 from lego_engine.mechanics import Mechanics, underside_stud_socket
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 EXPECTED = {
     '4488': {(-10,8,-10),(-10,8,10)},
@@ -102,7 +102,7 @@ class MultilevelPlateMCPTest(MCPScenarioTestCase):
                           if c['kind']=='anti_stud'},EXPECTED['4488'] | {(10,16,-10),(10,16,10)})
         for turn, pos in [(0,[10,-8,10]),(2,[-10,-8,-10])]:
             ref = {'model_id':(await call('create_model',allowed_parts=['3024','4488']))['model_id']}
-            anchor = (await call('seed_part',**ref,expected_revision=0,part_id='3024'))['instance_id']
+            anchor = (await seed_first(call, **ref,expected_revision=0,part_id='3024'))['instance_id']
             args = {**ref,'expected_revision':1,'part_id':'4488'}
             found = await call('find_placements',**args,anchor_id=anchor,position_ldu=pos,quarter_turns=[turn])
             self.assertEqual(len(found['candidates']),1,found)

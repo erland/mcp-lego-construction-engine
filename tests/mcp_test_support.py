@@ -51,3 +51,18 @@ def mcp_scenario(test):
                 await test(self, call, session, self.ldraw)
         asyncio.run(scenario())
     return run
+
+
+async def seed_first(call, *, part_id, color=16, expect_error=None, **model):
+    """Place the first part with build_step and return its row and the revision.
+
+    With expect_error the part must be refused, by an error or a diagnostic.
+    """
+    args = dict(model, parts=[{'ref': 'seed', 'part_id': part_id, 'color': color}], dry_run=False)
+    result = await call('build_step', **args)
+    if expect_error:
+        diagnostic = result['diagnostic']
+        assert expect_error in f"{diagnostic['reason']} {diagnostic.get('message', '')}", diagnostic
+        return
+    assert result['applied'], result
+    return {**result['parts'][0], 'revision': result['revision']}

@@ -112,6 +112,8 @@ separat från utebliven match. Exakta poser fungerar även i A:s
 - **Verifiering:** ett steg med alternativa val där första lokala lösningen blockerar nästa; positivt och negativt fall med övergripande budget, intern referens, lager, collision_unknown, stale revision och deterministisk ranking.
 - **Klart:** full CI PASS; inga delvisa commits ens när sökningen avbryts.
 
+**Senare ändrat:** verktygen `find_build_steps` och `preview_build_steps` är borttagna ur MCP (`build_step` med `on` och `steps` ersätter dem); texten nedan beskriver den ursprungliga leveransen.
+
 **Implementerat i C:** `find_build_steps` söker 1–8 ordnade,
 blandade exakta/sökta delar med tidigare lokala ankare och
 relativa referenser. Privat temporärt index/lager per gren, samma

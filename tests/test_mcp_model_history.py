@@ -70,7 +70,7 @@ class ModelHistoryMCPTest(unittest.IsolatedAsyncioTestCase):
 
                     tools = {t.name:t for t in (await session.list_tools()).tools}
                     self.assertTrue(tools['restore_model_revision'].annotations.destructiveHint)
-                    self.assertTrue(tools['inspect_mounted_submodel'].annotations.readOnlyHint)
+                    self.assertTrue(tools['inspect_model'].annotations.readOnlyHint)
                     rows = (await call('list_model_revisions',**ref,limit=2))['result']
                     self.assertEqual([r['revision'] for r in rows],[3,2])
                     self.assertTrue(rows[0]['current'])
@@ -91,17 +91,17 @@ class ModelHistoryMCPTest(unittest.IsolatedAsyncioTestCase):
                     await call('inspect_model',**ref,expected_revision=2,error='Stale revision')
                     await call('export_model',**ref,expected_revision=2,error='Stale revision')
                     await call('preview_model',**ref,expected_revision=2,error='Stale revision')
-                    for tool in ('inspect_model','preview_model','export_model','inspect_mounted_submodel'):
-                        extra = {'submodel_id':group} if tool=='inspect_mounted_submodel' else {}
-                        await call(tool,**ref,**extra,expected_revision=3,historical_revision=2,error='either' if tool=='inspect_model' else 'exactly one')
-                    for tool in ('preview_model','export_model','inspect_mounted_submodel'):
-                        extra = {'submodel_id':group} if tool=='inspect_mounted_submodel' else {}
+                    await call('inspect_model',**ref,expected_revision=3,historical_revision=2,error='either')
+                    mounted = [('preview_model',{'submodel_id':group}),('export_model',{}),('inspect_model',{'submodel_id':group})]
+                    for tool,extra in [('preview_model',{}),*mounted]:
+                        await call(tool,**ref,**extra,expected_revision=3,historical_revision=2,error='exactly one')
+                    for tool,extra in [('preview_model',{}),('export_model',{}),('inspect_model',{'submodel_id':group})]:
                         await call(tool,**ref,**extra,error='exactly one')
-                    present = await call('inspect_mounted_submodel',**ref,submodel_id=nested,expected_revision=3)
+                    present = await call('inspect_model',**ref,submodel_id=nested,expected_revision=3)
                     self.assertEqual(present['pieces'][0]['instance_id'],nested_piece['instance_id'])
                     self.assertEqual(present['bom'][0]['color'],4)
                     self.assertEqual(present['parent_group']['submodel_id'],group)
-                    old = await call('inspect_mounted_submodel',**ref,submodel_id=nested,historical_revision=2)
+                    old = await call('inspect_model',**ref,submodel_id=nested,historical_revision=2)
                     self.assertEqual(old['bom'][0]['color'],nested_piece['color'])
                     meta,img = await preview(**ref,submodel_id=group,expected_revision=3)
                     self.assertEqual(meta['visible_count'],2)
@@ -116,13 +116,13 @@ class ModelHistoryMCPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(any(c['occupancy']=='occupied' for c in nmeta['connector_markers']))
                     await call('preview_model',**ref,submodel_id=nested,expected_revision=3,
                                selection={'highlight_instance_ids':[anchor]},error='Unknown visual instance')
-                    await call('inspect_mounted_submodel',**ref,submodel_id='unknown',expected_revision=3,error='Unknown mounted submodel')
+                    await call('inspect_model',**ref,submodel_id='unknown',expected_revision=3,error='Unknown mounted submodel')
                     await preview(**ref,historical_revision=2)
                     auth.return_value = SimpleNamespace(resource=config.resource,subject='bob')
                     for name,args in [
                         ('list_model_revisions',{}),('inspect_model',{'historical_revision':2}),
                         ('export_model',{'historical_revision':2}),('preview_model',{'historical_revision':2}),
-                        ('inspect_mounted_submodel',{'historical_revision':2,'submodel_id':group}),
+                        ('inspect_model',{'historical_revision':2,'submodel_id':group}),
                         ('copy_model_revision',{'source_revision':2}),
                         ('restore_model_revision',{'source_revision':2,'expected_revision':3}),
                     ]:

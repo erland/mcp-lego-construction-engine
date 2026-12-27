@@ -1,13 +1,13 @@
 """Centred single-part rotations with verified nearby connector alternatives."""
 import json
 
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 
 
 class CenteredRotationTest(MCPScenarioTestCase):
     async def assembly(self, call, part, base='3034'):
         ref = {'model_id':(await call('create_model',inventory={base:1,part:1}))['model_id']}
-        await call('seed_part',**ref,expected_revision=0,part_id=base)
+        await seed_first(call, **ref,expected_revision=0,part_id=base)
         options = await call('find_placements',**ref,expected_revision=1,part_id=part,quarter_turns=[0])
         mounted = await call('add_part',**ref,expected_revision=1,
                              placement_id=options['candidates'][0]['placement_id'])

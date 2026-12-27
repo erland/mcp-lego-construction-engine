@@ -334,6 +334,16 @@ class Engine:
                     for r,p in zip(result['parts'],pieces)]})
             return base, results
 
+    def mount(self, model_id, expected_revision, placement_id, *, owner=None, include_change_summary=False):
+        """Mount whatever a search returned under this ID: a part, a pair or a draft."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            if placement_id in model.submodel_candidates:
+                return self.add_submodel(model_id, expected_revision, placement_id, owner=owner)
+            add = self.add_placement_pair if placement_id in model.pair_candidates else self.add_part
+            return add(model_id, expected_revision, placement_id, owner=owner,
+                       include_change_summary=include_change_summary)
+
     def add_part(self, model_id, expected_revision, placement_id, *, owner=None, include_change_summary=False):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)

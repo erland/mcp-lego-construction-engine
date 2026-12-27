@@ -13,7 +13,7 @@ from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from lego_engine.preview import HEADER, VERTEX, PreviewUnavailable
 from lego_engine.thumbnail import rasterize
-from mcp_test_support import MCPScenarioTestCase, mcp_scenario
+from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
 from test_thumbnail import read_png
 
 
@@ -72,7 +72,7 @@ class DiagnosticPreviewMCPTest(MCPScenarioTestCase):
     @mcp_scenario
     async def test_rejection_occupied_connector_alternatives_and_error(self, call, session, ldraw):
         m = (await call('create_model',inventory={'3020':1,'3024':3}))['model_id']
-        a = (await call('seed_part',model_id=m,expected_revision=0,part_id='3020'))['instance_id']
+        a = (await seed_first(call, model_id=m,expected_revision=0,part_id='3020'))['instance_id']
         ref = dict(model_id=m,expected_revision=1,part_id='3024')
         pos = [-10,-8,-10]
         exact = await call('diagnose_placement',**ref,position_ldu=pos)
@@ -88,7 +88,7 @@ class DiagnosticPreviewMCPTest(MCPScenarioTestCase):
         before = await call('inspect_model',model_id=m)
         args = dict(**ref,position_ldu=pos,diagnostic_blocker_budget=8,suggestion_radius_ldu=40)
         plain = await call('diagnose_placement',**args)
-        result = await session.call_tool('preview_placement_diagnosis',{**args,'views':['top','isometric']})
+        result = await session.call_tool('diagnose_placement',{**args,'views':['top','isometric']})
         self.assertFalse(result.isError,result)
         meta = json.loads(result.content[0].text)
         self.assertEqual(meta['diagnosis'],plain)
@@ -103,21 +103,21 @@ class DiagnosticPreviewMCPTest(MCPScenarioTestCase):
             self.assertEqual(block.mimeType,'image/png')
             rgb = read_png(b64decode(block.data))
             self.assertEqual(rgb.shape[:2],(dims['height'],dims['width']))
-        occupied = await session.call_tool('preview_placement_diagnosis',{
-            **args,'connector_requirements':req,'max_alternatives':0})
+        occupied = await session.call_tool('diagnose_placement',{
+            **args,'views':['isometric'],'connector_requirements':req,'max_alternatives':0})
         self.assertFalse(occupied.isError,occupied)
         labels = json.loads(occupied.content[0].text)['tiles'][0]['labels']
         self.assertTrue(any(x['kind']=='connector_observation' and x['evidence']['occupancy']=='occupied'
                             for x in labels))
-        valid = await session.call_tool('preview_placement_diagnosis',{
-            **ref,'position_ldu':plain['suggestions'][0]['position_ldu'],
+        valid = await session.call_tool('diagnose_placement',{
+            **ref,'views':['isometric'],'position_ldu':plain['suggestions'][0]['position_ldu'],
             'rotation_ldraw':plain['suggestions'][0]['rotation_ldraw']})
         self.assertFalse(valid.isError, valid)
         validmeta = json.loads(valid.content[0].text)
         self.assertTrue(validmeta['diagnosis']['valid'])
         self.assertTrue(any(x['kind']=='matched_connection' for x in validmeta['tiles'][0]['labels']))
-        unknown = await session.call_tool('preview_placement_diagnosis',{
-            **args,'part_id':'no-such-part'})
+        unknown = await session.call_tool('diagnose_placement',{
+            **args,'views':['isometric'],'part_id':'no-such-part'})
         self.assertFalse(unknown.isError,unknown)
         failed = json.loads(unknown.content[0].text)
         self.assertFalse(failed['preview_available'])
