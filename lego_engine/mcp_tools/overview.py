@@ -1,5 +1,5 @@
 """MCP tools: Where to build next and how big the model is."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -37,18 +37,22 @@ def register(context):
 
     @server.tool(structured_output=True, meta=tool_meta, annotations=read_only)
     def list_free_studs(model_id: str, expected_revision: int,
-                        instance_ids: Annotated[list[str], Field(min_length=1, max_length=64)] | None = None
+                        instance_ids: Annotated[list[str], Field(min_length=1, max_length=64)] | None = None,
+                        direction: Literal['up', 'down'] = 'up',
+                        fits_part: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
+                        from_plate: float | None = None, to_plate: float | None = None
                         ) -> dict[str, object]:
-        """Upward studs that still take a part, grouped by height, with a text grid.
+        """Where a part can still be added, per height, with a text grid.
 
-        Each level lists instance_id and [column, row] pairs that can be used
-        directly as build_step on={"instance_id":...,"stud":[column,row]}.
-        A stud is free when a 1x1 plate fits on it. Undersides are not listed.
-        Directions follow the reference frame (without one: right=+X,
-        forward=-Z). Read only.
+        direction=up lists studs; down lists seats under parts, for hanging.
+        Only seats where fits_part (default 1x1 plate up, round 1x1 plate down)
+        really fits are listed. Use a result as build_step
+        on={"instance_id":...,"stud":[column,row]}, adding "under":true for down.
+        from_plate/to_plate limit the heights.
         """
-        return model_overview.free_studs(engine, model_id, expected_revision,
-                                         instance_ids=instance_ids, owner=owner())
+        return model_overview.free_studs(engine, model_id, expected_revision, instance_ids=instance_ids,
+                                         direction=direction, fits_part=fits_part, from_plate=from_plate,
+                                         to_plate=to_plate, owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta, annotations=read_only)
     def measure_model_profile(model_id: str, expected_revision: int,

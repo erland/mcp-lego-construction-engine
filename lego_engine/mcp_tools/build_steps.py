@@ -5,7 +5,7 @@ from typing import Annotated
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
-from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS
+from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS, MAX_STEPS
 from ..step_search import StepPart, StepSearchBudget, MAX_SEARCH_STEP_PARTS
 from .common import ModelView, compact_part, preview_response, resolve_view
 
@@ -21,42 +21,41 @@ def register(context):
                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                              idempotentHint=False, openWorldHint=False))
     def build_step(model_id: str, expected_revision: int,
-                   parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)],
-                   dry_run: bool = True, repeat: Repeat | None = None,
-                   compact: bool = False) -> dict[str, object]:
-        """Validate an ordered group of exact poses, then optionally commit atomically.
+                   parts: Annotated[list[BuildStepPart] | None,
+                                    Field(min_length=1, max_length=MAX_STEP_PARTS)] = None,
+                   dry_run: bool = True, repeat: Repeat | None = None, compact: bool = True,
+                   steps: Annotated[list[Annotated[list[BuildStepPart],
+                        Field(min_length=1, max_length=MAX_STEP_PARTS)]] | None,
+                        Field(min_length=1, max_length=MAX_STEPS)] = None) -> dict[str, object]:
+        """Add parts. The normal way to build: check, then commit with dry_run=false.
 
-        Each part has a unique ref, part_id, color and one of on, raw
-        position_ldu or semantic position_frame_ldu. Prefer on, which needs no
-        coordinates: {"ref":"core","stud":[1,0]} (or instance_id) seats the part
-        on that upward stud, counted [column, row] to the right of and in front
-        of the rear-left stud, in the model frame (without one: right=+X,
-        forward=-Z). on.own_stud picks which of the new part's own underside studs
-        goes there, counted the same way as turned; default [0,0], its rear-left.
-        facing=forward|back|left|right turns its front (the low side of a
-        slope) that way. Otherwise choose raw rotation_ldraw, raw quarter_turns
-        or quarter_turns_frame; default raw identity. anchor_id
-        refers to a mounted instance; anchor_ref refers to an earlier part in
-        this same step. A first seed must be at raw origin and identity.
-        Optional construction_region requires full bounds inside a named region.
-        No searching or snapping occurs. All later parts require verified
-        contact and collision checks, and aggregate inventory must suffice.
-        repeat={"count":4} (or 2) adds copies turned about the vertical axis
-        through center_frame_ldu [right, forward] (default the frame origin) of
-        all rows, or of refs; copies are named ref~2, ref~3, ref~4.
-        dry_run=true (default) does not modify the model or create IDs usable
-        for later placement. dry_run=false revalidates and commits only if the
-        entire group passes. Returns local refs, poses, contacts and committed
-        instance IDs. A refused step lists up to eight failing refs in
-        diagnostics (diagnostic is the first), with blocked_by for a collision
-        and, when one is found, a free nearby pose with the same orientation.
-        Undo removes the step. compact=true returns only ref, instance_id and
-        pose for each part.
+        Give parts (one step) or steps (up to 8 steps of 16 parts, each its own
+        revision; accepted steps are kept and failed_step says where it
+        stopped). Every part has ref, part_id, color and where it goes:
+        on: {"ref":"core" or "instance_id":..., "stud":[column,row]} seats it on
+        that stud, counted to the right and forward from the rear-left stud.
+        "under":true hangs it below, counted over the underside sockets.
+        "own_stud" picks which of the new part's own seats goes there.
+        facing: forward|back|left|right turns its front (a slope's low side).
+        Otherwise position_frame_ldu [right,up,forward] or raw position_ldu,
+        with quarter_turns_frame, quarter_turns or rotation_ldraw. anchor_id or
+        anchor_ref requires contact with that part. The first part of an empty
+        model needs no position.
+
+        repeat={"count":4} (or 2) also adds copies turned about the vertical
+        axis, named ref~2 and so on; refs limits which rows. For a symmetric
+        model write one side only:
+        repeat={"count":4,"refs":["slope"]}.
+
+        A refused step lists up to eight failing rows with what blocks them and
+        a free pose nearby. compact=false adds contacts and rotations.
         """
         result = engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
-                                   owner=owner())
-        if compact and result['valid']:
-            result['parts'] = [compact_part(row) for row in result['parts']]
+                                   steps=steps, owner=owner())
+        if compact:
+            for step in (result, *result.get('steps', ())):
+                if step.get('parts'):
+                    step['parts'] = [compact_part(row) for row in step['parts']]
         return result
 
     @server.tool(structured_output=True, meta=tool_meta,

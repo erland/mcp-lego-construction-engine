@@ -41,45 +41,51 @@ def grid(frame, positions):
     return [(round((p[0] - left) / STUD_PITCH, 2), round((p[2] - rear) / STUD_PITCH, 2)) for p in local]
 
 
-def top_studs(frame, info, pose):
-    """World positions of the studs of a mounted part that point up."""
+def studs_and_sockets(frame, info, pose, *, under=False):
+    """World positions of a placed part's upward studs, or of its downward sockets."""
     up = frame.vectors[1]
-    placed = (c.placed(pose) for c in info.connectors if c.kind == 'stud')
-    return [c.position for c in placed if dot(c.axis, up) > .999]
+    wanted = -1 if under else 1
+    placed = (c.placed(pose) for c in info.connectors
+              if (underside_stud_socket(c) if under else c.kind == 'stud'))
+    return [c.position for c in placed if dot(c.axis, up) * wanted > .999]
 
 
-def _own_socket(frame, info, rotation, wanted):
-    """Where the moving part's chosen underside socket is from its origin, once turned."""
-    up = frame.vectors[1]
-    offsets = [apply(rotation, c.position) for c in info.connectors
-               if underside_stud_socket(c) and dot(apply(rotation, c.axis), up) < -.999]
+def _own_seat(frame, info, rotation, wanted, under):
+    """Where the moving part's chosen seat is from its origin, once turned.
+
+    Built on top, a part sits on its underside sockets; hung under, on its studs.
+    """
+    offsets = studs_and_sockets(frame, info, Pose(rotation, (0, 0, 0)), under=not under)
+    kind = 'stud on top' if under else 'underside socket'
     if not offsets:
-        raise ValueError('The part has no underside socket to set on a stud; give a position instead')
+        raise ValueError(f'The part has no {kind} to build with here; give a position instead')
     local = [frame.coordinates(add(frame.origin_ldu, p)) for p in offsets]
-    # The rear-most, then left-most socket is own_stud [0, 0].
+    # The rear-most, then left-most one is own_stud [0, 0].
     corner = min(range(len(local)), key=lambda i: (round(local[i][2], 2), round(local[i][0], 2)))
     matches = [i for i, p in enumerate(local)
                if abs((p[0] - local[corner][0]) / STUD_PITCH - wanted[0]) < .01
                and abs((p[2] - local[corner][2]) / STUD_PITCH - wanted[1]) < .01]
     if not matches:
-        raise ValueError(f'The part has no underside socket at own_stud {list(wanted)}')
+        raise ValueError(f'The part has no {kind} at own_stud {list(wanted)}')
     return offsets[min(matches, key=lambda i: local[i][1])]
 
 
-def on_stud(frame, anchor_info, anchor_pose, moving_info, rotation, stud, own_stud):
-    """The pose that seats the moving part on a stud of the anchor."""
-    studs = top_studs(frame, anchor_info, anchor_pose)
-    if not studs:
-        raise ValueError('The part to build on has no studs pointing up')
-    matches = [studs[i] for i, cell in enumerate(grid(frame, studs))
+def on_stud(frame, anchor_info, anchor_pose, moving_info, rotation, stud, own_stud, *, under=False):
+    """The pose that seats the moving part on a stud of the anchor, or hangs it under."""
+    points = studs_and_sockets(frame, anchor_info, anchor_pose, under=under)
+    kind = 'underside sockets' if under else 'studs pointing up'
+    if not points:
+        raise ValueError(f'The part to build on has no {kind}')
+    matches = [points[i] for i, cell in enumerate(grid(frame, points))
                if abs(cell[0] - stud[0]) < .01 and abs(cell[1] - stud[1]) < .01]
     if not matches:
-        cells = sorted(set(grid(frame, studs)), key=lambda c: (c[1], c[0]))
+        cells = sorted(set(grid(frame, points)), key=lambda c: (c[1], c[0]))
         shown = ', '.join(f'[{c:g}, {r:g}]' for c, r in cells[:24])
-        raise ValueError(f'No stud at {list(stud)}; [column, row] of its studs: {shown}'
+        raise ValueError(f'No stud at {list(stud)}; [column, row] of its {kind}: {shown}'
                          + (' and more' if len(cells) > 24 else ''))
-    target = max(matches, key=lambda p: frame.coordinates(p)[1])
-    position = sub(target, _own_socket(frame, moving_info, rotation, own_stud))
+    # The outermost of those that share a cell: the highest on top, the lowest under.
+    target = (min if under else max)(matches, key=lambda p: frame.coordinates(p)[1])
+    position = sub(target, _own_seat(frame, moving_info, rotation, own_stud, under))
     return Pose.from_ldraw([round(v, 6) + 0.0 for v in position], rotation)
 
 

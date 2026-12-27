@@ -274,19 +274,27 @@ class Engine:
                     'contacts': contacts, 'piece_count': len(pieces),
                     **self._inventory_rules.geometry_notice(parent), **self._registry.changed(model_id, parent)}
 
-    def build_step(self, model_id, expected_revision, parts, *, dry_run=True, owner=None, repeat=None):
-        """Apply an ordered validated step as one revision, or leave the model untouched."""
+    def build_step(self, model_id, expected_revision, parts=None, *, dry_run=True, owner=None, repeat=None,
+                   steps=None):
+        """Apply one ordered step, or several, each as its own revision."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            result, pieces, trial = build_steps.evaluate(self, model, parts, repeat=repeat, model_id=model_id)
-            if not result['valid'] or dry_run:
-                return result
-            model.pieces.extend(pieces)
-            model.index = trial
-            for row, piece in zip(result['parts'], pieces):
-                row['instance_id'] = piece.id
-            return {**result, 'applied': True, 'build_step_id': pieces[0].build_step_id,
-                    **self._registry.changed(model_id, model)}
+            if (parts is None) == (steps is None):
+                raise ValueError('Provide exactly one of parts or steps')
+            if steps is not None:
+                result = build_steps.run(self, model_id, model, steps, dry_run=dry_run, repeat=repeat)
+            else:
+                result, pieces, trial = build_steps.evaluate(self, model, parts, repeat=repeat, model_id=model_id)
+                if result['valid'] and not dry_run:
+                    model.pieces.extend(pieces)
+                    model.index = trial
+                    for row, piece in zip(result['parts'], pieces):
+                        row['instance_id'] = piece.id
+                    result = {**result, 'applied': True, 'build_step_id': pieces[0].build_step_id,
+                              **self._registry.changed(model_id, model)}
+            if (left := build_steps.remaining_parts(self, model)) is not None:
+                result['remaining_parts'] = left
+            return result
 
     def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
         with self.lock:

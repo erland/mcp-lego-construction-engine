@@ -10,33 +10,53 @@ MAX_LEVELS = 128
 MAX_GRID_SIDE = 64
 # A stud reaches this far into the level above and does not count as size there.
 STUD_HEIGHT = 4
-PROBE = '3024'  # A 1x1 plate: if it fits on a stud, the stud is free.
+# The part tried when none is named: a 1x1 plate on top, a 1x1 round plate under.
+PROBES = {'up': '3024', 'down': '6141'}
 
 
-def free_studs(engine, model_id, expected_revision, *, instance_ids=None, owner=None):
-    """Upward studs that still take a part, per height, addressed as build_step's on."""
+def free_studs(engine, model_id, expected_revision, *, instance_ids=None, direction='up', fits_part=None,
+               from_plate=None, to_plate=None, owner=None):
+    """Seats that still take a part, per height, addressed as build_step's on."""
     with engine.lock:
         model = engine._model(model_id, expected_revision, owner=owner)
         frame = step_placement.frame_of(model)
         if instance_ids is not None and any(model.index.get(i) is None for i in instance_ids):
             raise ValueError('Unknown instance')
-        probe = engine.mechanics.info(PROBE)
-        rotation = step_placement.facing_rotation(frame, 'forward')
+        under = direction == 'down'
+        part_id = fits_part or PROBES[direction]
+        if engine._catalog_part(model, part_id) is None:
+            raise ValueError('Unknown part')
+        part_id = engine._geometry_id(model, part_id)
+        probe = engine.mechanics.info(part_id)
+        rotations = [step_placement.facing_rotation(frame, facing)
+                     for facing in ('forward', 'right', 'back', 'left')]
         checked, truncated, rows = 0, False, []
         for piece in model.pieces:
             if instance_ids is not None and piece.id not in instance_ids:
                 continue
             info = engine.mechanics.info(engine._geometry_id(model, piece.part_id))
-            studs = step_placement.top_studs(frame, info, piece.pose)
-            for cell, stud in zip(step_placement.grid(frame, studs), studs):
+            points = step_placement.studs_and_sockets(frame, info, piece.pose, under=under)
+            for cell, point in zip(step_placement.grid(frame, points), points):
+                height = round(frame.coordinates(point)[1] / PLATE, 2)
+                if ((from_plate is not None and height < from_plate)
+                        or (to_plate is not None and height > to_plate)):
+                    continue
                 if checked >= MAX_STUDS_CHECKED:
                     truncated = True
                     break
                 checked += 1
-                pose = step_placement.on_stud(frame, info, piece.pose, probe, rotation, cell, (0, 0))
-                contacts, collision, _, _ = engine.mechanics.check(PROBE, pose, model.index)
-                if collision == 'verified' and piece.id in contacts:
-                    rows.append((frame.coordinates(stud), cell, piece))
+                for turn, rotation in enumerate(rotations):
+                    try:
+                        pose = step_placement.on_stud(frame, info, piece.pose, probe, rotation, cell, (0, 0),
+                                                      under=under)
+                    except ValueError:
+                        if not turn:
+                            raise
+                        continue
+                    contacts, collision, _, _ = engine.mechanics.check(part_id, pose, model.index)
+                    if collision == 'verified' and piece.id in contacts:
+                        rows.append((frame.coordinates(point), cell, piece))
+                        break
         levels = {}
         for point, cell, piece in rows:
             levels.setdefault(round(point[1] / PLATE, 2), []).append((point, cell, piece))
@@ -49,20 +69,24 @@ def free_studs(engine, model_id, expected_revision, *, instance_ids=None, owner=
                            **_grid([p for p, _, _ in levels[height]]),
                            'parts': [{'instance_id': i, 'part_id': part, 'studs': sorted(cells, key=lambda c: (c[1], c[0]))}
                                      for (i, part), cells in parts.items()]})
-        return {'revision': model.revision, 'levels': result,
-                'complete': not truncated and len(levels) <= MAX_LEVELS, 'studs_checked': checked,
-                'grid_legend': '# is a free stud; lines run from front (first) to back, left to right. '
+        return {'revision': model.revision, 'direction': direction, 'fits_part': fits_part or PROBES[direction],
+                'levels': result, 'complete': not truncated and len(levels) <= MAX_LEVELS, 'studs_checked': checked,
+                'grid_legend': '# is a free seat; lines run from front (first) to back, left to right. '
                                'left_back is the [right, forward] position of the lower-left character in LDU. '
-                               'studs are [column, row] on that part, as used by build_step on.stud.'}
+                               'studs are [column, row] on that part, as used by build_step on.stud'
+                               + (' with on.under=true.' if under else '.')}
 
 
 def _grid(points):
     left, back = min(p[0] for p in points), min(p[2] for p in points)
-    cells = {(round((p[0] - left) / STUD), round((p[2] - back) / STUD)) for p in points}
+    offsets = [(p[0] - left, p[2] - back) for p in points]
+    # Sockets between studs, as under a brick's tubes, need a character per half stud.
+    pitch = STUD if all(abs(v / STUD - round(v / STUD)) < .01 for o in offsets for v in o) else STUD / 2
+    cells = {(round(x / pitch), round(z / pitch)) for x, z in offsets}
     width, depth = max(c for c, _ in cells) + 1, max(r for _, r in cells) + 1
     if width > MAX_GRID_SIDE or depth > MAX_GRID_SIDE:
         return {}
-    return {'left_back': [round(left, 3), round(back, 3)],
+    return {'left_back': [round(left, 3), round(back, 3)], 'character_studs': pitch / STUD,
             'grid': [''.join('#' if (c, r) in cells else '.' for c in range(width))
                      for r in reversed(range(depth))]}
 
