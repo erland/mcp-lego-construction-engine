@@ -187,6 +187,10 @@ samma axel.
   håller ihop sidorna. Kollision eller tappad kontakt (till exempel ett
   klickgångjärn mellan två tandlägen) avvisar hela ändringen.
 - Endast slutläget kontrolleras, inte rörelsen dit.
+- Utelämnas `rotate_deg` ändras inget, och svaret ger `free_ranges_deg`: de
+  relativa vinklar som godtas, provade var 7,5:e grad (`step_deg`). Ett
+  intervall förbi 180 fortsätter, till exempel `[150, 210]`. Hinder mellan två
+  provade vinklar syns inte.
 
 **Tappar och fingrar.** Armbitarna (kategorin `Arm`, till exempel `3612`,
 `6048`) sitter ihop med varandra och med `30230`/`30231`. Följande tappleder

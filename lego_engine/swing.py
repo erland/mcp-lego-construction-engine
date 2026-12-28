@@ -6,12 +6,46 @@ that holds it to the other side lies on one line.
 """
 from app.connect.vec import length, sub
 
+from .edit_validation import evaluate_edits
 from .joint_graph import Graph, ON_LINE, about_line, on_line
 
 
-def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None):
-    """Return {edits, axis, pivot, carried} or {reason}."""
+# Divides both the click hinge teeth (22.5) and the usual 15 and 45 degrees.
+SAMPLE_STEP = 7.5
+
+
+def free_angles(engine, model, instance_id, on_instance_id, axis_ldraw=None):
+    """Which relative angles would be accepted, sampled round the whole turn."""
     graph = Graph(engine, model)
+    joint = plan(engine, model, instance_id, on_instance_id, 0, axis_ldraw, graph=graph)
+    if 'reason' in joint:
+        return joint
+
+    def accepted(degrees):
+        turned = plan(engine, model, instance_id, on_instance_id, degrees, axis_ldraw, graph=graph)
+        return 'reason' not in turned and evaluate_edits(engine, model, turned['edits'])[0]['valid']
+
+    half = int(180 / SAMPLE_STEP)
+    angles = [k * SAMPLE_STEP for k in range(-half + 1, half + 1)]
+    free = [angle == 0 or accepted(angle) for angle in angles]
+    ranges = []
+    for angle, ok in zip(angles, free):
+        if not ok:
+            continue
+        if ranges and angle - ranges[-1][1] == SAMPLE_STEP:
+            ranges[-1][1] = angle
+        else:
+            ranges.append([angle, angle])
+    # A range through 180 continues past it rather than being split in two.
+    if len(ranges) > 1 and ranges[0][0] == angles[0] and ranges[-1][1] == angles[-1]:
+        ranges[-1][1] = ranges.pop(0)[1] + 360
+    return {'axis': joint['axis'], 'pivot': joint['pivot'], 'carried': joint['carried'],
+            'free_ranges_deg': ranges, 'all_free': all(free), 'step_deg': SAMPLE_STEP}
+
+
+def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None, *, graph=None):
+    """Return {edits, axis, pivot, carried} or {reason}."""
+    graph = graph or Graph(engine, model)
     if instance_id not in graph.pieces or on_instance_id not in graph.pieces:
         raise ValueError('Unknown instance')
     if instance_id == on_instance_id:

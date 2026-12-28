@@ -168,6 +168,9 @@ Ett moment rymmer högst 64 delar efter upprepning.
 `diagnostics` listar upp till åtta avvisade rader (`diagnostic` är den
 första). En kollision anger `blocked_by`, och rader där en ledig pose med
 samma orientering finns inom 40 LDU får den som `nearby`.
+En krockande del (ej på namngiven koppling) får även `free_if_raised`:
+minsta antal plattor, högst sex, som den behöver höjas för att gå fri.
+`connected=false` betyder att den då skulle hänga i luften.
 Rader som byggde på en avvisad del får `depends_on_failed_ref`.
 
 `build_step` svarar kompakt (ref, instans-ID och pose); `compact=false` ger
