@@ -6,6 +6,7 @@ from pydantic import Field
 
 from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS, MAX_STEPS
 from .common import compact_part
+from ..submodel_mount import Mount
 
 
 def register(context):
@@ -23,7 +24,8 @@ def register(context):
                    dry_run: bool = True, repeat: Repeat | None = None, compact: bool = True,
                    steps: Annotated[list[Annotated[list[BuildStepPart],
                         Field(min_length=1, max_length=MAX_STEP_PARTS)]] | None,
-                        Field(min_length=1, max_length=MAX_STEPS)] = None) -> dict[str, object]:
+                        Field(min_length=1, max_length=MAX_STEPS)] = None,
+                   submodel: Mount | None = None) -> dict[str, object]:
         """Add parts. The normal way to build: check, then commit with dry_run=false.
 
         Give parts (one step) or steps (up to 8 steps of 16 parts, each its own
@@ -49,13 +51,18 @@ def register(context):
         model write one side only:
         repeat={"count":4,"refs":["slope"]}.
 
+        submodel instead mounts a whole draft from create_submodel:
+        {"submodel_id":..., "submodel_revision":n, "on":{"instance_id":...,
+        "own_instance_id": the draft part that goes there, then connector (with
+        angle_deg) or stud (with own_stud, under, facing)}}.
+
         A refused step lists up to eight failing rows with what blocks them and
         a free pose nearby. compact=false adds contacts and rotations.
         A part the stock lacks is replaced by the same part under another number
         or mould, reported as substituted_part: tell the user.
         """
         result = engine.build_step(model_id, expected_revision, parts, dry_run=dry_run, repeat=repeat,
-                                   steps=steps, owner=owner())
+                                   steps=steps, submodel=submodel, owner=owner())
         if compact:
             for step in (result, *result.get('steps', ())):
                 if step.get('parts'):

@@ -120,44 +120,42 @@ def _offsets(target, own, sign):
     return tuple(dict.fromkeys([float(natural), 0.0, *(s * h for h in half if h for s in (1, -1))]))
 
 
-def solve(mechanics, frame, anchor_id, anchor_info, anchor_pose, part_id, connector, index,
-          *, own_connector=None, angle_deg=None, offset_ldu=None):
-    """The first pose that mates the two connectors, or why none of those tried does.
+def poses(frame, world, sources, angle, offset_ldu=None):
+    """Every pose to try at one angle, as (own connector index, pose).
+
+    world is the target connector as placed; sources are the moving connectors
+    in the coordinates that the returned poses move.
+    """
+    for i, own in sources.items():
+        # Out of a socket first, otherwise facing the other connector.
+        for sign in ((1, -1) if world.kind == 'bar_socket' else (-1, 1)):
+            offsets = _offsets(world, own, sign)
+            if offset_ldu is not None:
+                offsets = (offsets[0] + offset_ldu,)
+            for offset in offsets:
+                rotation = orientation(frame, world.axis, own.axis, sign, angle)
+                shift = apply(rotation, own.position)
+                length = sqrt(dot(world.axis, world.axis))
+                position = [p + offset * a / length - s
+                            for p, a, s in zip(world.position, world.axis, shift)]
+                yield i, Pose.from_ldraw([round(v, 6) + 0.0 for v in position],
+                                         [round(v, 9) + 0.0 for v in rotation])
+
+
+def first_accepted(frame, world, sources, refusal, *, angle_deg=None, offset_ldu=None):
+    """The first pose refusal(own index, pose) accepts, or why none of those tried does.
 
     Returns (pose, details). details names the connector and angle used; on a
     refusal pose is the first one tried and details has 'reason'.
     """
-    target, held, sources = pairs_to_try(mechanics, anchor_info, mechanics.info(part_id),
-                                         connector, own_connector)
-    world = held.placed(anchor_pose)
-
-    def poses(angle):
-        for i, own in sources.items():
-            # Out of a socket first, otherwise facing the other connector.
-            for sign in ((1, -1) if world.kind == 'bar_socket' else (-1, 1)):
-                offsets = _offsets(world, own, sign)
-                if offset_ldu is not None:
-                    offsets = (offsets[0] + offset_ldu,)
-                for offset in offsets:
-                    rotation = orientation(frame, world.axis, own.axis, sign, angle)
-                    shift = apply(rotation, own.position)
-                    length = sqrt(dot(world.axis, world.axis))
-                    position = [p + offset * a / length - s
-                                for p, a, s in zip(world.position, world.axis, shift)]
-                    yield i, Pose.from_ldraw([round(v, 6) + 0.0 for v in position],
-                                                     [round(v, 9) + 0.0 for v in rotation])
-
     def first(angle):
         refused = None
-        for i, pose in poses(angle):
-            matched = set()
-            contacts, collision, _, _ = mechanics.check(part_id, pose, index, matched_pairs=matched)
+        for i, pose in poses(frame, world, sources, angle, offset_ldu):
             found = {'own_connector': f'c{i+1}', 'angle_deg': angle,
                      **({'offset_ldu': offset_ldu} if offset_ldu is not None else {})}
-            if collision == 'verified' and (anchor_id, target, i) in matched:
+            reason = refusal(i, pose)
+            if reason is None:
                 return pose, found
-            reason = ('collision' if collision == 'rejected' else 'collision_unknown'
-                      if collision != 'verified' else 'connectors_do_not_mate')
             # A collision says more than a pose that simply misses.
             if refused is None or (reason == 'collision' and refused[1]['reason'] != 'collision'):
                 refused = pose, {**found, 'reason': reason}
@@ -179,3 +177,21 @@ def solve(mechanics, frame, anchor_id, anchor_info, anchor_pose, part_id, connec
             refused[1]['free_angle_deg'] = angle
             break
     return refused
+
+
+def solve(mechanics, frame, anchor_id, anchor_info, anchor_pose, part_id, connector, index,
+          *, own_connector=None, angle_deg=None, offset_ldu=None):
+    """The pose that mates a new part's connector with a mounted one."""
+    target, held, sources = pairs_to_try(mechanics, anchor_info, mechanics.info(part_id),
+                                         connector, own_connector)
+
+    def refusal(i, pose):
+        matched = set()
+        _, collision, _, _ = mechanics.check(part_id, pose, index, matched_pairs=matched)
+        if collision == 'verified' and (anchor_id, target, i) in matched:
+            return None
+        return ('collision' if collision == 'rejected' else 'collision_unknown'
+                if collision != 'verified' else 'connectors_do_not_mate')
+
+    return first_accepted(frame, held.placed(anchor_pose), sources, refusal,
+                          angle_deg=angle_deg, offset_ldu=offset_ldu)
