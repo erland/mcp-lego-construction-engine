@@ -64,6 +64,27 @@ samma fysiska ID måste överensstämma mellan källa och mål.
    behåller grupp-ID och kontrollerar att gruppen förblir sammanhängande
    och förankrad. Källmodellen påverkas inte.
 
+## Montera med `on`
+
+`build_step(submodel=...)` monterar ett utkast utan sökning, på samma sätt som
+en enskild del placeras:
+
+```json
+{"submodel_id": "...", "submodel_revision": 3,
+ "on": {"instance_id": "<del i huvudmodellen>", "own_instance_id": "<del i utkastet>",
+        "connector": "c3"}}
+```
+
+- Med `connector` (sidoknopp, clips, stång, hål) vänds utkastet så att den
+  delens koppling möter målets. `angle_deg`, `own_connector` och `offset_ldu`
+  fungerar som för en del. Vinklarna räknas för delen så som den sitter i utkastet.
+- Utan `connector` används `stud`, `own_stud`, `under` och `facing`; `facing`
+  vrider hela utkastet relativt hur det byggts.
+
+Samma kontroll av hela delmodellen körs som vid sökning, och kravet på just den
+valda kopplingen gäller. `dry_run` (standard) ändrar inget, och
+`preview_changes(mount=...)` visar utkastet i avsett läge, rött om det avvisas.
+
 ## Flytta, rotera eller lossa monterad grupp
 
 Använd det monterade `submodel_id` från `add_part` eller

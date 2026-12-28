@@ -12,6 +12,7 @@ from ..preview import mesh_bounds
 from ..part_preview import part_comparison
 from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS
 from ..diagnostic_preview import render_step
+from ..submodel_mount import Mount, preview_rows
 from ..model_frame import ModelFrame
 from ..step_placement import DEFAULT_FRAME
 from ..part_transform import PartTransform, SubmodelTransform, MAX_CHANGES
@@ -103,9 +104,12 @@ def register(context):
                 **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
         return preview_response(info, [data])
 
-    def step(model_id, expected_revision, parts, repeat, views, dim_existing_parts):
-        base, rows, result = engine.step_preview_snapshot(
-            model_id, expected_revision, parts, repeat=repeat, owner=owner())
+    def step(model_id, expected_revision, parts, repeat, views, dim_existing_parts, mount=None):
+        if mount is None:
+            base, rows, result = engine.step_preview_snapshot(
+                model_id, expected_revision, parts, repeat=repeat, owner=owner())
+        else:
+            base, rows, result = preview_rows(engine, model_id, expected_revision, mount, owner=owner())
         requested = views or ['isometric']
         frame_data = base.get('reference_frame')
         resolved = [resolve_view(view, frame_data) for view in requested]
@@ -114,6 +118,7 @@ def register(context):
         info = {'model_id': model_id, 'revision': base['revision'], 'visual_preview_only': True,
                 'reference_frame': frame_data, 'valid': result['valid'], 'applied': False,
                 **({'diagnostics': result['diagnostics']} if not result['valid'] else {}),
+                **({'seat': result['seat']} if result.get('seat') else {}),
                 **({'direction_legend': DIRECTION_LEGEND} if frame_data else {})}
         images = {}
         if base['pieces'] or rows:
@@ -223,12 +228,14 @@ def register(context):
                         dim_existing_parts: bool = True,
                         selection: VisualSelection | None = None,
                         parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)] | None = None,
-                        repeat: Repeat | None = None) -> list[TextContent | ImageContent]:
+                        repeat: Repeat | None = None,
+                        mount: Mount | None = None) -> list[TextContent | ImageContent]:
         """Picture proposed changes before committing them; nothing is changed.
 
         Give exactly one of:
         - parts (with repeat): one build_step before committing it. Accepted new
           parts are green, refused ones red with their diagnostics.
+        - mount: the submodel argument of build_step, drawn the same way.
         - placement_ids: up to four search results (also pair_id or submodel
           placements), numbered on one sheet per view; mount one with add_part.
           New parts are pink and existing ones gray unless highlight_new_parts or
@@ -242,14 +249,14 @@ def register(context):
         Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         group = submodel_id is not None or transform is not None
-        if sum((placement_ids is not None, alternatives is not None, group, parts is not None)) != 1:
-            raise ValueError('Give exactly one of parts, placement_ids, alternatives, or submodel_id with transform')
+        if sum((placement_ids is not None, alternatives is not None, group, parts is not None, mount is not None)) != 1:
+            raise ValueError('Give exactly one of parts, mount, placement_ids, alternatives, or submodel_id with transform')
         if repeat is not None and parts is None:
             raise ValueError('repeat goes with parts')
-        if parts is not None:
+        if parts is not None or mount is not None:
             if selection is not None or not highlight_new_parts:
                 raise ValueError('selection and highlight_new_parts apply to placement_ids only')
-            return step(model_id, expected_revision, parts, repeat, views, dim_existing_parts)
+            return step(model_id, expected_revision, parts, repeat, views, dim_existing_parts, mount)
         if placement_ids is not None:
             return placements(model_id, expected_revision, placement_ids, views,
                               highlight_new_parts, dim_existing_parts, selection)

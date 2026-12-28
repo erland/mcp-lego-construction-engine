@@ -8,7 +8,7 @@ from app.connect import Pose, SpatialHash
 
 from .model_inventory import ModelInventory
 from .model_state import Model, ModelRegistry, Piece
-from . import (submodels, build_steps, construction_options,
+from . import (submodels, submodel_mount, build_steps, construction_options,
     construction_space, inventory_alternatives, connector_requirements as connector_rules)
 from .mechanics import FORMBLOCKS_COMMIT, ROTATIONS, Mechanics
 from .placement_intent import geometry
@@ -279,13 +279,18 @@ class Engine:
                     **self._inventory_rules.geometry_notice(parent), **self._registry.changed(model_id, parent)}
 
     def build_step(self, model_id, expected_revision, parts=None, *, dry_run=True, owner=None, repeat=None,
-                   steps=None):
-        """Apply one ordered step, or several, each as its own revision."""
+                   steps=None, submodel=None):
+        """Apply one ordered step, or several, each as its own revision, or mount a draft."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
-            if (parts is None) == (steps is None):
-                raise ValueError('Provide exactly one of parts or steps')
-            if steps is not None:
+            if sum(value is not None for value in (parts, steps, submodel)) != 1:
+                raise ValueError('Provide exactly one of parts, steps or submodel')
+            if submodel is not None:
+                if repeat is not None:
+                    raise ValueError('repeat does not apply to a submodel')
+                result = submodel_mount.mount(self, model_id, expected_revision, submodel,
+                                              dry_run=dry_run, owner=owner)
+            elif steps is not None:
                 result = build_steps.run(self, model_id, model, steps, dry_run=dry_run, repeat=repeat)
             else:
                 result, pieces, trial = build_steps.evaluate(self, model, parts, repeat=repeat, model_id=model_id)
