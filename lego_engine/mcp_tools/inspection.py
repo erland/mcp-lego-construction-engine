@@ -8,6 +8,19 @@ from ..engine import PositionLDU
 from .common import require_view_revision
 
 
+PIECE_FIELDS = ('instance_id', 'part_id', 'color', 'position_ldu', 'position_frame_ldu', 'quarter_turns',
+                'quarter_turns_frame', 'submodel_id', 'joint_angle_deg', 'geometry_approximate', 'connectors',
+                'connector_profile_version', 'connector_metadata')
+
+
+def compact_piece(row):
+    """A mounted piece without contacts, checks and, where turns say it, the matrix."""
+    kept = {k: row[k] for k in PIECE_FIELDS if row.get(k) is not None}
+    if row.get('quarter_turns') is None:
+        kept['rotation_ldraw'] = row['rotation_ldraw']
+    return kept
+
+
 def register(context):
     server = context.server
     engine = context.engine
@@ -24,11 +37,14 @@ def register(context):
                       offset: Annotated[int,Field(ge=0)] = 0,
                       include_connectors: bool = False,
                       historical_revision: Annotated[int, Field(strict=True,ge=0,le=2**63-1)] | None = None,
-                      submodel_id: str | None = None
+                      submodel_id: str | None = None,
+                      compact: bool = False, include_references: bool = False
                       ) -> dict[str, object]:
         """Read the model: pieces, inventory and, when asked, geometry and connectors.
 
         Filter by instance_ids or bounds_ldu and page with limit/offset.
+        compact=true keeps each piece's ID, part, colour and pose. Approximate parts
+        are flagged geometry_approximate; include_references=true adds the evidence.
         include_connectors gives versioned connector addresses, hole_number and what
         occupies them. historical_revision reads a saved state.
 
@@ -52,6 +68,11 @@ def register(context):
                                       historical_revision=historical_revision)
         if historical_revision is not None:
             result['historical_revision'] = historical_revision
+        if not include_references:
+            for row in (*result.get('pieces', ()), *result.get('inventory', ())):
+                row.pop('mechanical_reference', None)
+        if compact:
+            result['pieces'] = [compact_piece(row) for row in result['pieces']]
         return result
 
     @server.tool(structured_output=True, meta=tool_meta,

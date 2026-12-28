@@ -8,13 +8,15 @@ from app.connect.vec import dot, determinant
 
 from .mechanics import ROTATIONS
 from .preview import preview_snapshot, mesh_bounds, PreviewUnavailable
+from .part_layout import layout
 from .thumbnail import (COMPARISON_WIDTH, COMPARISON_HEIGHT, camera_axes,
                         thumbnail_pixels, comparison_sheet, axis_panel, PANEL_WIDTH)
 
 from .connector_inspection import describe_profile, MAX_NUMBERED_CONNECTORS
 
 
-def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False, rotations=None):
+def part_comparison(engine, part_id, color, turns, views, *, show_connectors=False, rotations=None,
+                    render=True):
     if rotations is None:
         if not 1 <= len(turns) <= 4 or len(set(turns)) != len(turns) or any(t not in range(4) for t in turns):
             raise ValueError('Provide one to four distinct quarter_turns from 0 to 3')
@@ -57,7 +59,10 @@ def part_comparison(engine, part_id, color, turns, views, *, show_connectors=Fal
                 'connectors_local_ldu': connectors,
                 'axis_legend': {'+X':'red', '+Y':'green', '+Z':'blue'},
                 'marker_legend': 'Numbered cyan x-ray connector centres, including occluded connectors',
+                'layout': layout(mechanics, info),
                 'visual_preview_only': True}
+    if not render:
+        return metadata, {}
     meshes = [preview_snapshot(engine, {'pieces':[{'ldraw_id':part.ldraw_id, 'color':color,
                 'position_ldu':(0,0,0), 'rotation_ldraw':matrix}]}) for matrix in matrices]
     frame = mesh_bounds(meshes)

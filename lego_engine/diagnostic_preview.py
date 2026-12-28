@@ -94,3 +94,26 @@ def render_diagnosis(engine, base, diagnosis, ldraw_id, views, *, max_alternativ
                       for i, (tile, scene) in enumerate(zip(tiles, scenes))],
             'suggestions_not_shown': len(diagnosis['suggestions']) - len(tiles) + 1,
             'visualization_basis': 'part meshes and reported evidence; no collision-volume or assembly-path proof'}, images
+
+
+def render_step(engine, base, rows, views, *, dim=True):
+    """New parts of a build step in green, refused ones in red; numbered in step order."""
+    pieces = [*base['pieces'], *rows]
+    if not pieces:
+        raise PreviewUnavailable('Nothing to draw')
+    styles = {row['instance_id']: SOLID_BLOCKER if 'refused' in row else ALTERNATIVE for row in rows}
+    labels, numbered = [], []
+    # Refused parts first: they are the ones to look at.
+    for row in sorted(rows, key=lambda row: 'refused' not in row)[:MAX_BLOCKER_LABELS]:
+        box = piece_bounds(engine, row)
+        position = row['position_ldu'] if box is None else [(a+b)/2 for a, b in zip(*box)]
+        numbered.append((TO_SCENE @ np.asarray(position)).tolist())
+        labels.append({'number': len(numbered), 'ref': row['ref'], 'part_id': row['part_id'],
+                       **({'refused': row['refused']} if 'refused' in row else {})})
+    mesh = preview_snapshot(engine, {'pieces': pieces}, solid_rgb=(173, 180, 185) if dim else None,
+                            instance_rgba=styles)
+    meta = {'labels': labels, 'labels_truncated': len(rows) > len(labels),
+            'legend': {'green': 'would be added', 'red': 'refused, drawn where it was asked for'},
+            **reference_preview_notice(pieces)}
+    scene = mesh, meta, [], numbered
+    return render_scene(scene, views, base.get('reference_frame'), large=True), meta

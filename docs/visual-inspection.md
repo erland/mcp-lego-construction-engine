@@ -69,6 +69,11 @@ Omodifierat anrop behåller tidigare svar.
 
 ### Jämför placeringskandidater före montering
 
+`preview_changes(model_id, expected_revision, parts=[...])` visar ett
+`build_step` (med eventuellt `repeat`) innan det byggs: godkända nya delar är
+gröna, avvisade röda och befintliga grå. Svaret har `valid`, `diagnostics` och
+numrerade `labels` med `ref`. Inget ändras.
+
 `preview_changes(model_id, expected_revision, placement_ids=[...], views=["isometric", "top"])`
 visar 1–4 redan godkända kandidater (även pair-ID från symmetrisökningen), med högst två kameravyer.
 Varje vy returneras som ett MCP PNG-bildblock med numrerade rutor à 480 × 300 pixlar och samma
@@ -97,6 +102,13 @@ i samma mutationssvar. Transformering och byte har redan ändringsrader.
 Bildkontroll utförs separat för att ett renderingsfel aldrig ska maskera lyckad commit.
 
 ### Inspektera en del och dess orienteringar
+
+`preview_part` svarar också med `layout` för delen byggd med `facing=forward`,
+mätt som `[right, up, forward]` i LDU från origo: omslutande låda,
+`top_studs` och `underside_sockets` som `[kolumn, rad, höjd]` med samma kolumn
+och rad som `on.stud` och `on.own_stud`, samt övriga kopplingar med ID och
+riktning (till exempel en sidoknopp som pekar `forward`). `images=false` ger bara
+metadata.
 
 `preview_part(part_id, color=16, quarter_turns=[0,1,2,3], views=["isometric"], show_connectors=false)`
 visar en katalogdels verkliga LDraw-geometri i upp till fyra Y-rotationer och två kameravyer.
@@ -207,3 +219,8 @@ diagnostiken finns kvar. Vid ogiltig begäran (t.ex. fel revision) gäller
 ordinarie verktygsfel. Inga delar, lager, revisioner eller kandidat-ID:n
 ändras. Sök alltid om ett förslag innan montering. Befintlig textdiagnostik
 och transformationernas validerade förhandsvisningar är oförändrade.
+
+`inspect_model(compact=true)` ger bara ID, del, färg och pose per del.
+Underlaget för ungefärliga delar (`mechanical_reference`) utelämnas i
+`inspect_model` och `list_parts`; `geometry_approximate` finns kvar och
+`inspect_model(include_references=true)` ger underlaget.

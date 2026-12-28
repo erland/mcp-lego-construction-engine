@@ -10,6 +10,8 @@ from ..thumbnail import PreviewView, camera_angles, comparison_sheet
 from ..visual_feedback import VisualSelection, select_scene, render_scene, reference_preview_notice
 from ..preview import mesh_bounds
 from ..part_preview import part_comparison
+from ..build_steps import BuildStepPart, Repeat, MAX_STEP_PARTS
+from ..diagnostic_preview import render_step
 from ..model_frame import ModelFrame
 from ..step_placement import DEFAULT_FRAME
 from ..part_transform import PartTransform, SubmodelTransform, MAX_CHANGES
@@ -100,6 +102,26 @@ def register(context):
                 **reference_preview_notice(snapshot['pieces']),
                 **({'direction_legend':DIRECTION_LEGEND} if frame_data else {})}
         return preview_response(info, [data])
+
+    def step(model_id, expected_revision, parts, repeat, views, dim_existing_parts):
+        base, rows, result = engine.step_preview_snapshot(
+            model_id, expected_revision, parts, repeat=repeat, owner=owner())
+        requested = views or ['isometric']
+        frame_data = base.get('reference_frame')
+        resolved = [resolve_view(view, frame_data) for view in requested]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError('Provide distinct resolved views')
+        info = {'model_id': model_id, 'revision': base['revision'], 'visual_preview_only': True,
+                'reference_frame': frame_data, 'valid': result['valid'], 'applied': False,
+                **({'diagnostics': result['diagnostics']} if not result['valid'] else {}),
+                **({'direction_legend': DIRECTION_LEGEND} if frame_data else {})}
+        images = {}
+        if base['pieces'] or rows:
+            with thumbnails.lock:
+                images, meta = render_step(engine, base, rows, resolved, dim=dim_existing_parts)
+            info.update(meta, images=[{'view': v, 'ldraw_view': r, 'image_number': i+1}
+                                      for i, (v, r) in enumerate(zip(requested, resolved))])
+        return preview_response(info, [images[r] for r in resolved if r in images])
 
     def placements(model_id, expected_revision, placement_ids, views, highlight_new_parts,
                    dim_existing_parts, selection):
@@ -199,10 +221,14 @@ def register(context):
                         views: Annotated[list[ModelView], Field(min_length=1, max_length=2)] | None = None,
                         highlight_new_parts: bool = True,
                         dim_existing_parts: bool = True,
-                        selection: VisualSelection | None = None) -> list[TextContent | ImageContent]:
+                        selection: VisualSelection | None = None,
+                        parts: Annotated[list[BuildStepPart], Field(min_length=1, max_length=MAX_STEP_PARTS)] | None = None,
+                        repeat: Repeat | None = None) -> list[TextContent | ImageContent]:
         """Picture proposed changes before committing them; nothing is changed.
 
         Give exactly one of:
+        - parts (with repeat): one build_step before committing it. Accepted new
+          parts are green, refused ones red with their diagnostics.
         - placement_ids: up to four search results (also pair_id or submodel
           placements), numbered on one sheet per view; mount one with add_part.
           New parts are pink and existing ones gray unless highlight_new_parts or
@@ -216,8 +242,14 @@ def register(context):
         Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         group = submodel_id is not None or transform is not None
-        if sum((placement_ids is not None, alternatives is not None, group)) != 1:
-            raise ValueError('Give exactly one of placement_ids, alternatives, or submodel_id with transform')
+        if sum((placement_ids is not None, alternatives is not None, group, parts is not None)) != 1:
+            raise ValueError('Give exactly one of parts, placement_ids, alternatives, or submodel_id with transform')
+        if repeat is not None and parts is None:
+            raise ValueError('repeat goes with parts')
+        if parts is not None:
+            if selection is not None or not highlight_new_parts:
+                raise ValueError('selection and highlight_new_parts apply to placement_ids only')
+            return step(model_id, expected_revision, parts, repeat, views, dim_existing_parts)
         if placement_ids is not None:
             return placements(model_id, expected_revision, placement_ids, views,
                               highlight_new_parts, dim_existing_parts, selection)
@@ -238,13 +270,16 @@ def register(context):
                      views: Annotated[list[PreviewView], Field(min_length=1, max_length=2)] | None = None,
                      show_connectors: bool = False,
                      rotations_ldraw: Annotated[list[RotationLDraw],Field(min_length=1,max_length=4)] | None = None,
-                     model_id: str | None = None
+                     model_id: str | None = None,
+                     images: bool = True
                      ) -> list[TextContent | ImageContent]:
         """One catalog part at its origin: how it looks and is oriented.
 
         Up to four quarter_turns (default all) or rotations_ldraw, with its local
         X/Y/Z axes (red/green/blue). show_connectors numbers the known connectors and
-        returns their addresses. model_id is needed for approximate Rebrickable parts.
+        returns their addresses. layout gives, for facing=forward, the bounds, the
+        stud and socket cells as on counts them and which way side studs, clips and
+        bars point; images=false returns just that. model_id is needed for approximate Rebrickable parts.
         Returns JSON metadata (image_count), then PNG items (content/content_items).
         """
         subject = owner()
@@ -257,12 +292,13 @@ def register(context):
         if rotations_ldraw is not None and quarter_turns is not None:
             raise ValueError('Choose quarter_turns or rotations_ldraw, not both')
         with thumbnails.lock:
-            info, images = part_comparison(engine, geometry_id, color,
-                                           quarter_turns or [0,1,2,3], views or ['isometric'],
-                                           show_connectors=show_connectors, rotations=rotations_ldraw)
+            info, rendered = part_comparison(engine, geometry_id, color,
+                                             quarter_turns or [0,1,2,3], views or ['isometric'],
+                                             show_connectors=show_connectors, rotations=rotations_ldraw,
+                                             render=images)
         if evidence:
             info.update(evidence, part_id=part_id, description=evidence['mechanical_reference']['source_name'])
         info['images'] = [{'view':view, 'image_number':i+1, 'width':struct.unpack_from('>I',data,16)[0],
                            'height':struct.unpack_from('>I',data,20)[0]}
-                          for i,(view,data) in enumerate(images.items())]
-        return preview_response(info, images.values())
+                          for i,(view,data) in enumerate(rendered.items())]
+        return preview_response(info, rendered.values())

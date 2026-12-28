@@ -37,11 +37,14 @@ def register(context):
         allow_horizontal_rotation=false. With color_inventory there is one row per
         part and colour with quantity_remaining. Results are not placements.
         """
-        return engine.list_parts(model_id, query, category, limit, offset,
+        rows = engine.list_parts(model_id, query, category, limit, offset,
                                  required_connections=required_connections,
                                  min_size_ldu=min_size_ldu, max_size_ldu=max_size_ldu,
                                  allow_horizontal_rotation=allow_horizontal_rotation,
                                  minimum_quantity=minimum_quantity, color=color, owner=owner())
+        for row in rows:  # inspect_model(include_references=true) has the evidence.
+            row.pop('mechanical_reference', None)
+        return rows
 
     @server.tool(structured_output=True, meta=tool_meta,
                  annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,

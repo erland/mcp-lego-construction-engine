@@ -167,10 +167,11 @@ def _nearby(engine, model_id, model, pieces, trial, row, pose):
     return None
 
 
-def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
+def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, drawn=None):
     """Return all validated pieces and a private index, or the failures.
 
     known maps the refs of earlier steps in the same call to their pieces.
+    drawn collects (ref, piece, reason) for every part that got a pose, for a picture.
     """
     if not 1 <= len(parts) <= MAX_STEP_PARTS:
         raise ValueError(f'Provide one to {MAX_STEP_PARTS} parts')
@@ -311,6 +312,8 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
                     if free := _nearby(engine, model_id, model, pieces, trial, row, pose):
                         details['nearby'] = free
                 fail(name, reason, **details)
+                if drawn is not None:
+                    drawn.append((name, Piece(uuid4().hex, row.part_id, row.color, pose), reason))
                 continue
         if stock is not None:
             used[key] += 1
@@ -319,6 +322,8 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None):
         trial.put(engine.mechanics.placed(piece.id, len(model.pieces)+len(pieces), part_id, pose))
         refs[name] = piece.id
         pieces.append(piece)
+        if drawn is not None:
+            drawn.append((name, piece, None))
         placed_rows.append((name, piece))
         if seat:
             seated[name] = seat

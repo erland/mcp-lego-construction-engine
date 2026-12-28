@@ -359,18 +359,34 @@ class Engine:
                 result['connector_requirements'] = report
             return result
 
+    def _preview_row(self, model, piece):
+        return {**self._inventory_rules.reference_fields(model, piece.part_id), 'instance_id':piece.id,
+                'part_id': piece.part_id, 'ldraw_id': self._inventory_rules.catalog_part(model, piece.part_id).ldraw_id,
+                'color': piece.color, 'position_ldu': piece.pose.translation,
+                **({'joint_angle_deg': piece.joint_angle} if piece.joint_angle else {}),
+                'rotation_ldraw': piece.pose.rotation, 'quarter_turns': quarter_turns(piece.pose),
+                **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
+
+    def step_preview_snapshot(self, model_id, expected_revision, parts, *, repeat=None, owner=None):
+        """The model and the parts of a build step where they would go, accepted or not."""
+        with self.lock:
+            model = self._registry.get(model_id, expected_revision, owner=owner)
+            drawn = []
+            result, _, _ = build_steps.evaluate(self, model, parts, repeat=repeat, drawn=drawn)
+            base = {'revision': model.revision, 'pieces': [self._preview_row(model, p) for p in model.pieces],
+                    'reference_frame': model.reference_frame.data() if model.reference_frame else None}
+            rows = [{**self._preview_row(model, piece), 'instance_id': f'new-{i+1}', 'ref': ref,
+                     **({'refused': reason} if reason else {})}
+                    for i, (ref, piece, reason) in enumerate(drawn)]
+            return base, rows, result
+
     def placement_preview_snapshot(self, model_id, expected_revision, placement_ids, *, owner=None):
         """Read a consistent base and alternative candidate snapshots; never mount them."""
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             if not 1 <= len(placement_ids) <= 4 or len(set(placement_ids)) != len(placement_ids):
                 raise ValueError('Provide one to four distinct placement IDs')
-            def row(piece):
-                return {**self._inventory_rules.reference_fields(model, piece.part_id), 'instance_id':piece.id, 'part_id': piece.part_id, 'ldraw_id': self._inventory_rules.catalog_part(model, piece.part_id).ldraw_id,
-                        'color': piece.color, 'position_ldu': piece.pose.translation,
-                        **({'joint_angle_deg': piece.joint_angle} if piece.joint_angle else {}),
-                        'rotation_ldraw': piece.pose.rotation, 'quarter_turns': quarter_turns(piece.pose),
-                        **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
+            row = lambda piece: self._preview_row(model, piece)
             alternatives = []
             for placement_id in placement_ids:
                 if placement_id in model.candidates:
