@@ -40,6 +40,7 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
             ('exact','Plate Special 2 x 2 with Wheel Holder',1,'Plastic'),
             ('small-mold','Plate 1 x 1',1,'Plastic'),
             ('3024','Plate 1 x 1',1,'Plastic'),
+            ('64872','Technic Steering Arm 5.5 x 2 with Towball Socket Rounded, Chamfered [Reinforced]',1,'Plastic'),
         ], elements=[('100','exact',1,'3004')], inventory_parts=[(2,'67688',1,1,'False')], inventory_minifigs=[], inventory_sets=[],
             part_relationships=[('M','67688','4488'),('M','4488','second-mold'),
                 ('M','conflict','4488'),('M','conflict','21445'),('M','chain','second-mold'),
@@ -50,6 +51,14 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
     def create(self, rows, **kwargs):
         return self.e.create_model(color_inventory=rows, allow_mold_references=True,
                                    catalog_database=self.database, **kwargs)['model_id']
+
+    def test_reviewed_previous_mould_under_another_name(self):
+        rows = [dict(source='rebrickable',id='64872',color=72,quantity=8)]
+        self.assertFalse(resolve_inventory(self.e,rows,allow_mold_references=False)['complete'])
+        result = resolve_inventory(self.e,rows,database=self.database)
+        reference = result['rows'][0]['mechanical_reference']
+        self.assertEqual((reference['method'],reference['ldraw_id']),('reviewed_previous_mold','57515'))
+        self.create(result['color_inventory'])
 
     def test_explicit_opt_in_and_conservative_candidates(self):
         rows = [dict(source='rebrickable',id='67688',color=4,quantity=2)]

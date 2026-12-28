@@ -102,8 +102,9 @@ ingrepp och rörelse kontrolleras inte.
 En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst längs
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 `bar_hole_contact`). Stången ska gå igenom hela hålet.
-49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
-gjutningar 18352 och 48496.
+49151, 64872 och 65746 finns inte i det officiella LDraw och visas ungefärligt med sina
+tidigare gjutningar 18352, 57515 och 48496. Kulskålen i 57515 går ännu inte att
+koppla; änden läses som ett pinnhål.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
 En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
 grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en

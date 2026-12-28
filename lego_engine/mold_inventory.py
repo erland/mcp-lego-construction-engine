@@ -15,7 +15,8 @@ from .assembly_inventory import add_assembly_evidence, assembly_reference
 
 PREFIX = 'rebrickable:'
 # An earlier mould of the same element, reviewed by hand where LDraw draws only that one.
-PREVIOUS_MOLDS = {'49151': '18352', '65746': '48496'}
+# 57515 carries another name in LDraw, so the name rules cannot reach it from 64872.
+PREVIOUS_MOLDS = {'49151': '18352', '64872': '57515', '65746': '48496'}
 
 
 class CatalogUnavailableError(ValueError):

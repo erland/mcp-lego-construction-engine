@@ -12,6 +12,7 @@ from lego_engine.coverage import analyze_coverage
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from lego_engine.part_identity import resolve_inventory
+from lego_engine.part_references import csv_part_candidates
 from lego_engine.rebrickable_catalog import import_catalog
 from lego_engine.set_inventory import fetch_set_inventory
 from test_set_inventory import FixtureMixin
@@ -65,6 +66,21 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
             resolve_inventory(self.e,csv='a,b\n1,2',database=self.database)
         with self.assertRaisesRegex(ValueError,'exactly one'):
             resolve_inventory(self.e,csv=text,set_number='42',database=self.database)
+
+    def candidates(self, part_num, *design_ids):
+        raw, _, ambiguous = csv_part_candidates(self.e.mechanics,
+                                                {'part_num':part_num,'related_design_ids':list(design_ids)})
+        return raw, ambiguous
+
+    def test_obsolete_design_file_does_not_rival_the_named_part(self):
+        self.assertEqual(self.candidates('61409','61409'),(['61409b'],False))
+        self.assertEqual(self.candidates('28974','28974'),(['28974a'],False))
+        # Reviewed: design 32005 is the other link, not obsolete.
+        self.assertEqual(self.candidates('32005a','32005'),(['2739a'],False))
+        # Two current files still need a choice.
+        raw, ambiguous = self.candidates('89953c01','76138')
+        self.assertTrue(ambiguous)
+        self.assertIn('76138',raw)
 
     def test_set_keeps_its_mould_letter_which_also_serves_the_other(self):
         catalog = patch.dict(os.environ,{'REBRICKABLE_CATALOG_PATH':str(self.database)})
