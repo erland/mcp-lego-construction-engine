@@ -30,7 +30,7 @@ def register(context):
     @server.tool(structured_output=True, meta=tool_meta)
     def swing_parts(model_id: str, expected_revision: int, instance_id: str,
                     on_instance_id: str,
-                    rotate_deg: Annotated[float, Field(ge=-360, le=360)],
+                    rotate_deg: Annotated[float, Field(ge=-360, le=360)] | None = None,
                     dry_run: bool = False,
                     axis_ldraw: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None
                     ) -> dict[str, object]:
@@ -42,7 +42,9 @@ def register(context):
         the returned axis through pivot_ldu; a ball joint also needs axis_ldraw.
         Click hinges take only tooth angles. joint_locked, joint_bridged or any
         collision rejects the change; the movement path is not checked. dry_run first;
-        undo reverts. For one-piece hinges such as 73983 use set_joint_angle.
+        undo reverts. Leave out rotate_deg to change nothing and get
+        free_ranges_deg, the relative angles accepted when sampled every step_deg
+        (a range past 180 continues, as [150, 210]). For one-piece hinges such as 73983 use set_joint_angle.
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
                                   rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner())

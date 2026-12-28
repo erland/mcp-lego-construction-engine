@@ -302,6 +302,14 @@ def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id
     """Turn a group of parts about the joint it shares with another part."""
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
+        if rotate_deg is None:
+            found = swing.free_angles(engine, model, instance_id, on_instance_id, axis_ldraw)
+            result = {'revision': model.revision, 'valid': 'reason' not in found, 'applied': False}
+            if 'reason' in found:
+                return {**result, 'diagnostic': {'instance_id': instance_id, **found}}
+            axis, pivot, carried = (found.pop(k) for k in ('axis', 'pivot', 'carried'))
+            return {**result, 'instance_id': instance_id, 'axis_ldraw': axis, 'pivot_ldu': pivot,
+                    'carried_instance_ids': carried, **found}
         plan = swing.plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw)
         if 'reason' in plan:
             return {'revision': model.revision, 'valid': False, 'applied': False,

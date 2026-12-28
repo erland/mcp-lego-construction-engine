@@ -40,6 +40,20 @@ class Swing(unittest.TestCase):
     def valid(self, engine, model, revision, moving, fixed, angle):
         return engine.swing_parts(model, revision, moving, fixed, angle, dry_run=True)['valid']
 
+    def test_free_angles_without_turning(self):
+        for base, top, kind, inside, outside in (
+                ('3937', '3938', 'hinge', 45, -45),
+                ('30364', '30365', 'hinge', 45, 30)):
+            with self.subTest(base=base):
+                engine, model, first, second = self.pair(base, top, kind)
+                before = self.poses(engine, model)
+                found = engine.swing_parts(model, 2, second, first, None)
+                self.assertEqual((found['valid'], found['applied'], found['revision']), (True, False, 2), found)
+                free = lambda a: any(low <= a <= high or low <= a + 360 <= high
+                                     for low, high in found['free_ranges_deg'])
+                self.assertEqual((free(0), free(inside), free(outside)), (True, True, False), found)
+                self.assertEqual(self.poses(engine, model), before)
+
     def test_each_joint_type_turns_and_returns_exactly(self):
         for base, top, kind, angle, blocked in (
                 ('2429', '2430', 'hinge', 30, 135),      # swivel plate

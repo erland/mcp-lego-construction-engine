@@ -206,6 +206,8 @@ class BuildOnStudTest(unittest.TestCase):
         found = {d['ref']: d for d in result['diagnostics']}
         self.assertEqual(result['diagnostic'], found['hit'])
         self.assertEqual(found['hit']['blocked_by'], {'ref':'core'})
+        # The core is a brick: three plates up the same brick rests on it.
+        self.assertEqual(found['hit']['free_if_raised'], {'plates':3, 'connected':True})
         self.assertEqual(found['after']['reason'], 'depends_on_failed_ref')
         self.assertIn('[1, 1]', found['far']['message'])
         # The suggestion is itself accepted.

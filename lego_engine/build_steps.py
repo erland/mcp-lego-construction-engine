@@ -19,6 +19,7 @@ MAX_STEP_PIECES = 64  # After repeating.
 MAX_FAILURES = 8
 # How far from a refused pose a free one is looked for.
 SUGGESTION_REACH = 40
+MAX_RAISE_PLATES = 6
 LocalRef = Annotated[str, Field(min_length=1, max_length=32, pattern=r'^[A-Za-z0-9_-]+$')]
 MatrixValue = Annotated[float, Field(ge=-1.000001, le=1.000001, allow_inf_nan=False)]
 
@@ -167,6 +168,17 @@ def _nearby(engine, model_id, model, pieces, trial, row, pose):
     return None
 
 
+def _raise_to_clear(engine, frame, part_id, pose, trial):
+    """How many plates up a colliding part first is free, and whether it then touches anything."""
+    up = (frame or step_placement.DEFAULT_FRAME).vectors[1]
+    for plates in range(1, MAX_RAISE_PLATES + 1):
+        raised = Pose(pose.rotation, tuple(p + 8 * plates * a for p, a in zip(pose.translation, up)))
+        contacts, collision, _, _ = engine.mechanics.check(part_id, raised, trial)
+        if collision == 'verified':
+            return {'plates': plates, 'connected': bool(contacts)}
+    return None
+
+
 def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, drawn=None):
     """Return all validated pieces and a private index, or the failures.
 
@@ -308,6 +320,9 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
                     if blocker := (evidence.get('blocking_collision') or {}).get('instance_id'):
                         other = names().get(blocker)
                         details['blocked_by'] = {'ref': other} if other else {'instance_id': blocker}
+                if reason == 'collision' and seat is None and len(failures) < MAX_FAILURES:
+                    if raised := _raise_to_clear(engine, frame, part_id, pose, trial):
+                        details['free_if_raised'] = raised
                 if model_id is not None and seat is None and len(failures) < MAX_FAILURES:
                     if free := _nearby(engine, model_id, model, pieces, trial, row, pose):
                         details['nearby'] = free
