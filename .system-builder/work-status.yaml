@@ -1617,7 +1617,7 @@ steps:
       main_commit_through_pr_195: e43b9f3fb4ec9f76887d33c1c5320ba0684033cf
       main_workflow_run: 52583589498
       main_ci: passed
-      tools_in_own_module_pr_196_main_ci: pending
+      tools_in_own_module_pr_196_main_ci: passed  # cbf1448
       gear_mesh_note_local_full_suite: passed
       gear_mesh_note_pull_request_ci: pending
     limitations:
