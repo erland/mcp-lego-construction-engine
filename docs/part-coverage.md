@@ -103,8 +103,12 @@ En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst läng
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 `bar_hole_contact`). Stången ska gå igenom hela hålet.
 49151, 64872 och 65746 finns inte i det officiella LDraw och visas ungefärligt med sina
-tidigare gjutningar 18352, 57515 och 48496. Kulskålen i 57515 går ännu inte att
-koppla; änden läses som ett pinnhål.
+tidigare gjutningar 18352, 57515 och 48496. LDraw ritar änden på 57515 som ett
+pinnhål, så ingen kulskål läggs till där.
+Technic-länkarna 2739a, 32005, 4514, 5996 och 6610 får en kulskål i varje ände ur de
+gemensamma underfilerna för ögat (`link_sockets.py`) och inga andra fästen. En länk
+hängs på en kula och kan vridas; att spänna den mellan två redan monterade kulor
+lyckas bara när deras avstånd och riktning passar en av sökningens orienteringar.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
 En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
 grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en

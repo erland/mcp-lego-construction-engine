@@ -8,7 +8,7 @@ from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
+               headwear, link_sockets, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -101,6 +101,8 @@ def capabilities(mechanics, part_id):
     # Arm pieces have nothing but their finger hinges to be mounted by.
     hinges |= {c.kind for c in info.connectors
                if c.kind in {'hinge_arm_2', 'hinge_arm_3'} | connector_registry.MOUNT_KINDS}
+    # A link with a socket at each end has nothing but balls to be mounted by.
+    hinges |= {c.kind for c in info.connectors if c.kind == 'ball_socket'}
     return studs + tuple(sorted(shafts | hinges | wheels))
 
 
@@ -251,6 +253,15 @@ def _wide_bores(mechanics, part_id, part, info):
     return replace(info, connectors=(*info.connectors, *bores)) if bores else info
 
 
+def _link_sockets(mechanics, part_id, part, info):
+    sockets = link_sockets.sockets(_source(mechanics, part_id))
+    if not sockets:
+        return info
+    # A link is two eyes and a thin shaft. The grid sockets read along it, and
+    # the axle read from the shaft's cross section, hold nothing.
+    return Final(replace(info, connectors=sockets))
+
+
 # The rules that add source-proven connectors to each catalog category, in order.
 CATEGORY_RULES = {
     'antenna': (_bar_sockets,),
@@ -265,6 +276,7 @@ CATEGORY_RULES = {
     'minifig upper': (_assembly_contacts, _figure_body),
     'plate': (_plate_sockets,),
     'slope': (_curved_sockets, _raised_studs),
+    'technic': (_link_sockets,),
     'tile': (_curved_sockets,),
     'wedge': (_curved_sockets,),
     'wheel': (_wide_bores,),
