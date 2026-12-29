@@ -21,6 +21,36 @@ from test_auth import ORIGIN, SignedIdentity
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class ManualBuildTest(unittest.TestCase):
+    def test_a_part_is_placed_loose_and_moved(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(inventory={'6636': 1, '3004': 2}, owner='alice')['model_id']
+            upright = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+            def put(revision, position, **kwargs):
+                return manual_build.place_loose(engine, model, revision, '3004', 16, position, upright,
+                                                owner='alice', **kwargs)
+
+            with self.assertRaisesRegex(ValueError, 'första delen'):
+                put(0, [0, -24, 0])
+            engine.seed_part(model, 0, '6636', owner='alice')
+            self.assertFalse(put(1, [-30, -24, 0], dry_run=True)['applied'])
+            revision = put(1, [-30, -24, 0])['revision']
+            door = manual_build.state(engine, model, owner='alice')['pieces'][1]
+            self.assertTrue(door['loose'])
+            with self.assertRaisesRegex(ValueError, 'i vägen'):
+                put(revision, [-30, -24, 0])
+            # A loose part may be moved into the open; the mounted rules still refuse collisions.
+            moved = manual_build.move(engine, model, revision, door['id'], [50, -100, 0], upright, owner='alice')
+            revision = put(moved['revision'], [-30, -24, 0])['revision']
+            with self.assertRaisesRegex(ValueError, 'slut'):
+                put(revision, [200, -24, 0])
+            with self.assertRaisesRegex(ValueError, 'Invalid rotation'):
+                manual_build.place_loose(engine, model, revision, '3004', 16, [200, -24, 0],
+                                         [-1, 0, 0, 0, 1, 0, 0, 0, 1], owner='alice')
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                manual_build.place_loose(engine, model, revision, '3004', 16, [200, -24, 0], upright, owner='bob')
+
     def test_a_part_is_declared_still_or_sliding_and_slid(self):
         with TemporaryDirectory() as cache:
             engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
@@ -114,6 +144,10 @@ class ManualBuildTest(unittest.TestCase):
                     # A one-stud step sideways is among the same results.
                     self.assertIn([20, -24, 0], [c['position'] for c in found['candidates']])
 
+                    asked = post('loose', 1, part='3001', color=1, position='200,0,0',
+                                 rotation='1,0,0,0,1,0,0,0,1', dry_run=1)
+                    self.assertEqual(asked.json(), {'revision': 1})
+                    self.assertEqual(len(http.get(base+'/state').json()['pieces']), 1)
                     self.assertEqual(post('add', 1, placement='invented').status_code, 409)
                     self.assertEqual(post('add', 0, placement=chosen['id']).status_code, 409)
                     self.assertEqual(post('add', 1, placement=chosen['id']).json(), {'revision': 2})

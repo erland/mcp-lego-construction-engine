@@ -56,7 +56,7 @@ vald, eftersom varje rad i listan redan har sin färg.
 öppnar en byggvy. Där klickar du på en monterad del för att ändra den. För att
 bygga väljer du en del i listan och färg, och klickar på den monterade
 del du vill bygga på. En orange spökdel, i samma färg som en markerad del, visar närmaste
-verifierade placering. En tom modell får sin första del med **Montera
+verifierade placering (undantaget är **Placera löst**, nedan). En tom modell får sin första del med **Montera
 första delen**.
 
 Byggsidan fyller skärmen. Dellistan ligger till höger om vyn, eller under den
@@ -94,8 +94,14 @@ skjuts. **Skjut** (G) öppnar glidverktygen: välj riktning (i sidled, höjdled 
 djupled, sett framifrån) och slag i studs åt vardera hållet, och tryck **Spara**.
 **− Skjut** och **Skjut +** (komma och punkt) flyttar sedan delen en kvarts stud,
 med det som sitter på den. Länkar och stötdämpare följer med som i MCP, när ramen
-är angiven som stillastående. **Ta bort glidning** tar bort angivelsen. En del som
-inte vilar på knoppar eller fästen kan bara läggas löst via MCP.
+är angiven som stillastående. **Ta bort glidning** tar bort angivelsen.
+
+**Lös placering.** När en del är vald i listan och modellen har en första del finns
+**Placera löst**. Klicket lägger då delen mot ytan du klickar på, utan att den
+behöver sitta fast; motorn nekar fortfarande krockar och delar som är slut.
+Piltangenter och flyttknappar stegar en halv stud, Upp och Ner en plate, och
+vridknapparna vrider kvarts varv kring delens mitt. En monterad lös del visas som
+**(lös)** och flyttas på samma fria sätt.
 
 Byggvyn har inga lägesknappar. Vald del, ny eller monterad, visas med bild och färgval i raden under vyn. Väljer du en del i listan bygger du med den;
 verktygen för monterade delar göms tills delen är monterad. Därefter är ingen

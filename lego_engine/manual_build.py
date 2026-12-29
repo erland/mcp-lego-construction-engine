@@ -1,7 +1,8 @@
 """Read models and search placements for the portal's manual builder.
 
 Positions come from the ordinary placement search and are mounted with the
-ordinary add_part, so this module adds no mechanical rules of its own.
+ordinary add_part, or, for a part placed loose, judged and mounted by build_step,
+so this module adds no mechanical rules of its own.
 """
 from collections import OrderedDict
 from dataclasses import replace
@@ -68,7 +69,8 @@ def state(engine, model_id, *, owner):
                                          'compression_ldu': p.compression, 'bend_deg': p.bend})
             pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
                            'mesh': half['ldraw_id'] if p.joint_angle or p.compression or p.bend else p.part_id,
-                           'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
+                           'position': half['position_ldu'], 'rotation': half['rotation_ldraw'],
+                           **({'loose': True} if p.loose else {})}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
         frame = model.reference_frame
@@ -303,6 +305,46 @@ def _around(engine, model_id, model, part_id, color, point, checks, rotation=Non
         return response
 
 
+def _upright(rotation):
+    """Refuse a matrix that would mirror or shear a part."""
+    _finite(rotation, 9)
+    rows = [rotation[i:i + 3] for i in (0, 3, 6)]
+    square = all(abs(sum(a * b for a, b in zip(x, y)) - (i == j)) < 1e-4
+                 for i, x in enumerate(rows) for j, y in enumerate(rows))
+    a, b, c = rows
+    mirrored = sum(a[i] * (b[(i + 1) % 3] * c[(i + 2) % 3] - b[(i + 2) % 3] * c[(i + 1) % 3])
+                   for i in range(3)) < 0
+    if not square or mirrored:
+        raise ValueError('Invalid rotation')
+
+
+LOOSE_REFUSALS = {
+    'collision': 'Något är i vägen.',
+    'collision_unknown': 'Krockkontrollen kan inte avgöra om delen får plats där.',
+    'insufficient_inventory': 'Delen är slut i dellistan.',
+}
+
+
+def place_loose(engine, model_id, expected_revision, part_id, color, position, rotation, *,
+                dry_run=False, owner):
+    """Put a part where the user says without it having to touch anything.
+
+    The engine still refuses collisions and parts that are not in the list.
+    """
+    _finite(position, 3)
+    _upright(rotation)
+    with engine.lock:
+        if not engine._registry.get(model_id, expected_revision, owner=owner).pieces:
+            raise ValueError('Montera den första delen innan du placerar löst.')
+        result = engine.build_step(model_id, expected_revision, [
+            {'ref': 'part', 'part_id': part_id, 'color': color, 'position_ldu': list(position),
+             'rotation_ldraw': list(rotation), 'loose': True}], dry_run=dry_run, owner=owner)
+    if not result['valid']:
+        reason = result['diagnostic'].get('reason')
+        raise ValueError(LOOSE_REFUSALS.get(reason, f'Delen kan inte placeras så ({reason}).'))
+    return result
+
+
 def _lifted(model, instance_id, alone):
     """The part, what follows it and the model that stays put."""
     piece = next((p for p in model.pieces if p.id == instance_id), None)
@@ -344,15 +386,7 @@ def move_placements(engine, model_id, expected_revision, instance_id, point, *, 
 def move(engine, model_id, expected_revision, instance_id, position, rotation, *, alone=False,
          dry_run=False, owner):
     _finite(position, 3)
-    _finite(rotation, 9)
-    rows = [rotation[i:i + 3] for i in (0, 3, 6)]
-    square = all(abs(sum(a * b for a, b in zip(x, y)) - (i == j)) < 1e-4
-                 for i, x in enumerate(rows) for j, y in enumerate(rows))
-    a, b, c = rows
-    mirrored = sum(a[i] * (b[(i + 1) % 3] * c[(i + 2) % 3] - b[(i + 2) % 3] * c[(i + 1) % 3])
-                   for i in range(3)) < 0
-    if not square or mirrored:
-        raise ValueError('Invalid rotation')
+    _upright(rotation)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
         _lifted(model, instance_id, alone)

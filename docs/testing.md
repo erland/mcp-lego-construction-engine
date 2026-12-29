@@ -6,7 +6,7 @@
 
 ## Byggsidan i webbläsare
 
-`tests/test_builder_browser.py` kör byggsidan i Chromium: montera, ångra, flytta, vrida, byta färg, ta bort, dra, delar som följer med, glidande delar och mobilbredd. CI kör dem i det egna jobbet `builder`. Annars hoppas de över. Lokalt, efter `setup-dev.sh`:
+`tests/test_builder_browser.py` kör byggsidan i Chromium: montera, ångra, flytta, vrida, byta färg, ta bort, dra, delar som följer med, glidande delar, lös placering och mobilbredd. CI kör dem i det egna jobbet `builder`. Annars hoppas de över. Lokalt, efter `setup-dev.sh`:
 
 ```bash
 python -m pip install -r requirements-browser.txt && python -m playwright install chromium

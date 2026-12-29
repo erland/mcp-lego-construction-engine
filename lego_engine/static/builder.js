@@ -35,6 +35,7 @@ import {createInput} from "./builder/input.js";
     pending: null,  // Its new place and colour, shown but not yet saved.
     joints: [], jointOn: null, joining: null,  // What the marked part can turn about.
     mechanism: {}, sliding: false,  // What stands still or slides, and whether its tools show.
+    loose: false,  // Whether the chosen part is placed without having to touch anything.
     carried: [],  // The parts that would follow the marked one.
     drag: null,  // Where a part held by the pointer is being dragged.
     front: [0, 0, 1],  // Towards the model's front, in the scene.
@@ -165,6 +166,8 @@ import {createInput} from "./builder/input.js";
   function showMode() {
     for (const tool of [button("joint"), button("fixed"), button("slide"), button("remove"), alone.parentElement])
       tool.hidden = !editing();
+    button("loose").hidden = editing() || !state.selected || !state.pieces.length;
+    button("loose").setAttribute("aria-pressed", String(state.loose));
     canvas.classList.toggle("picking", editing() || picking());
     enableMoves();
   }
@@ -172,6 +175,7 @@ import {createInput} from "./builder/input.js";
   function stopBuilding() {
     cancel();
     state.selected = null;
+    state.loose = false;
     mark_piece(null);
     parts.mark();
     eyedropper(false);
@@ -211,7 +215,7 @@ import {createInput} from "./builder/input.js";
       pieceColour.request = (pieceColour.request || 0) + 1;
       pieceColour.replaceChildren();
     }
-    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}` : "");
+    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}${piece.loose ? " (lös)" : ""}` : "");
     if (piece) {
       parts.offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
       state.joining = findJoints(id).catch(error => say(error.message));
@@ -268,16 +272,23 @@ import {createInput} from "./builder/input.js";
   async function turnJoint(degrees) {
     await commit("/turn", {moving: state.marked, on: state.jointOn, degrees, axis: jointAxis.value}, "Leden är vriden.");
   }
+  async function mountProposal() {
+    const candidate = state.ghost.candidate;
+    if (candidate.loose)
+      await commit("/loose", {part: state.selected, color: colourSelect.value, position: candidate.position.join(","),
+                              rotation: candidate.rotation.join(",")}, "Delen är löst placerad.");
+    else await commit("/add", {placement: candidate.id}, "Delen är monterad.");
+  }
   // A proposed part is mounted as soon as the user moves on to something else.
   async function settle() {
-    if (state.ghost) await commit("/add", {placement: state.ghost.candidate.id}, "Delen är monterad.");
+    if (state.ghost) await mountProposal();
     else if (state.pending) await confirm();
   }
 
   async function load() {
     const saved = await (await call("/state")).json();
     state.pieces = await Promise.all(saved.pieces.map(async piece => ({
-      id: piece.id, part: piece.part_id, colour: piece.color, shape: piece.mesh,
+      id: piece.id, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
       mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     state.revision = saved.revision;
@@ -306,8 +317,9 @@ import {createInput} from "./builder/input.js";
     canvas.dataset.position = candidate.position.map(v => Math.round(v*100)/100).join(",");
     canvas.dataset.turn = turnKey(candidate);
     render();
-    say("Förslag visas. Flytta, vrid eller tippa det. Det monteras när du går vidare." +
-        (places.complete() ? "" : " Alla positioner här har inte prövats."));
+    say(candidate.loose ? "Löst förslag. Flytta, vrid eller tippa det. Det monteras när du går vidare."
+        : "Förslag visas. Flytta, vrid eller tippa det. Det monteras när du går vidare." +
+          (places.complete() ? "" : " Alla positioner här har inte prövats."));
   }
   const parts = createParts(root, {state, call, mesh, thumbnail: view.thumbnail, run,
     choose: (part, colour) => {
@@ -339,7 +351,7 @@ import {createInput} from "./builder/input.js";
     // Mounting finishes the job: nothing stays chosen or marked.
     place: async () => {
       if (state.ghost) {
-        await commit("/add", {placement: state.ghost.candidate.id}, "Delen är monterad.");
+        await mountProposal();
         stopBuilding();
       } else {
         await confirm();
@@ -367,6 +379,13 @@ import {createInput} from "./builder/input.js";
     remove: async () => {
       discard();
       await commit("/remove", {piece: state.marked}, "Delen är borttagen. Klicka på nästa att ändra.");
+    },
+    loose: async () => {
+      cancel();
+      state.loose = !state.loose;
+      enableMoves();
+      say(state.loose ? "Klicka där delen ska ligga. Den behöver inte sitta fast."
+                      : "Klicka på den del du vill bygga på.");
     },
     fixed: async () => {
       await settle();
@@ -466,7 +485,7 @@ import {createInput} from "./builder/input.js";
     cancel(); parts.mark(); parts.paintList(); say("Klicka på den del du vill bygga på.");
     if (proposed) run(async () => {
       const geometry = await mesh(state.selected, colourSelect.value);
-      const same = await places.again(proposed);
+      const same = proposed.loose ? proposed : await places.again(proposed);
       if (same) { state.ghost = {mesh: geometry}; show(same); }
     });
   });
