@@ -7,7 +7,7 @@ from app.connect.connector import merge
 from app.connect.vec import dot
 from app.library.headers import read_header
 
-from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
+from . import (telescopic, axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
                ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives,
                waisted_holes)
 
@@ -291,6 +291,7 @@ def _ball_joints(mechanics, part_id, info):
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
     info = connector_registry.augment(remove_roundoff(info))
+    info = telescopic.augment(mechanics, part_id, info)
     if part is not None and info.found:
         category = part.category.casefold()
         final = False

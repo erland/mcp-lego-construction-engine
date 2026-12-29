@@ -230,15 +230,19 @@ fler leder måste röra sig, `link_cannot_reach` när länken inte räcker,
 `link_end_is_fixed` när andra kulan är fast. Bara en glidning flyttar länkar så;
 en vridning med `swing_parts` räknar dem inte om.
 
-**Stötdämpare.** 6,5L-dämparna (76537, 76138, 73129, 41838, 89953, 89954) kan
-tryckas ihop högst 20 LDU; där tar kolvstången i cylinderns öga. `build_step`
-med `compression_ldu` monterar dämparen hoptryckt när pinnarna sitter närmare
-än 110 LDU, och `swing_parts` med `slide_ldu` på själva dämparen ändrar längden
-(negativt är kortare). Sitter den på pinnar i båda ändar följer den både en
-vridning och en glidning: den vinklas och trycks ihop, annars
-`shock_beyond_travel`. Fjädern ritas hoptryckt i bild och MPD men ingår inte i
-krockkontrollen. `find_placements` föreslår bara dämparen utfälld, och
-byggsidan flyttar den inte hoptryckt.
+**Stötdämpare.** LDraw ritar de längre dämparna både utfällda (`-f1`) och
+hoptryckta. Det som står still och det som glider, och hur långt, läses ur de
+två ritningarna, så `-f1`-delen går att trycka ihop: 9L tjock (79717) 20 LDU,
+11L/9L (47373) 34, 9L (41475, 74741, 75348, 95292) och 11L (65151) 40, 10L
+(63144, 76320) och 18L (67498) 60. 6,5L (76537, 76138, 73129, 41838, 89953,
+89954) ritas bara utfälld och har 20 LDU, där kolvstången tar i cylinderns öga.
+Klossdämparen 2605 stöds inte. `build_step` med `compression_ldu` monterar
+dämparen hoptryckt, och `swing_parts` med `slide_ldu` på själva dämparen ändrar
+längden (negativt är kortare). Hållen i båda ändar följer den en vridning och en
+glidning: den vinklas och trycks ihop, annars `shock_beyond_travel`. En axel i
+ett korshål i dämparen vrids med, om den inte är fast. Fjädrar ritas hoptryckta
+i bild och MPD men ingår inte i krockkontrollen. `find_placements` föreslår bara
+dämparen utfälld, och byggsidan flyttar den inte hoptryckt.
 
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,

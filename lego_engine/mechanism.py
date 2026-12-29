@@ -156,30 +156,31 @@ def _plan_push(model, linkage, shock, slide_ldu):
     pieces = linkage.pieces
     piece = pieces[shock]
     compression = (piece.compression or 0) - slide_ldu
-    if not -PLAY <= compression <= telescopic.TRAVEL + PLAY:
+    ends, travel = linkage.shocks[shock][:2], linkage.shocks[shock][2]
+    if not -PLAY <= compression <= travel + PLAY:
         return {'reason': 'shock_beyond_travel', 'compression_ldu': piece.compression or 0.0,
-                'max_compression_ldu': telescopic.TRAVEL}
-    compression = round(min(telescopic.TRAVEL, max(0.0, compression)), 3) or None
-    ends = linkage.shocks[shock]
-    sides = [linkage.body(holder) if holder else set() for _, holder in ends]
+                'max_compression_ldu': travel}
+    compression = round(min(travel, max(0.0, compression)), 3) or None
+    holders = [end[2] for end in ends]
+    sides = [linkage.body(holder) if holder else set() for holder in holders]
     if sides[0] & sides[1]:
         return {'reason': 'joint_bridged'}
     order = {p.id: number for number, p in enumerate(model.pieces)}
     rank = [(holder is None, holder not in model.fixed and not any(
         other in model.fixed for key in side for other in linkage.graph.links[key]),
-        order.get(holder, len(order))) for (_, holder), side in zip(ends, sides)]
+        order.get(holder, len(order))) for holder, side in zip(holders, sides)]
     still = 0 if rank[0] <= rank[1] else 1
     moving = sides[1 - still]
     held = {key for key in moving if any(other in model.fixed for other in linkage.graph.links[key])}
-    holder = ends[1 - still][1]
+    holder = holders[1 - still]
     if holder in model.fixed or held:
         return {'reason': 'held_by_fixed_part',
                 'held_instance_ids': [p.id for p in model.pieces if p.id in held or p.id == holder]}
-    away = sub(ends[1 - still][0], ends[still][0])
-    move = scale(away, slide_ldu / length(away))
+    axis = piece.pose.direction((0, 1, 0))  # the way the sliding end leaves
+    move = scale(axis, slide_ldu if still == 0 else -slide_ldu)
     poses = {key: snapped(Pose(pieces[key].pose.rotation, add(pieces[key].pose.translation, move)))
              for key in moving} if slide_ldu else {}
-    if still == 1 and slide_ldu:  # the cylinder eye is the part's origin
+    if still == 1 and slide_ldu:  # the part's origin is on the standing side
         poses[shock] = snapped(Pose(piece.pose.rotation, add(piece.pose.translation, move)))
     # The pushed shock is placed here; the others follow the parts that moved.
     others = {key: value for key, value in linkage.shocks.items() if key != shock}
@@ -187,4 +188,4 @@ def _plan_push(model, linkage, shock, slide_ldu):
     result = _followed(model, linkage, shock, moving | {shock}, poses, {shock: compression})
     if 'reason' in result:
         return result
-    return {**result, 'axis': tuple(v / length(away) for v in away), 'compression': compression or 0.0}
+    return {**result, 'axis': axis, 'compression': compression or 0.0}

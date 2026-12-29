@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from lego_engine import telescopic
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
@@ -28,6 +29,66 @@ def suspension():
              **({'rotation_ldraw': rotation} if rotation else {}),
              **({'compression_ldu': 10} if ref == 'shock' else {})}
             for ref, part, position, rotation in rows]
+
+
+ALONG_Z = [0, 0, 1, 0, 1, 0, -1, 0, 0]
+# Travel of each length; all but the 6.5L are read from LDraw's two drawings.
+TRAVEL = {'76537': 20, '89953p01': 20, '41475-f1': 40, '74741-f1': 40, '95292-f1': 40,
+          '47373-f1': 34, '65151c01-f1': 40, '76320-f1': 60, '63144-f1': 60,
+          '67498-f1': 60, '79717p01-f1': 20}
+
+
+@unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
+class EveryLength(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        cls.mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cls.temporary.name))
+
+    def mounted(self, part_id):
+        """A shock with a pin, or an axle in a cross hole, through each eye."""
+        engine = Engine(self.mechanics)
+        model = engine.create_model()['model_id']
+        engine.seed_part(model, 0, part_id, color=0)
+        rows = []
+        for number, side in enumerate(telescopic.eyes(self.mechanics, part_id)):
+            across = [c for c in side if c.kind == 'pin_hole' and abs(c.axis[2]) > .9]
+            eye = (across or list(side))[0]
+            x, y, z = eye.position
+            rows.append({'ref': f'p{number}', 'color': 0, 'rotation_ldraw': ALONG_Z,
+                         'part_id': '2780' if eye.kind == 'pin_hole' else '3705',
+                         'position_ldu': [x, y, z + 10]})
+        step = engine.build_step(model, 1, rows, dry_run=False)
+        self.assertTrue(step['valid'], step)
+        return engine, model, [p['instance_id'] for p in engine.inspect_model(model)['pieces']]
+
+    def test_travel(self):
+        for part_id, travel in TRAVEL.items():
+            with self.subTest(part_id):
+                self.assertEqual(self.mechanics.telescope(part_id).travel, travel)
+        for part_id in ('2605c01', '41475-f2', '3005', '2909'):
+            self.assertIsNone(self.mechanics.telescope(part_id), part_id)
+
+    def test_each_is_compressed_straight_and_at_an_angle(self):
+        for part_id, travel in TRAVEL.items():
+            with self.subTest(part_id):
+                engine, model, (shock, low, high) = self.mounted(part_id)
+                for axis in ([0, 1, 0], [.6, -.8, 0]):
+                    revision = engine.inspect_model(model)['revision']
+                    engine.set_mechanism(model, revision, sliders=[
+                        {'instance_id': high, 'axis_ldraw': axis, 'min_ldu': -200, 'max_ldu': 200}])
+                    amount = -travel / 2 if axis[0] == 0 else travel
+                    moved = engine.swing_parts(model, revision + 1, high, slide_ldu=amount)
+                    self.assertTrue(moved['applied'], moved)
+                    pushed = engine.inspect_model(model)['pieces'][0]['compression_ldu']
+                    self.assertTrue(0 < pushed <= travel, pushed)
+                    engine.undo(model, moved['revision'])
+                revision = engine.inspect_model(model)['revision']
+                engine.set_mechanism(model, revision, sliders=[
+                    {'instance_id': high, 'axis_ldraw': [0, 1, 0], 'min_ldu': -200, 'max_ldu': 200}])
+                beyond = engine.swing_parts(model, revision + 1, high, slide_ldu=-travel - 1)
+                self.assertEqual(beyond['diagnostic']['reason'], 'shock_beyond_travel', beyond)
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')

@@ -294,9 +294,9 @@ class Mechanics:
         return connector_profiles.augment_info(self, part_id, part, info)
 
     @lru_cache(maxsize=1024)
-    def telescopic(self, part_id):
-        """Whether the part can be pushed together."""
-        return telescopic.children(self, part_id) is not None
+    def telescope(self, part_id):
+        """How the part is pushed together, or None."""
+        return telescopic.describe(self, part_id)
 
     @lru_cache(maxsize=64)
     def _telescopic_info(self, part_id, compression):

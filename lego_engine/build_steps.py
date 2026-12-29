@@ -101,7 +101,7 @@ class BuildStepPart(BaseModel):
     facing: Literal['forward', 'back', 'left', 'right'] | None = None
     loose: bool = False
     slides: Slides | None = None
-    compression_ldu: float | None = Field(default=None, ge=0, le=telescopic.TRAVEL,
+    compression_ldu: float | None = Field(default=None, ge=0,
                                           description='Mount a shock absorber this much pushed together')
 
     @model_validator(mode='after')
@@ -315,8 +315,12 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
             continue
         part_id = engine._geometry_id(model, row.part_id)
         if row.compression_ldu:
-            if not engine.mechanics.telescopic(part_id):
+            telescope = engine.mechanics.telescope(part_id)
+            if telescope is None:
                 fail(name, 'not_a_shock_absorber')
+                continue
+            if row.compression_ldu > telescope.travel:
+                fail(name, 'shock_beyond_travel', max_compression_ldu=telescope.travel)
                 continue
             part_id = telescopic.geometry_id(part_id, row.compression_ldu)
         if not model.pieces and not pieces:

@@ -77,9 +77,10 @@ def register(context):
         fixed one), link_cannot_reach, link_cannot_follow (more than one joint
         would have to move), link_side_locked, link_end_is_fixed or a collision
         rejects it all. Only a slide moves links this way, not a turn.
-        A 6.5L shock absorber (76537, 76138, 73129, 41838, 89953, 89954) held by
-        pins at both ends follows both a turn and a slide: it tilts and is pushed
-        together, up to 20 LDU, or shock_beyond_travel. slide_ldu on the shock
+        A shock absorber held at both ends follows both a turn and a slide: it
+        tilts and is pushed together, or shock_beyond_travel with its travel
+        (6.5L and 9L thick 20 LDU, 11L/9L 34, 9L and 11L 40, 10L and 18L 60).
+        Longer ones are the -f1 parts, such as 41475-f1. slide_ldu on the shock
         itself changes its length (negative is shorter).
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,

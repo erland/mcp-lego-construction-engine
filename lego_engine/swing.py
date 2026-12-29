@@ -133,7 +133,7 @@ def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None
     linkage = Linkage(engine, model, graph)
     linkage.links = {}  # a turn carries balls and links as one body
     linkage.shocks = {key: ends for key, ends in linkage.shocks.items()
-                      if key not in (instance_id, on_instance_id) and all(holder for _, holder in ends)}
+                      if key not in (instance_id, on_instance_id) and all(end[2] for end in ends[:2])}
     moving = graph.group((instance_id, moving_body), pivot, axis, skip=set(linkage.shocks))
     if (on_instance_id, fixed_body) in moving:
         # Something else holds the two sides together off the joint line.
@@ -146,7 +146,12 @@ def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None
         poses, refusal, squeezed = linkage.follow({key: piece.pose for key, piece in edits.items()})
         if poses is None:
             return refusal
-        for key, compression in squeezed.items():
-            edits[key] = replace(graph.pieces[key], pose=poses[key], compression=compression)
-            carried.append(key)
+        for key, pose in poses.items():
+            piece = graph.pieces[key]
+            compression = squeezed.get(key, piece.compression)
+            if key in edits and pose == edits[key].pose:
+                continue
+            edits[key] = replace(piece, pose=pose, compression=compression)
+            if key not in carried and key != instance_id:
+                carried.append(key)
     return {'edits': edits, 'axis': axis, 'pivot': pivot, 'carried': carried}

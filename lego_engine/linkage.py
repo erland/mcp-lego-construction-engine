@@ -6,7 +6,7 @@ enough to restore that distance; one unknown angle per link, solved exactly.
 A shock absorber between two pins keeps nothing: it follows both its eyes and
 is pushed together as far as they come closer.
 """
-from math import acos, atan2, degrees, hypot
+from math import acos, atan2, degrees, hypot, sqrt
 
 from app.connect import Pose
 from app.connect.kinds.ball import BALL, SOCKET
@@ -70,20 +70,31 @@ class Linkage:
             if len(ends) == 2 and ends[0][0] != ends[1][0]:
                 self.links[key] = tuple(ends)
 
-        # shock id -> ((cylinder eye, part holding it or None), (piston eye, the same))
+        # shock id -> (standing end, sliding end, travel); an end is
+        # (eye in part coordinates uncompressed, eye in the model, part holding it or None,
+        # the direction of its hole if only an axle turns there)
         self.shocks = {}
         for key, piece in self.pieces.items():
-            if not engine.mechanics.telescopic(engine._inventory_rules.geometry_id(model, piece.part_id)):
+            part_id = engine._inventory_rules.geometry_id(model, piece.part_id)
+            telescope = engine.mechanics.telescope(part_id)
+            if telescope is None:
                 continue
-            eyes = [piece.pose.point((0, 0, 0)),
-                    piece.pose.point((0, telescopic.LENGTH - (piece.compression or 0), 0))]
-            held = {}
-            for other in sorted(self.graph.links[key]):
-                for contact in self.graph.contacts(key, other):
-                    for number, eye in enumerate(eyes):
-                        if length(sub(contact[2], eye)) <= SEATED:
-                            held[number] = other
-            self.shocks[key] = tuple((eye, held.get(number)) for number, eye in enumerate(eyes))
+            touching = [(contact[2], other) for other in sorted(self.graph.links[key])
+                        for contact in self.graph.contacts(key, other)]
+            ends = []
+            for number, side in enumerate(telescopic.eyes(engine.mechanics, part_id)):
+                drop = (piece.compression or 0) if number else 0
+                found = []
+                for connector in side:
+                    local = tuple(connector.position)
+                    world = piece.pose.point((local[0], local[1] - drop, local[2]))
+                    holder = next((other for point, other in touching
+                                   if length(sub(point, world)) <= SEATED), None)
+                    keyed = (piece.pose.direction(connector.axis)
+                             if connector.kind == 'axle_hole' else None)
+                    found.append((local, world, holder, keyed))
+                ends.append(next((end for end in found if end[2]), found[0]))
+            self.shocks[key] = (*ends, telescope.travel)
 
     def body(self, start):
         """What hangs together with a part, up to the fixed parts, links and shocks."""
@@ -173,17 +184,33 @@ class Linkage:
                 return None, {'reason': 'link_cannot_follow', 'link_instance_id': link}, None
             poses[link] = _hung(self.pieces[link].pose, near, far, start, end)
         squeezed = {}
-        for shock, ((near, first), (far, second)) in self.shocks.items():
+        for shock, ((low, near, first, low_keyed), (high, far, second, high_keyed),
+                    travel) in self.shocks.items():
             if first not in poses and second not in poses:
                 continue
+            piece = self.pieces[shock]
             start, end = at(first, near), at(second, far)
-            needed = telescopic.LENGTH - length(sub(end, start))
-            if not -PLAY <= needed <= telescopic.TRAVEL + PLAY:
+            span = sub(high, low)
+            along = dot(sub(end, start), sub(end, start)) - span[0] ** 2 - span[2] ** 2
+            needed = span[1] - sqrt(max(0.0, along))
+            if along < 0 or not -PLAY <= needed <= travel + PLAY:
                 return None, {'reason': 'shock_beyond_travel', 'shock_instance_id': shock,
                               'needed_compression_ldu': round(needed, 3),
-                              'max_compression_ldu': telescopic.TRAVEL}, None
-            squeezed[shock] = round(min(telescopic.TRAVEL, max(0.0, needed)), 3) or None
-            poses[shock] = _hung(self.pieces[shock].pose, near, far, start, end)
+                              'max_compression_ldu': travel}, None
+            needed = round(min(travel, max(0.0, needed)), 3)
+            squeezed[shock] = needed or None
+            stretched = piece.pose.point((high[0], high[1] - needed, high[2]))
+            poses[shock] = _hung(piece.pose, near, stretched, start, end)
+            # An axle in a cross hole spins with the shock, if nothing fixes it.
+            before, after = sub(stretched, near), sub(end, start)
+            for holder, keyed, eye, now in ((first, low_keyed, near, start), (second, high_keyed, far, end)):
+                if keyed is None or holder is None or holder in self.model.fixed:
+                    continue
+                angle = degrees(atan2(dot(cross(before, after), keyed), dot(before, after)))
+                if abs(angle) > 1e-6:
+                    pose = poses.get(holder, self.pieces[holder].pose)
+                    spun = about_line(now, keyed, angle).compose(pose)
+                    poses[holder] = snapped(spun)
         return poses, solved, squeezed
 
 
