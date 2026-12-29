@@ -236,13 +236,23 @@ två ritningarna, så `-f1`-delen går att trycka ihop: 9L tjock (79717) 20 LDU,
 11L/9L (47373) 34, 9L (41475, 74741, 75348, 95292) och 11L (65151) 40, 10L
 (63144, 76320) och 18L (67498) 60. 6,5L (76537, 76138, 73129, 41838, 89953,
 89954) ritas bara utfälld och har 20 LDU, där kolvstången tar i cylinderns öga.
-Klossdämparen 2605 stöds inte. `build_step` med `compression_ldu` monterar
+Rebrickable-nummer för en
+dämpare leder till `-f1`-delen. Klossdämparen 2605 stöds inte, och inte heller
+6L (111054), 14L (111053), 2909c04 och 76320c02, som saknar ritning i LDraw. `build_step` med `compression_ldu` monterar
 dämparen hoptryckt, och `swing_parts` med `slide_ldu` på själva dämparen ändrar
 längden (negativt är kortare). Hållen i båda ändar följer den en vridning och en
 glidning: den vinklas och trycks ihop, annars `shock_beyond_travel`. En axel i
 ett korshål i dämparen vrids med, om den inte är fast. Fjädrar ritas hoptryckta
 i bild och MPD men ingår inte i krockkontrollen. `find_placements` föreslår bara
 dämparen utfälld, och byggsidan flyttar den inte hoptryckt.
+
+**Universalknut.** 61903, 3712c01 och 575c01 kan monteras vinklade med
+`bend_deg: [x, y]` i `build_step`: först kring korsets arm i den första gaffeln,
+sedan kring den andra. Vinkeln mellan axlarna får vara högst 45 grader. Gränsen
+är ett antagande, eftersom LDraw inte anger var gafflarna tar emot.
+`find_placements` föreslår sedan den utgående axeln i samma vinkel. Vinkeln på
+en redan monterad knut kan inte ändras; ångra och montera om. Motorn räknar inte
+hur ett varv på ingående axel vrider den utgående.
 
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,

@@ -5,7 +5,8 @@ FIELDS = (('part_id', lambda p: p.part_id), ('color', lambda p: p.color),
           ('position_ldu', lambda p: [round(v, 3) for v in p.pose.translation]),
           ('rotation_ldraw', lambda p: [round(v, 5) for v in p.pose.rotation]),
           ('joint_angle_deg', lambda p: p.joint_angle),
-          ('compression_ldu', lambda p: p.compression), ('submodel_id', lambda p: p.submodel_id))
+          ('compression_ldu', lambda p: p.compression),
+          ('bend_deg', lambda p: p.bend), ('submodel_id', lambda p: p.submodel_id))
 
 
 def _identity(piece):

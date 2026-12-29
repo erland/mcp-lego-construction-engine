@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from lego_engine import telescopic
+from lego_engine import part_references, telescopic
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
@@ -69,6 +69,16 @@ class EveryLength(unittest.TestCase):
                 self.assertEqual(self.mechanics.telescope(part_id).travel, travel)
         for part_id in ('2605c01', '41475-f2', '3005', '2909'):
             self.assertIsNone(self.mechanics.telescope(part_id), part_id)
+
+    def test_set_numbers_lead_to_the_part_that_can_be_compressed(self):
+        for number, part_id in (('2909c02', '41475-f1'), ('32181c03', '63144-f1'),
+                                ('48912c01', '47373-f1'), ('76320c01', '76320-f1'),
+                                ('79717c02', '79717p02-f1'), ('69633', '67498-f1'),
+                                ('89954c01', '89954p01')):
+            with self.subTest(number):
+                found = part_references.references(self.mechanics, 'rebrickable', number)
+                self.assertEqual(found, [part_id])
+                self.assertIsNotNone(self.mechanics.telescope(part_id))
 
     def test_each_is_compressed_straight_and_at_an_angle(self):
         for part_id, travel in TRAVEL.items():

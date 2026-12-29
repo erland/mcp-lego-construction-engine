@@ -6,7 +6,7 @@ from math import isfinite
 
 from .inventory import ColorInventoryEntry
 
-from . import joints, telescopic
+from . import joints, posed
 
 
 def simple_order(part):
@@ -85,9 +85,7 @@ class ModelInventory:
     def piece_geometry(self, model, piece):
         """Geometry of a mounted piece, including its joint angle."""
         part_id = self.geometry_id(model, piece.part_id)
-        if piece.compression:
-            return telescopic.geometry_id(part_id, piece.compression)
-        return joints.geometry_id(part_id, piece.joint_angle)
+        return posed.geometry_id(part_id, piece.joint_angle, piece.compression, piece.bend)
 
     def canonical_id(self, model, part_id):
         return part_id if part_id in model.mold_references else self.mechanics.canonical_part_id(part_id)

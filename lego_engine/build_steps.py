@@ -8,7 +8,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
-from . import connector_seat, construction_space, gear_mesh, mechanism, step_placement, telescopic
+from . import connector_seat, construction_space, gear_mesh, mechanism, step_placement, telescopic, universal_joint
 from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
@@ -103,6 +103,8 @@ class BuildStepPart(BaseModel):
     slides: Slides | None = None
     compression_ldu: float | None = Field(default=None, ge=0,
                                           description='Mount a shock absorber this much pushed together')
+    bend_deg: tuple[float, float] | None = Field(
+        default=None, description='Mount a universal joint bent about its two cross arms (X, then Y)')
 
     @model_validator(mode='after')
     def validate_request(self):
@@ -323,6 +325,15 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
                 fail(name, 'shock_beyond_travel', max_compression_ldu=telescope.travel)
                 continue
             part_id = telescopic.geometry_id(part_id, row.compression_ldu)
+        bend = row.bend_deg if row.bend_deg and any(row.bend_deg) else None
+        if bend:
+            if engine.mechanics.universal_joint(part_id) is None:
+                fail(name, 'not_a_universal_joint')
+                continue
+            if universal_joint.angle_between(bend) > universal_joint.LIMIT + 1e-6:
+                fail(name, 'joint_bend_too_large', max_between_shafts_deg=universal_joint.LIMIT)
+                continue
+            part_id = universal_joint.geometry_id(part_id, bend)
         if not model.pieces and not pieces:
             if anchor is not None or pose.translation != Pose().translation or (
                     pose.rotation != Pose().rotation):
@@ -365,7 +376,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
         if stock is not None:
             used[key] += 1
         piece = Piece(uuid4().hex, row.part_id, row.color, pose, contacts, kinds, hinges,
-                      build_step_id=step_id, loose=row.loose, compression=row.compression_ldu or None)
+                      build_step_id=step_id, loose=row.loose, compression=row.compression_ldu or None, bend=bend)
         trial.put(engine.mechanics.placed(piece.id, len(model.pieces)+len(pieces), part_id, pose))
         refs[name] = piece.id
         pieces.append(piece)
@@ -388,6 +399,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
              **({'seat': seated[name]} if name in seated else {}),
              **({'loose': True} if p.loose else {}),
              **({'compression_ldu': p.compression} if p.compression else {}),
+             **({'bend_deg': list(p.bend)} if p.bend else {}),
              **engine._reference_fields(model, p.part_id)}
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,

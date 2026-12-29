@@ -1,10 +1,9 @@
 # Design: generell ledmodell
 
-Förslag. Steg 1 (fast del), 2 (glidled) och 3 (länkar följer) är byggda, universalknuten
-inte. Steg 3 gäller tills vidare när en glidled driver, inte en vridning. Steg 4
-(stötdämpare) är också byggt: dämparen har ett eget fält
-(`compression`) i stället för `joint_offset`. Dagens beteende beskrivs i
-[modellredigering](model-editing.md).
+Byggt: steg 1–5. Steg 3 gäller när en glidled driver (och stötdämpare även vid
+vridning), steg 4 har ett eget fält (`compression`) i stället för
+`joint_offset`, och steg 5 sparas som `bend` och anges när knuten monteras.
+Dagens beteende beskrivs i [modellredigering](model-editing.md).
 
 ## Varför
 

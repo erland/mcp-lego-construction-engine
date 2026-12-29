@@ -28,6 +28,7 @@ class Piece:
     joint_angle: float | None = None  # degrees; None is the source pose
     loose: bool = False  # placed on purpose without having to touch anything
     compression: float | None = None  # LDU a shock absorber is pushed together
+    bend: tuple | None = None  # degrees a universal joint is bent about its two arms
 
 
 @dataclass
@@ -105,7 +106,8 @@ class ModelRegistry:
                  **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
                  **({'joint_angle': p.joint_angle} if p.joint_angle else {}),
                  **({'loose': True} if p.loose else {}),
-                 **({'compression': p.compression} if p.compression else {})}
+                 **({'compression': p.compression} if p.compression else {}),
+                 **({'bend': list(p.bend)} if p.bend else {})}
                 for p in pieces]
 
     def restore(self, owner, revision, snapshot):
@@ -127,7 +129,8 @@ class ModelRegistry:
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
                           tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'),
                           row.get('build_step_id'), joint_angle=row.get('joint_angle'), loose=row.get('loose', False),
-                          compression=row.get('compression'))
+                          compression=row.get('compression'),
+                          bend=tuple(row['bend']) if row.get('bend') else None)
             model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.piece_geometry(model, piece), pose))
             model.pieces.append(piece)
         return model

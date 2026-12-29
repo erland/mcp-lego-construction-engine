@@ -19,7 +19,7 @@ from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .tilted_rotations import inward, tilted_rotations
-from . import (axle_engagement, ball_links, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies, telescopic,
+from . import (axle_engagement, ball_links, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies, telescopic, universal_joint,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -281,6 +281,9 @@ class Mechanics:
     # A set holds a few hundred distinct parts; recovering heavy ones takes over a second.
     @lru_cache(maxsize=512)
     def info(self, part_id):
+        if universal_joint.SEPARATOR in part_id:
+            base, x, y = part_id.split(universal_joint.SEPARATOR)
+            return self._bent_info(base, (float(x), float(y)))
         if telescopic.SEPARATOR in part_id:
             base, compression = part_id.split(telescopic.SEPARATOR)
             return self._telescopic_info(base, float(compression))
@@ -294,6 +297,14 @@ class Mechanics:
         return connector_profiles.augment_info(self, part_id, part, info)
 
     @lru_cache(maxsize=1024)
+    def universal_joint(self, part_id):
+        """The two ends and the centre of a universal joint, or None."""
+        return universal_joint.describe(self, part_id)
+
+    @lru_cache(maxsize=64)
+    def _bent_info(self, part_id, bend):
+        return universal_joint.info(self, part_id, bend)
+
     def telescope(self, part_id):
         """How the part is pushed together, or None."""
         return telescopic.describe(self, part_id)

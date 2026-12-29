@@ -64,6 +64,10 @@ def register(context):
         it may later be moved or slid free of contact. Use it only on purpose: it
         is not checked to be supported. slides={axis_ldraw,min_ldu,max_ldu} also
         declares the part as a slider (see set_mechanism).
+        bend_deg=[x,y] mounts a universal joint (61903, 3712c01, 575c01) bent, at
+        most 45 degrees between its shafts: x about the cross arm the first
+        fork holds, then y about the other. find_placements then offers the
+        output axle at that angle.
         compression_ldu mounts a shock absorber already pushed together, when
         what holds its eyes is closer than its full length.
         A gear, worm or rack row has meshes_with: the parts its teeth engage, as

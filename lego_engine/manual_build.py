@@ -65,9 +65,9 @@ def state(engine, model_id, *, owner):
             # A posed one-piece joint or pushed-together shock is drawn as its parts.
             halves = rigid_rows(engine, {'ldraw_id': ldraw_id, 'position_ldu': p.pose.translation,
                                          'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle,
-                                         'compression_ldu': p.compression})
+                                         'compression_ldu': p.compression, 'bend_deg': p.bend})
             pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
-                           'mesh': half['ldraw_id'] if p.joint_angle or p.compression else p.part_id,
+                           'mesh': half['ldraw_id'] if p.joint_angle or p.compression or p.bend else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
@@ -259,6 +259,8 @@ def _lifted(model, instance_id, alone):
         raise ValueError(REFUSALS['detach_from_submodel_first'])
     if piece.compression:
         raise ValueError('Fäll ut stötdämparen innan den flyttas.')
+    if piece.bend:
+        raise ValueError('En vinklad universalknut kan inte flyttas här.')
     if piece.joint_angle:
         raise ValueError('Vrid tillbaka leden till rakt läge innan delen flyttas.')
     staying = [p for p in model.pieces if p.id != instance_id and p.id not in carried]

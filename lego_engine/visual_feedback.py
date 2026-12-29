@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import numpy as np
 from app.connect import Pose
 from app.connect.spatial import placed_box, SpatialHash
-from . import joints, telescopic
+from . import posed
 from app.mesh.scene import TO_SCENE
 
 from .model_frame import ModelFrame
@@ -34,11 +34,7 @@ class VisualSelection(BaseModel):
                     number_holes_of=self.number_holes_of)
 
 
-def row_geometry(row, part_id=None):
-    part_id = part_id or row['ldraw_id']
-    if row.get('compression_ldu'):
-        return telescopic.geometry_id(part_id, row['compression_ldu'])
-    return joints.geometry_id(part_id, row.get('joint_angle_deg'))
+row_geometry = posed.row_geometry_id
 
 
 def validate_bounds(bounds):

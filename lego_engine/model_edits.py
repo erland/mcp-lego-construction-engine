@@ -367,8 +367,9 @@ def undo(engine, model_id, expected_revision, *, owner=None):
             replacement = any((old.part_id, old.color) != (current.part_id, current.color)
                               for old, current in pairs)
             ids = [old.id for old, current in pairs
-                   if ((old.part_id, old.color, old.pose, old.joint_angle, old.compression)
-                       != (current.part_id, current.color, current.pose, current.joint_angle, current.compression))]
+                   if ((old.part_id, old.color, old.pose, old.joint_angle, old.compression, old.bend)
+                       != (current.part_id, current.color, current.pose, current.joint_angle,
+                           current.compression, current.bend))]
             model.pieces, model.index = restored.pieces, restored.index
             return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **engine._registry.changed(model_id, model)}
         if not model.pieces:

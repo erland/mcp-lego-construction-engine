@@ -50,7 +50,11 @@ REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742', '32123b': '32123b',
                         '11153': '61678', '4865b': '4865b', '15457': '15457', '24116': '24116',
                         '30395': '30395', '48729b': '48729b', '32005a': '2739a',
                         # The soft shock with the black piston rod its name states.
-                        '89953c01': '89953p01'}
+                        '89953c01': '89953p01',
+                        # Likewise the hard shock with the black rod.
+                        '89954c01': '89954p01',
+                        # Rebrickable's 18L assembly; LDraw's 69633 is only its cylinder.
+                        '69633': '67498-f1'}
 
 
 def references(mechanics, source, identifier):
@@ -62,7 +66,15 @@ def references(mechanics, source, identifier):
         return [part] if (mechanics.root / 'parts' / f'{part}.dat').is_file() else []
     if source == 'design':
         return design_candidates(mechanics, identifier)
-    return sorted(mechanics.external_ids.get((source, identifier), ()))
+    return _extended(mechanics, sorted(mechanics.external_ids.get((source, identifier), ())))
+
+
+def _extended(mechanics, found):
+    """A shock drawn pushed together is the extended part in another state."""
+    def state(part):
+        match = fullmatch(r'(.+)-f[2-9]', part)
+        return bool(match) and f'{match[1]}-f1' in found and mechanics.telescope(f'{match[1]}-f1') is not None
+    return [part for part in found if not state(part)]
 
 
 def _obsolete(mechanics, part):
