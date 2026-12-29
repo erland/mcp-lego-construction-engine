@@ -66,6 +66,8 @@ def register(context):
         diagnostic_limit adds examples of rejected poses. complete=false means a limit
         was reached, not that no placement exists. compact=false adds contacts, checks
         and rotations to candidates.
+        For a gear, worm or rack each candidate has meshes_with: the mounted parts
+        its teeth would engage. An empty list means the drive is broken there.
         """
         placement_filter = None
         if any(value is not None for value in (position_ldu, bounds_ldu, quarter_turns, rotation_ldraw)):
@@ -156,6 +158,8 @@ def register(context):
         geometry amber, with up to max_alternatives suggestions (the radius and
         budget then default to 24 and 8). With views the answer is JSON metadata
         (image_count), then PNG items (content/content_items).
+        meshes_with, for a gear, worm or rack, lists the mounted parts its teeth
+        engage at this pose; an empty list means it drives nothing.
         """
         if suggestion_radius_ldu is None:
             suggestion_radius_ldu = 24 if views else 0

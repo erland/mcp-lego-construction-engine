@@ -10,7 +10,7 @@ from app.connect import Pose
 
 from .inventory_alternatives import substitute
 from .model_state import Piece
-from . import construction_space, connector_requirements as connector_rules, search_diagnostics
+from . import construction_space, connector_requirements as connector_rules, gear_mesh, search_diagnostics
 from .mechanics import ROTATIONS, ProposalKind
 from .placement_ranking import EligiblePlacement, PlacementRanking
 from .model_frame import FrameFilter
@@ -354,6 +354,18 @@ def _candidates(model_id, model, part_id, color, options, restrictions, ranking,
     return candidates
 
 
+def _add_meshes(engine, model, part_id, candidates):
+    """Say which mounted gears each proposed place of a toothed part engages."""
+    info = engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id))
+    placed = [model.index.get(p.id) for p in model.pieces]
+    for row in candidates:
+        pose = Pose(tuple(row['rotation_ldraw']), tuple(row['position_ldu']))
+        meshes = gear_mesh.partners(engine.mechanics, info, pose, placed)
+        if meshes is None:
+            return
+        row['meshes_with'] = meshes
+
+
 def _outcome(candidates, tally, verified, limit, pose_budget, proposal_budget):
     """Why the answer may be incomplete, and what the search looked at."""
     cut = verified > limit
@@ -434,6 +446,7 @@ def search(engine, model_id, model, part_id, color=16, anchor_id=None, limit=20,
         found = _spread_shaft_directions(found)
     candidates = _candidates(model_id, model, part_id, color, options, restrictions, ranking, found[:limit],
                              diagnostic_target=diagnostic_target, sink=candidate_sink)
+    _add_meshes(engine, model, part_id, candidates)
     outcome = _outcome(candidates, tally, len(found), limit, pose_budget, proposal_budget)
     if outcome.get('diagnostic') == 'no_verified_placement' and not tally.proposals_seen:
         outcome.update(_unconnectable(engine, model, part_id, restrictions.anchors))

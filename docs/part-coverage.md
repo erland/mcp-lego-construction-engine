@@ -172,6 +172,13 @@ kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur o
 
 Kugghjul, snäckor och kuggstänger i ingrepp får överlappa i kuggarna, eftersom kollisionsmodellen inte kan väva dem i varandra. Allt annat kontrolleras som vanligt. Delens slag läses ur katalognamnet, och kuggarnas inbördes vinkelläge kontrolleras inte.
 
+Svaren säger vilka hjul som går i ingrepp. `meshes_with` finns på kugghjul, snäckor,
+kuggstänger och differentialhus i `find_placements`, `diagnose_placement`, `build_step`
+och `inspect_model`, och listar de monterade delar som uppfyller tabellen nedan. En tom
+lista betyder att delen inte driver något. Ett godtaget läge betyder alltså inte i sig att
+hjulen når varandra. Delar utan fältet läses inte som kugghjul, till exempel kuggsegmentet
+24121.
+
 | Ingrepp | Krav |
 | --- | --- |
 | Kugghjul bredvid varandra | Parallella axlar på avståndet r1+r2 (±1 LDU), där r är 1,25 LDU per kugg |

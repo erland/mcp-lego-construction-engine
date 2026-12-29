@@ -59,6 +59,8 @@ def register(context):
         A refused step lists up to eight failing rows with what blocks them and
         a free pose nearby; free_if_raised says how many plates up a colliding part
         is free (connected=false means it would hang in the air). compact=false adds contacts and rotations.
+        A gear, worm or rack row has meshes_with: the parts its teeth engage, as
+        ref or instance_id. An empty list means it drives nothing.
         A part the stock lacks is replaced by the same part under another number
         or mould, reported as substituted_part: tell the user.
         """
