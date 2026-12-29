@@ -12,7 +12,7 @@ from app.connect.spatial import placed_box
 
 from . import driving_rings, engine_cylinders, linkage
 from .joint_graph import Graph, on_line, snapped
-from .motion_solver import GROUND, Joint, Rail, Reach, State, solve
+from .motion_solver import GROUND, TOLERANCE, Joint, Rail, Reach, State, solve
 
 # The largest step of the driven joint between two frames.
 TURN_STEP, SLIDE_STEP = 5.0, 2.0
@@ -279,7 +279,7 @@ class _Run:
             shown = round(now + value, 3) + 0.0
             following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value))
             if following is None:
-                return frames, {'value': shown, **self.explain(failed)}
+                return frames, {'value': shown, **self.explain(state, (kind, index, value), failed)}
             state = following
             frame, collision = self.frame(state)
             if collision:
@@ -287,10 +287,20 @@ class _Run:
             frames.append({'value': shown, **frame})
         return frames, None
 
-    def explain(self, failed):
-        """What stopped the motion: a shock at the end of its travel, else the joints that give."""
-        springs = [row[0] for row in self.shocks if None not in row[4]]
-        stretched = [springs[index] for kind, index in failed if kind == 'reach']
+    def explain(self, state, drive, failed):
+        """What stopped the motion: a shock at the end of its travel, else the joints that give.
+
+        Asked by solving again without the shocks' limits. How the error of the
+        failed solve spread over the joints differs between machines.
+        """
+        free, _ = solve(state, self.joints, self.rails, [], drive)
+        stretched = []
+        if free is not None:
+            springs = [row for row in self.shocks if None not in row[4]]
+            for (shock, *_), reach in zip(springs, self.reaches):
+                distance = np.linalg.norm(free.point(reach.a, reach.point)[0] - free.point(reach.b, reach.other)[0])
+                if not reach.low - TOLERANCE <= distance <= reach.high + TOLERANCE:
+                    stretched.append(shock)
         ids, reason = list(stretched), 'shock_beyond_travel' if stretched else 'mechanism_locked'
         for kind, index in failed[:3]:
             if kind == 'joint':
