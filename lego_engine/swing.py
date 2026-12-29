@@ -24,6 +24,10 @@ def free_angles(engine, model, instance_id, on_instance_id, axis_ldraw=None):
     if 'reason' in joint:
         return joint
 
+    probe = plan(engine, model, instance_id, on_instance_id, 90, axis_ldraw, graph=graph)
+    if probe.get('reason') == 'fixed_part_would_move':
+        return probe
+
     def accepted(degrees):
         turned = plan(engine, model, instance_id, on_instance_id, degrees, axis_ldraw, graph=graph)
         return 'reason' not in turned and evaluate_edits(engine, model, turned['edits'])[0]['valid']

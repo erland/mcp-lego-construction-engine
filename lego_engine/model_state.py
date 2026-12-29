@@ -47,6 +47,8 @@ class Model:
     submodel_candidates: dict = field(default_factory=dict)
     construction_space: ConstructionSpace | None = None
     draft_origin: dict | None = None  # provenance, never a live link to a parent
+    # Parts that joint moves never carry. IDs of removed parts stay, so undo brings them back fixed.
+    fixed: tuple[str, ...] = ()
 
 
 class ModelRegistry:
@@ -83,6 +85,7 @@ class ModelRegistry:
                if model.color_inventory is not None else {}),
             **({'mold_references': model.mold_references} if model.mold_references else {}),
             **({'submodels': model.submodels} if model.submodels else {}),
+            **({'mechanism': {'fixed': list(model.fixed)}} if model.fixed else {}),
             'name': model.name,
             **({'draft_origin': model.draft_origin} if model.draft_origin is not None else {}),
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
@@ -111,7 +114,8 @@ class ModelRegistry:
                       reference_frame=ModelFrame(**snapshot['reference_frame']) if snapshot.get('reference_frame') else None,
                       construction_space=ConstructionSpace.model_validate(snapshot['construction_space']) if snapshot.get('construction_space') is not None else None,
                       transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
-                      submodels=snapshot.get('submodels', {}), draft_origin=snapshot.get('draft_origin'))
+                      submodels=snapshot.get('submodels', {}), draft_origin=snapshot.get('draft_origin'),
+                      fixed=tuple(snapshot.get('mechanism', {}).get('fixed', ())))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -211,6 +215,19 @@ class ModelRegistry:
             model.reference_frame = frame
             return {**self.changed(model_id, model), 'reference_frame': frame.data()}
 
+    def set_mechanism(self, model_id, expected_revision, fixed, *, owner=None):
+        """Replace the parts that stand still when joints move."""
+        with self.lock:
+            model = self.get(model_id, expected_revision, owner=owner)
+            ids = tuple(fixed)
+            if len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in model.pieces}:
+                raise ValueError('fixed takes distinct mounted instance IDs')
+            if set(ids) != set(model.fixed):
+                model.fixed = ids
+                # Pieces are unchanged, so the last edit can still be undone.
+                self.changed(model_id, model, keep_transform_undo=True)
+            return {'revision': model.revision, 'mechanism': {'fixed': list(model.fixed)}}
+
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
             model = self.get(model_id, expected_revision, owner=owner)
@@ -245,6 +262,8 @@ class ModelRegistry:
                 row['submodel_id'] = groups[row['submodel_id']]
             row['id'] = ids[row['id']]
             row['contacts'] = [ids[contact] for contact in row['contacts']]
+        if 'mechanism' in snapshot:
+            snapshot['mechanism'] = {'fixed': [ids[i] for i in snapshot['mechanism']['fixed'] if i in ids]}
         if stock is not None:
             colored, mold_references, allowed = stock
             snapshot['color_inventory'] = [{'part_id': part, 'color': color, 'quantity': quantity}

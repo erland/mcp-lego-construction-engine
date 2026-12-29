@@ -1,6 +1,6 @@
 # Design: generell ledmodell
 
-Förslag, inte byggt. Dagens beteende beskrivs i
+Förslag. Steg 1 (fast del) är byggt, resten inte. Dagens beteende beskrivs i
 [modellredigering](model-editing.md).
 
 ## Varför
@@ -58,8 +58,8 @@ Befintliga verktyg och svar ändras inte för modeller utan fast del och glidled
 
 - `set_mechanism(model_id, expected_revision, fixed=[instance_id],
   sliders=[{instance_id, axis_ldraw, min_ldu, max_ldu}])` ersätter modellens
-  deklaration. Den sparas i ögonblicksbilden, ingår i ångra och tas bort för
-  delar som raderas.
+  deklaration. Den sparas i ögonblicksbilden och ändras med ett nytt anrop, inte
+  med `undo`.
 - `swing_parts` får `slide_ldu` som alternativ till `rotate_deg`, för en del med
   glidled. Då utelämnas `on_instance_id`.
 - Svaret listar `carried_instance_ids` som i dag, plus `solved` med de leder som
@@ -69,7 +69,7 @@ Befintliga verktyg och svar ändras inte för modeller utan fast del och glidled
 
 | Steg | Innehåll | Klart när |
 | --- | --- | --- |
-| 1. Fast del | `set_mechanism` med `fixed`; `swing_parts` flyttar aldrig en fast del utan svarar `joint_bridged` | balken i provbygget inte kan följa med; gamla modeller och tester oförändrade |
+| 1. Fast del | `set_mechanism` med `fixed`; `swing_parts` flyttar aldrig en fast del utan svarar `fixed_part_would_move` | balken i provbygget inte kan följa med; gamla modeller och tester oförändrade |
 | 2. Glidled | `sliders` och `slide_ldu`, utan länkar | kuggstången glider med sina kulor, stoppar vid gräns och kollision |
 | 3. Länkar följer | punkt 2–3 under Lösning | styrningen styr med ett anrop, ±10 LDU, och länkarna har kontakt i båda ändar |
 | 4. Stötdämpare | hopmonterad del med glidläge, sparat som `joint_offset` vid sidan av `joint_angle` | dämparen kan tryckas ihop, och en upphängning med en länkarm följer |

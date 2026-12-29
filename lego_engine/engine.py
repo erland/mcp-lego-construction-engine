@@ -61,6 +61,9 @@ class Engine:
     def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
         return self._registry.set_model_frame(model_id, expected_revision, frame, owner=owner)
 
+    def set_mechanism(self, model_id, expected_revision, fixed=(), *, owner=None):
+        return self._registry.set_mechanism(model_id, expected_revision, fixed, owner=owner)
+
     def set_construction_space(self, model_id, expected_revision, space, *, owner=None):
         """Replace or clear model-wide geometric policy atomically."""
         with self.lock:
@@ -459,7 +462,9 @@ class Engine:
                 total = len(pieces)
                 pieces = pieces[offset:offset+limit]
             meshes = gear_mesh.meshing(self.mechanics, [model.index.get(p.id) for p in model.pieces])
-            result = {**self._inventory_rules.geometry_notice(model), 'revision': model.revision, 'pieces': [
+            fixed = [p.id for p in model.pieces if p.id in model.fixed]
+            result = {**self._inventory_rules.geometry_notice(model), 'revision': model.revision,
+                      **({'mechanism': {'fixed': fixed}} if fixed else {}), 'pieces': [
                 {**self._inventory_rules.reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self._inventory_rules.catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),

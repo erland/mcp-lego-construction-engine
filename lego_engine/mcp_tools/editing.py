@@ -64,6 +64,18 @@ def register(context):
                                   reach=None if reach is None else reach.model_dump())
 
     @server.tool(structured_output=True, meta=tool_meta)
+    def set_mechanism(model_id: str, expected_revision: int,
+                      fixed: Annotated[list[str], Field(max_length=128)]) -> dict[str, object]:
+        """Say which mounted parts stand still, such as a chassis, before moving joints.
+
+        swing_parts and set_joint_angle then never move those parts: a turn that
+        would is refused as fixed_part_would_move. Without it a swing can carry the
+        whole frame along through a linkage. Replaces the earlier list; [] clears
+        it. inspect_model reports it as mechanism. transform_parts is not affected.
+        """
+        return engine.set_mechanism(model_id, expected_revision, fixed, owner=owner())
+
+    @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,
                         changes: Annotated[list[PartTransform], Field(min_length=1, max_length=MAX_CHANGES)] | None = None,
                         submodel_id: str | None = None,

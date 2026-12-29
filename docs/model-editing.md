@@ -192,6 +192,16 @@ samma axel.
   intervall förbi 180 fortsätter, till exempel `[150, 210]`. Hinder mellan två
   provade vinklar syns inte.
 
+**Fast del.** `set_mechanism(model_id, expected_revision, fixed=[...])` anger vilka
+delar som står still, till exempel ramen. `swing_parts` och `set_joint_angle`
+flyttar dem aldrig: en vridning som skulle göra det nekas med
+`fixed_part_would_move`. Utan detta kan en vridning ta med sig hela ramen genom
+ett länkage. Listan ersätts vid varje anrop, `[]` tömmer den, och
+`inspect_model` visar den som `mechanism`. Den sparas med modellen och följer med
+vid kopiering och återställning av en revision. `undo` ändrar den inte.
+`transform_parts` påverkas inte. För en hopmonterad led väljer `auto` den sida
+som bär den fasta delen.
+
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,
 target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för
