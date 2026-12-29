@@ -59,6 +59,11 @@ var som helst längs sitt slag (`engine_cylinders.py`); sökningen föreslår de
 kula i kolven. CV-knutens skål 92906 tar drivaxeln 32494 (kula med radie 6).
 Vinklade lägen anges med exakt rotation.
 
+**Differentialer.** 62821 och 6573 tar tre koniska drev 6589 (två på de
+utgående axlarna och ett på tappen emellan), 17 LDU från mitten med tänderna
+inåt (`differentials.py`). Husens kuggkransar räknas som kugghjul, så ett
+parallellt drev kan driva båda husen och ett vinkelrätt koniskt drev 62821.
+
 **Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
 ett däck på samma axel går att montera i det läget, även när sätena läses olika
 eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
