@@ -1592,19 +1592,34 @@ steps:
       main_ci: passed
   JOINT-MODEL:
     title: Generell ledmodell (docs/joint-model-design.md)
-    status: in_progress
+    status: completed
     verification:
       steps_1_to_3_fixed_parts_sliders_links: passed  # PR 188
       step_4_shock_absorbers: passed  # PR 190
-      main_commit_with_steps_1_to_4: 647fc47
-      main_workflow_run: 52526136455
+      step_5_universal_joint_and_shock_part_numbers: passed  # PR 191
+      mounted_joint_bending_and_aiming: passed  # PR 195
+      merged_commit: e43b9f3fb4ec9f76887d33c1c5320ba0684033cf
+      main_workflow_run: 52583589498
       main_ci: passed
-      shock_part_numbers_local_full_suite: passed
-      step_5_universal_joint_local_full_suite: passed
-      step_5_and_shock_part_numbers_pull_request_ci: pending
     limitations:
       practical_build_on_deployed_server: pending
       one_unknown_angle_per_link: true
       end_pose_only_no_collision_during_movement: true
       shock_travel_and_universal_joint_limit_not_checked_on_physical_parts: true
-      bent_universal_joint_not_adjustable_after_mounting: true
+      axle_offered_only_at_a_matching_joint_distance: true
+  WEB-MOVEMENT:
+    title: Rörliga delar på byggsidan
+    status: in_progress
+    verification:
+      fixed_parts_and_sliders: passed  # PR 193
+      loose_placement: passed  # PR 194
+      shocks_and_universal_joints: passed  # PR 195
+      main_commit_through_pr_195: e43b9f3fb4ec9f76887d33c1c5320ba0684033cf
+      main_workflow_run: 52583589498
+      main_ci: passed
+      tools_in_own_module_pr_196_main_ci: pending
+      gear_mesh_note_local_full_suite: passed
+      gear_mesh_note_pull_request_ci: pending
+    limitations:
+      practical_build_on_deployed_server_and_phone: pending
+      shock_compressed_only_after_mounting: true

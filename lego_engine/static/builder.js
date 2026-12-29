@@ -138,6 +138,17 @@ import {createMoving} from "./builder/moving.js";
   }
   const idle = () => state.pieces.length ? "Klicka på en del för att ändra den, eller välj en ny del i listan."
     : "Välj en del och montera den första.";
+  // Which parts a gear, worm or rack turns or is turned by; nothing for other parts.
+  function meshNote(piece) {
+    if (!piece.meshes) return "";
+    const counts = new Map();
+    for (const id of piece.meshes) {
+      const part = state.pieces.find(each => each.id === id)?.part;
+      if (part) counts.set(part, (counts.get(part) || 0) + 1);
+    }
+    const names = [...counts].map(([part, count]) => count > 1 ? `${part} ×${count}` : part);
+    return names.length ? ` · i ingrepp med ${names.join(", ")}` : " · inget ingrepp";
+  }
   function mark_piece(id) {
     moving.marked(id);
     button("remove").disabled = !state.marked;
@@ -148,7 +159,7 @@ import {createMoving} from "./builder/moving.js";
       pieceColour.request = (pieceColour.request || 0) + 1;
       pieceColour.replaceChildren();
     }
-    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}${piece.loose ? " (lös)" : ""}` : "");
+    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}${piece.loose ? " (lös)" : ""}${meshNote(piece)}` : "");
     if (piece) {
       parts.offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
       state.joining = moving.findJoints(id).catch(error => say(error.message));
@@ -214,7 +225,7 @@ import {createMoving} from "./builder/moving.js";
   async function load() {
     const saved = await (await call("/state")).json();
     state.pieces = await Promise.all(saved.pieces.map(async piece => ({
-      id: piece.id, shock: piece.shock, bend: piece.bend, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
+      id: piece.id, shock: piece.shock, bend: piece.bend, meshes: piece.meshes_with, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
       mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     state.revision = saved.revision;

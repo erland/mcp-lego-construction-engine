@@ -15,7 +15,7 @@ from app.connect.spatial import placed_box
 from app.mesh.flatten import part_mesh
 import numpy as np
 
-from . import mechanism, model_edits, placement_search, swing
+from . import gear_mesh, mechanism, model_edits, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -60,6 +60,7 @@ def state(engine, model_id, *, owner):
     """Instance poses only; geometry is fetched once per part and colour."""
     with engine.lock:
         model = engine._model(model_id, owner=owner)
+        meshes = gear_mesh.meshing(engine.mechanics, [model.index.get(p.id) for p in model.pieces])
         pieces = []
         for p in model.pieces:
             ldraw_id = engine._catalog_part(model, p.part_id).ldraw_id
@@ -75,7 +76,8 @@ def state(engine, model_id, *, owner):
             pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
                            'mesh': half['ldraw_id'] if p.joint_angle or p.compression or p.bend else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw'],
-                           **({'loose': True} if p.loose else {}), **posable}
+                           **({'loose': True} if p.loose else {}), **posable,
+                           **({'meshes_with': meshes[p.id]} if p.id in meshes else {})}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
         frame = model.reference_frame
