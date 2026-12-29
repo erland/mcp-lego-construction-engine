@@ -100,7 +100,9 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
     else if (/^[1-6]$/.test(e.key)) view.look(Object.keys(view.VIEWS)[e.key - 1]);
     else if (e.key === "Escape" && picking()) name = "pick";
     else if (e.key === "Escape" && jointing()) name = "joint";
-    else name = {l: "joint", L: "joint", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
+    else if (state.sliding && (e.key === "Escape" || e.key === "," || e.key === "."))
+      name = {Escape: "slide", ",": "slideback", ".": "slideforward"}[e.key];
+    else name = {l: "joint", L: "joint", g: "slide", G: "slide", ",": "turnback", ".": "turnforward", i: "pick", I: "pick", PageUp: "up", PageDown: "down", Delete: "remove", Backspace: "remove", r: "rotateright", R: "rotateleft", t: "tipup", T: "tipdown", Enter: "place", Escape: "cancel", Home: "reset"}[e.key];
     // A hidden or disabled tool's key does nothing.
     if (name && usable(name)) { e.preventDefault(); run(actions[name]); }
   });

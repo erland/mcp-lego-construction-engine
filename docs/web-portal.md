@@ -88,6 +88,15 @@ vridning är verifierade slutar sökningen, och nästa piltryck söker på nytt.
 | Vrida en led på markerad del | Vrid led, ±22,5° | L, komma, punkt |
 | Lägga tillbaka vald del eller avmarkera | Avbryt | Esc |
 
+**Rörliga delar.** För en markerad del finns **Står still** och **Skjut** i raden
+under vyn. **Står still** gör att delen aldrig flyttas när en led vrids eller
+skjuts. **Skjut** (G) öppnar glidverktygen: välj riktning (i sidled, höjdled eller
+djupled, sett framifrån) och slag i studs åt vardera hållet, och tryck **Spara**.
+**− Skjut** och **Skjut +** (komma och punkt) flyttar sedan delen en kvarts stud,
+med det som sitter på den. Länkar och stötdämpare följer med som i MCP, när ramen
+är angiven som stillastående. **Ta bort glidning** tar bort angivelsen. En del som
+inte vilar på knoppar eller fästen kan bara läggas löst via MCP.
+
 Byggvyn har inga lägesknappar. Vald del, ny eller monterad, visas med bild och färgval i raden under vyn. Väljer du en del i listan bygger du med den;
 verktygen för monterade delar göms tills delen är monterad. Därefter är ingen
 del vald, och du ändrar modellen igen. Välj delen på nytt, eller ta den med
