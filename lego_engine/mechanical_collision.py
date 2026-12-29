@@ -41,6 +41,10 @@ def tyre_overlap(mechanics, a, a_pose, b, b_pose):
     # empty space also permits an axle to pass through the mounted wheel.
     for tyre, tyre_pose, rim, rim_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
         registry = mechanics.service.registry
+        # The pose of an official assembly is the source's own word that the
+        # two fit; their beads need not be resolvable by the solids.
+        if mechanics.official_wheel_pose(tyre.name, tyre_pose, rim.name, rim_pose):
+            return False
         profile = mechanics.wheel_profile(tyre.name.removesuffix('.dat'))
         if not (profile and profile.bore_bands) and not any(
             mate is not None and mate.residual < 1e-6

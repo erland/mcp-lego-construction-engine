@@ -53,6 +53,12 @@ Motorn skiljer även förstärkta, breda hjulpinnar (LDraw-subdelen `40687s02.da
 
 Större däck kan ha separata anliggningsytor och en bredare hålighet i mitten. Motorn läser kompletta inåtvända LDraw-ringar och koniska övergångar, samt uttryckliga polygonringar med matchande skuldror för fälgar utan motsvarande primitiver. MCP-provet monterar 56898 på 56904 och 70695 på 56145 respektive 54087, med fälgen monterad på kryssaxel. Fel bredd, diameter och dubbla däck avvisas. Stödet omfattar källbelagda ringprofiler, inte godtyckliga däckformer.
 
+**Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
+ett däck på samma axel går att montera i det läget, även när sätena läses olika
+eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
+överlapp godtas bara i det officiella läget. Ett mönstrat utförande räknas som
+sin grunddel. Andra kombinationer kräver som förut att de lästa sätena passar.
+
 **Kulleder.** En kula passar bara i en skål av samma storlek. Kulor med radie 8
 (dragkulor) kommer från FormBlocks. Kulor med radie 12,8 och 19/18 mm-kulorna
 läses ur sfärytorna (`ball_joints.py`). Skålar saknar gemensam primitiv och står

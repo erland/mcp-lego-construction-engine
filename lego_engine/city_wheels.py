@@ -141,6 +141,12 @@ class TyreSeat(Kind):
     mates_with = frozenset({TYRE})
 
     def mate(self, a, b):
+        if a.source.startswith(PAIR) or b.source.startswith(PAIR):
+            # An official assembly's own pair: only these two, where it puts them.
+            if a.source == b.source and abs(dot(a.axis, b.axis)) >= 1 - 1e-8:
+                return Mate(Pose(translation=sub(b.position, a.position)),
+                            distance(a.position, b.position), Freedom.spin(0))
+            return None
         ra, la = map(float, a.source.split(':'))
         rb, lb = map(float, b.source.split(':'))
         if (isclose(ra, rb, abs_tol=EPSILON) and isclose(a.length, b.length, abs_tol=EPSILON)
@@ -307,6 +313,54 @@ def assembly_seats(root, catalog_headers):
             continue
         result[names[0]].append((names[1],poses[1][2]-poses[0][2]))
     return result
+
+
+PAIR = 'pair:'
+
+
+def wheel_pairs(root, catalog_headers):
+    """Every wheel and tyre that an official two-part assembly puts together.
+
+    Returns {rim: {(tyre, offset along the rim's axle)}}. Unlike assembly_seats,
+    which seats are derived from, this takes any name and either line order, and
+    allows either part to be turned over on the shared axle.
+    """
+    result = defaultdict(set)
+    for part_id, header in catalog_headers.items():
+        if (kind_of(header) != KIND_PART or header.org_type.casefold() != 'shortcut'
+                or 'tyre' not in header.description.casefold()):
+            continue
+        try:
+            references = tuple(oriented_references(root / 'parts' / f'{part_id}.dat'))
+        except OSError:
+            continue
+        parts = {}
+        for name, pose, _ in references:
+            name = name.removesuffix('.dat')
+            child = catalog_headers.get(name)
+            if child is not None:
+                parts[category_of(child).casefold()] = (name, pose)
+        if len(references) != 2 or set(parts) != {'wheel', 'tyre'}:
+            continue
+        (rim, rim_pose), (tyre, tyre_pose) = parts['wheel'], parts['tyre']
+        offset = sub(tyre_pose.translation, rim_pose.translation)
+        axles = [column(pose.rotation, 2) for pose in (rim_pose, tyre_pose)]
+        if (any(abs(abs(axle[2]) - 1) > EPSILON for axle in axles)
+                or max(abs(offset[0]), abs(offset[1])) > EPSILON):
+            continue
+        result[rim].add((tyre, offset[2] * axles[0][2]))
+    return result
+
+
+def seats_fit(rim, tyre, offset):
+    """Whether the two seats as read already mount this tyre at this offset."""
+    return bool(rim and tyre and isclose(rim.radius, tyre.radius, abs_tol=EPSILON)
+                and isclose(rim.half_width, tyre.half_width, abs_tol=EPSILON)
+                and abs(rim.lip_start - tyre.lip_start) <= 0.2 and abs(rim.center_z - offset) <= 0.5)
+
+
+def pair_connector(kind, rim, tyre, offset):
+    return make(kind, (0, 0, offset if kind == RIM else 0), Z, source=f'{PAIR}{rim}/{tyre}')
 
 
 def assembled_tyre_seat(tyre_id, assemblies, rim_seat):

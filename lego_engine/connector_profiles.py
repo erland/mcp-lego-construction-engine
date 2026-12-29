@@ -310,5 +310,6 @@ def augment_info(mechanics, part_id, part, info):
     profile = mechanics.wheel_profile(part_id)
     if profile is not None:
         kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM
-        return replace(info, connectors=(*info.connectors, profile.connector(kind)))
-    return info
+        info = replace(info, connectors=(*info.connectors, profile.connector(kind)))
+    pairs = mechanics.wheel_pair_connectors(part_id)
+    return replace(info, connectors=(*info.connectors, *pairs)) if pairs else info
