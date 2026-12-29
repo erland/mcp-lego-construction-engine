@@ -318,6 +318,11 @@ class Mechanics:
                                             source,self.wheel_profile(tyre),center)) is not None}
                         if len(alternatives) == 1:
                             profile = alternatives.pop()
+            if profile is not None and not is_tyre:
+                grooved = {seat for tyre, center in self.wheel_assembly_seats.get(part_id, ())
+                           if (seat := city_wheels.grooved_rim_seat(profile, self.wheel_profile(tyre), center))}
+                if len(grooved) == 1:
+                    profile = grooved.pop()
             return profile
         return None
 

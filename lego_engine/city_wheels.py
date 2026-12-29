@@ -346,6 +346,22 @@ def offset_rim_seat(path, tyre, center):
     return None
 
 
+def grooved_rim_seat(rim, tyre, center):
+    """The seat of a rim whose own reading is the floor of the tyre's bead grooves.
+
+    An official assembly mounts the tyre centred, and the tyre reaches inward
+    with exactly the two bands read as the rim's seat. Those hold its beads;
+    the tyre rests on its own radius outside them.
+    """
+    if center or rim is None or tyre is None or not rim.radius < tyre.radius:
+        return None
+    reached = {(a, ra, b, rb) for a, ra, b, rb, _ in tyre.bore_bands}
+    half, lip, radius = rim.half_width, rim.lip_start, rim.radius
+    if {(-half, radius, -lip, radius), (lip, radius, half, radius)} <= reached:
+        return RadialSeat(tyre.radius, tyre.half_width, tyre.lip_start)
+    return None
+
+
 def compound_tyre_seat(surfaces):
     """Match end beads, allowing separate shoulders and an asymmetric bore."""
     for low, r0, high, radius, sides in sorted(surfaces, key=lambda b: b[2], reverse=True):
