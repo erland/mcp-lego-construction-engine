@@ -89,6 +89,7 @@ class ManualBuilder:
             'Placera löst lägger en ny del där du klickar, utan att den sitter fast; flytta den sedan en halv stud '
             'eller en plate i taget. '
             'En markerad stötdämpare trycks ihop och fälls ut, och en universalknut vinklas, med knapparna under vyn. '
+            'Rikta mot vinklar en universalknut mot den del du klickar på och föreslår en axel som når. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. '
             'På pekskärm vrider ett finger vyn och två fingrar zoomar. Endast placeringar som motorn '
@@ -141,6 +142,8 @@ class ManualBuilder:
             '<button type="button" data-action="push" hidden>Tryck ihop</button>'
             '<button type="button" data-action="extend" hidden>Fäll ut</button>'
             '<button type="button" data-action="bend" aria-pressed="false" hidden>Vinkla</button>'
+            '<button type="button" data-action="aim" aria-pressed="false" title="Vinkla knuten mot en annan knut eller ett hål" hidden>Rikta mot…</button>'
+            '<button type="button" data-action="axle" hidden>Sätt dit axel</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div></section>'
             '<section class="panel" id="part-panel">'
@@ -264,6 +267,9 @@ class ManualBuilder:
             elif action == 'bend':
                 result = manual_build.bend(self.engine, model_id, revision, field('piece'),
                                            [float(field('x')), float(field('y'))], owner=owner)
+            elif action == 'aim':
+                return manual_build.aim(self.engine, model_id, revision, field('piece'),
+                                        field('target'), owner=owner)
             elif action == 'fixed':
                 result = manual_build.declare(self.engine, model_id, revision, field('piece'),
                                               fixed=field('on') == '1', owner=owner)

@@ -37,6 +37,7 @@ import {createInput} from "./builder/input.js";
     mechanism: {}, sliding: false,  // What stands still or slides, and whether its tools show.
     loose: false,  // Whether the chosen part is placed without having to touch anything.
     bending: false,  // Whether the tools for a universal joint show.
+    aiming: false, axle: null,  // Waiting for what to aim a joint at; the axle that then reaches.
     carried: [],  // The parts that would follow the marked one.
     drag: null,  // Where a part held by the pointer is being dragged.
     front: [0, 0, 1],  // Towards the model's front, in the scene.
@@ -131,6 +132,12 @@ import {createInput} from "./builder/input.js";
     button("bend").hidden = !piece?.bend;
     if (!piece?.bend) state.bending = false;
     button("bend").setAttribute("aria-pressed", String(state.bending));
+    button("aim").hidden = !piece?.bend;
+    button("aim").setAttribute("aria-pressed", String(state.aiming));
+    // An axle offered for a joint holds only while nothing else has changed.
+    const axle = piece?.bend && state.axle?.revision === state.revision ? state.axle : null;
+    button("axle").hidden = !axle;
+    if (axle) button("axle").textContent = `Sätt dit axel ${axle.studs} (${axle.part_id})`;
     button("slide").hidden = !editing() || Boolean(shock);
     root.querySelector("#bend-bar").hidden = !state.bending;
     root.querySelector("#bend-now").textContent = piece?.bend ? `${piece.bend[0]}° / ${piece.bend[1]}°` : "";
@@ -140,6 +147,19 @@ import {createInput} from "./builder/input.js";
   async function push(amount) {
     await commit("/slide", {piece: state.marked, amount},
       amount < 0 ? "Stötdämparen är hoptryckt." : "Stötdämparen är utfälld.");
+  }
+  async function aimAt(target) {
+    state.aiming = false;
+    const joint = state.marked;
+    let answer;
+    try { answer = await (await call("/aim", {piece: joint, target})).json(); }
+    finally { showMechanism(); }
+    state.axle = answer.axles.length ? {...answer.axles[0], revision: answer.revision} : null;
+    cancel();
+    await load();
+    render();
+    say(state.axle ? `Knuten är riktad. En axel på ${state.axle.studs} studs passar.`
+        : `Knuten är riktad, men ingen axel passar: avståndet är ${(answer.distance / 20).toFixed(1)} studs.`);
   }
   async function bendBy(x, y) {
     const [a, b] = markedPiece().bend;
@@ -235,6 +255,7 @@ import {createInput} from "./builder/input.js";
   function mark_piece(id) {
     if (id !== state.marked) { state.joints = []; state.carried = []; turning(null); button("joint").disabled = true; }
     if (!id) state.sliding = state.bending = false;
+    if (id !== state.marked) state.aiming = false;
     state.marked = id;
     showMechanism();
     button("remove").disabled = !state.marked;
@@ -289,7 +310,8 @@ import {createInput} from "./builder/input.js";
   }
   const moveFields = candidate => ({piece: state.marked, alone: alone.checked ? 1 : 0,
     position: candidate.position.join(","), rotation: candidate.rotation.join(",")});
-  function choosePiece(id) {
+  async function choosePiece(id) {
+    if (state.aiming && id !== state.marked) { await aimAt(id); return; }
     if (state.jointOn && id !== state.marked && state.joints.some(each => each.id === id)) {
       turning(id);
       say("Leden mot den klickade delen vrids.");
@@ -433,6 +455,19 @@ import {createInput} from "./builder/input.js";
       showMechanism();
       render();
       say(state.bending ? "Vinkla med knapparna." : "Vinkelverktygen är stängda.");
+    },
+    aim: async () => {
+      await settle();
+      state.aiming = !state.aiming;
+      if (state.aiming) { turning(null); state.sliding = state.bending = false; }
+      showMechanism();
+      render();
+      say(state.aiming ? "Klicka på knuten eller hålet som axeln ska gå till." : "Riktningen avbröts.");
+    },
+    axle: async () => {
+      const {placement, part_id} = state.axle;
+      state.axle = null;
+      await commit("/add", {placement}, `Axel ${part_id} är monterad.`);
     },
     bendxdown: () => bendBy(-15, 0), bendxup: () => bendBy(15, 0),
     bendydown: () => bendBy(0, -15), bendyup: () => bendBy(0, 15), bendzero: () => bendBy(null, null),

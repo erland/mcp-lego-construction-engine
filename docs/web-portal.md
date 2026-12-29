@@ -99,7 +99,10 @@ med det som sitter på den. Länkar och stötdämpare följer med som i MCP, nä
 **Stötdämpare och universalknut.** En markerad stötdämpare har **Tryck ihop** och
 **Fäll ut**, fem LDU i taget upp till dess slaglängd. En markerad universalknut har
 **Vinkla**: knapparna vrider vardera korsarmen 15 grader, **Rakt** återställer, och
-det som sitter på den bortre änden följer med. Båda måste vara monterade först, och
+det som sitter på den bortre änden följer med. **Rikta mot…** räknar i stället ut
+vinklarna: tryck på den och klicka på den andra knuten (båda vinklas) eller på en
+del med ett hål som pekar mot knuten. Passar en axel visas **Sätt dit axel**,
+annars anges avståndet i studs. Båda måste vara monterade först, och
 en hoptryckt dämpare eller vinklad knut fälls ut eller rätas innan den flyttas.
 
 **Lös placering.** När en del är vald i listan och modellen har en första del finns

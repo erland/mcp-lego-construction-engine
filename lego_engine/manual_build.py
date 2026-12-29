@@ -185,6 +185,29 @@ def bend(engine, model_id, expected_revision, instance_id, angles, *, owner):
     return result
 
 
+AIM_REFUSALS = {
+    **BEND_REFUSALS,
+    'no_hole_points_at_joint': 'Den delen har inget hål som pekar mot knuten.',
+    'not_a_universal_joint': 'Bara en universalknut kan riktas.',
+    'already_connected': 'Delarna sitter redan ihop.',
+}
+
+
+def aim(engine, model_id, expected_revision, instance_id, target_id, *, owner):
+    """Bend a joint towards another joint or a hole; say which axles then reach."""
+    result = engine.set_joint_angle(model_id, expected_revision, instance_id,
+                                    aim_instance_id=target_id, owner=owner)
+    if not result['valid']:
+        diagnostic = result['diagnostic']
+        reason = diagnostic.get('reason')
+        if reason == 'joint_bend_too_large' and 'needed_deg' in diagnostic:
+            raise ValueError(f'Det kräver {diagnostic["needed_deg"]:g}°, men knuten klarar högst 45°.')
+        raise ValueError(AIM_REFUSALS.get(reason, f'Knuten kan inte riktas dit ({reason}).'))
+    return {'revision': result['revision'], 'distance': result['distance_ldu'],
+            'axles': [{'part_id': a['part_id'], 'studs': a['length_studs'], 'placement': a['placement_id']}
+                      for a in result.get('axles', [])]}
+
+
 def categories(engine, model_id, *, owner):
     """The LDraw categories that the model may build with."""
     with engine.lock:

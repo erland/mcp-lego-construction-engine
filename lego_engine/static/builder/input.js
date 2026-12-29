@@ -71,7 +71,7 @@ export function createInput(root, canvas, {state, view, say, run, actions, butto
       else if (picking()) { eyedropper(false); select(hit.part, hit.colour); }
       else if (editing()) {
         // Pressing the part being changed leaves the change as it is.
-        if (hit.id !== state.marked) run(async () => { await settle(); choosePiece(hit.id); });
+        if (hit.id !== state.marked) run(async () => { await settle(); await choosePiece(hit.id); });
       }
       // A click on the proposal mounts it; anywhere else moves the proposal there.
       else run(() => hit.proposal ? actions.place() : propose(hit));

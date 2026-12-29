@@ -35,6 +35,7 @@ def register(context):
                         fixed_side: Literal['auto', 'first', 'second'] = 'auto',
                         dry_run: bool = False,
                         bend_deg: Annotated[list[float], Field(min_length=2, max_length=2)] | None = None,
+                        aim_instance_id: str | None = None,
                         ) -> dict[str, object]:
         """Turn a one-piece two-part assembly with an upright axis: swivel hinge or turntable.
 
@@ -44,7 +45,11 @@ def register(context):
         reverts. Separate hinge, clip-and-bar or turntable parts use swing_parts.
         For a mounted universal joint give bend_deg=[x, y] instead of angle_deg: the
         absolute bend about its two cross arms, at most 45 degrees between the shafts;
-        what is on the far end follows.
+        what is on the far end follows. Rather than working the angles out, give
+        aim_instance_id: another universal joint (both are bent along the line between
+        them) or a part with a hole whose axis points at this joint. The answer has
+        bends_deg, distance_ldu and, once applied, the axles that reach, each with a
+        placement_id for add_part; none when the distance fits no axle length.
         """
         return engine.set_joint_angle(model_id, expected_revision, instance_id, angle_deg,
                                       bend_deg=bend_deg, fixed_side=fixed_side, dry_run=dry_run,

@@ -142,6 +142,47 @@ class BuilderBrowserTest(unittest.TestCase):
                     return
         self.fail(f'{part_id} was not found in the view')
 
+    def test_a_joint_is_aimed_at_another_and_the_axle_fitted(self):
+        model = self.engine.create_model(owner='alice')['model_id']
+        self.engine.seed_part(model, 0, '3705', color=0, owner='alice')
+        along, back = [0, 0, -1, 0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0, -1, 0, 0]
+        step = self.engine.build_step(model, 1, [
+            {'ref': 'a', 'part_id': '61903', 'color': 4, 'position_ldu': [50, 0, 0],
+             'rotation_ldraw': along, 'loose': True},
+            {'ref': 'b', 'part_id': '61903', 'color': 1, 'position_ldu': [150, 20, 0],
+             'rotation_ldraw': back, 'loose': True},
+            {'ref': 'out', 'part_id': '3705', 'color': 0, 'position_ldu': [200, 20, 0], 'loose': True}],
+            dry_run=False, owner='alice')
+        self.assertTrue(step['valid'], step)
+        page = self.open(model)
+        ids = [p['instance_id'] for p in self.engine.inspect_model(model, owner='alice')['pieces']]
+        canvas = page.locator('#build-canvas')
+
+        def mark(instance):
+            for right in [v / 40 for v in range(-18, 19)]:
+                for below in (0, 0.03, -0.03, 0.08, -0.08):
+                    page.mouse.click(*self.point(below, right))
+                    self.idle()
+                    if canvas.get_attribute('data-marked') == instance:
+                        return
+            self.fail('not found')
+
+        mark(ids[1])
+        self.press('Rikta mot…')
+        for below, right in ((b, v / 40) for b in (0.02, -0.02, 0.06, -0.06) for v in range(-18, 19)):
+            if self.button('Rikta mot…').get_attribute('aria-pressed') != 'true':
+                self.press('Rikta mot…')
+            page.mouse.click(*self.point(below, right))
+            self.idle()
+            if canvas.get_attribute('data-bend') not in ('0,0', None, ''):
+                break
+        self.expect(canvas).to_have_attribute('data-marked', ids[1])
+        self.press('Sätt dit axel 4 (3705)')
+        pieces = self.engine.inspect_model(model, owner='alice')['pieces']
+        self.assertEqual(len(pieces), 5)
+        self.assertTrue({ids[1], ids[2]} <= set(pieces[-1]['contacts']), pieces[-1])
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+
     def test_a_shock_absorber_is_pushed_together_and_extended(self):
         model = self.model(('76537', 7, (0, 0, 0)))
         page = self.open(model)
