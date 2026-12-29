@@ -8419,7 +8419,7 @@
 6131p01
 6133	bar bar 0,0,-1 0,0,4.5
 61332	pin_friction technic -1,0,0 20,0,0	pin_friction technic 1,0,0 -20,0,0
-6134	stud stud2.dat 0,-1,0 -10,0,0;-10,0,20;10,0,0;10,0,20
+6134	hinge_brick_top hinge_body 1,0,0 0,10,0	stud stud2.dat 0,-1,0 -10,0,0;-10,0,20;10,0,0;10,0,20
 61345	anti_stud grid 0,1,0 -10,48,0;-30,48,0;10,48,0;30,48,0	stud stud2.dat 0,-1,0 -10,0,0;-30,0,0;10,0,0;30,0,0
 6135a	anti_stud grid 0,1,0 0,8,0	axle_hole technic 0,1,0 0,-5,0	bar_socket through:stud2a.dat 0,-1,0 0,-20,0	stud stud2a.dat 0,-1,0 0,-16,0
 6135b	anti_stud grid 0,1,0 0,8,0	axle_hole technic 0,1,0 0,-5,0	bar_socket through:stud2a.dat 0,-1,0 0,-20,0	stud stud2a.dat 0,-1,0 0,-16,0

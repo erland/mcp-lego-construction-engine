@@ -69,6 +69,10 @@ friläget i mitten upp till 10 LDU åt vardera sidan (`driving_rings.py`), där 
 går in i kopplingshjulen 18946, 35185 och 35186. Sökningen föreslår ytterlägena;
 övriga lägen anges med koordinater. Äldre drivringar (6539) stöds inte.
 
+**Gångjärn och knopphjul.** Överdelen 6134 vrids på gångjärnsbasen 3937 på
+samma sätt som 3938 (`brick_hinges.py`). Knopphjulen 32072 och 5405 räknas som
+kugghjul som går i ingrepp med varandra två studs isär.
+
 **Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
 ett däck på samma axel går att montera i det läget, även när sätena läses olika
 eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
