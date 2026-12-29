@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from lego_engine import motion
+from lego_engine import manual_build, motion
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 
@@ -71,9 +71,9 @@ TURNS = {'0': None, '1': [0, 0, 1, 0, 1, 0, -1, 0, 0], '3': [0, 0, -1, 0, 1, 0, 
 FIXED = ('frameL', 'frameR', 'front', 'diff', 'tower', 'mid')
 
 
-def build(mechanics, rows):
+def build(mechanics, rows, engine=None):
     """An engine, a model of the rows and the instance id of each ref."""
-    engine = Engine(mechanics)
+    engine = engine or Engine(mechanics)
     model = engine.create_model(owner='alice')['model_id']
     engine.seed_part(model, 0, rows[0]['part_id'], color=0, owner='alice')
     for start in range(1, len(rows), 16):
@@ -148,6 +148,24 @@ class TestDrive(unittest.TestCase):
                 self.assertEqual(self.drive(ref, 10, **options)['diagnostic']['reason'], reason)
         with self.assertRaisesRegex(ValueError, 'Unknown'):
             motion.drive(self.engine, self.model, 1, self.ids['wheel'], 10, owner='bob')
+
+    def test_a_sweep_runs_from_stop_to_stop_and_can_be_drawn(self):
+        revision = self.engine.inspect_model(self.model, owner='alice')['revision']
+        found = manual_build.sweep(self.engine, self.model, revision, self.ids['armL'],
+                                   fixed=self.fixed, owner='alice')
+        self.assertEqual(found['frames'][found['start']], {'value': 0.0, 'pieces': {}})
+        self.assertEqual(set(found['stopped']), {'backward', 'forward'})
+        values = [frame['value'] for frame in found['frames']]
+        self.assertEqual(values, sorted(values))
+        # A compressed shock is drawn as its parts, whose geometry the page may fetch.
+        drawn = found['frames'][-1]['pieces'][self.ids['shockL']]
+        self.assertGreater(len(drawn), 1)
+        for row in drawn:
+            self.assertTrue(manual_build.geometry(self.engine, self.model, row['mesh'], 0, owner='alice'))
+        self.assertEqual(self.engine.inspect_model(self.model, owner='alice')['revision'], revision)
+        refused = manual_build.sweep(self.engine, self.model, revision, self.ids['tower'],
+                                     fixed=self.fixed, owner='alice')
+        self.assertEqual(refused['refused'], 'part_is_fixed')
 
     def test_a_sliding_rack_turns_both_hubs_with_its_ball_links(self):
         engine, model, ids = build(self.mechanics, steering())

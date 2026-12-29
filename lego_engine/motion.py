@@ -8,6 +8,7 @@ from math import dist
 import numpy as np
 
 from app.connect import Pose, SpatialHash
+from app.connect.spatial import placed_box
 
 from . import driving_rings, engine_cylinders, linkage
 from .joint_graph import Graph, on_line, snapped
@@ -16,6 +17,8 @@ from .motion_solver import GROUND, Joint, Rail, Reach, State, solve
 # The largest step of the driven joint between two frames.
 TURN_STEP, SLIDE_STEP = 5.0, 2.0
 MAX_TURN, MAX_PIECES = 360.0, 250
+# How far a whole sweep turns a joint each way.
+SWEEP_TURN = 180.0
 
 
 def _freedom(first, second, mate):
@@ -31,6 +34,12 @@ def _freedom(first, second, mate):
         return None if driving_rings.RING in kinds else 'hinge'
     # A stud, a cross hole or a tyre holds; a bar clicked into a socket turns.
     return 'hinge' if 'bar_socket' in kinds else None
+
+
+def _meet(first, second):
+    if first is None or second is None:
+        return True
+    return all(first[0][i] <= second[1][i] + 1 and second[0][i] <= first[1][i] + 1 for i in range(3))
 
 
 class Mechanism:
@@ -155,12 +164,14 @@ class Mechanism:
         return ('turn', Joint('hinge', other, body, joint.point, joint.axis)), None
 
 
-def drive(engine, model_id, expected_revision, instance_id, to, *, on_instance_id=None, fixed=None,
+def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_instance_id=None, fixed=None,
           sliders=None, owner=None):
     """Frames from the model as it stands to the driven joint at ``to``.
 
-    ``to`` is degrees for a joint that turns, LDU for a declared slider. fixed
-    and sliders default to what the model declares and are not saved.
+    ``to`` is degrees for a joint that turns, LDU for a declared slider. Without
+    it the whole range is swept both ways: the frames run from one end to the
+    other through the pose as it stands, and stopped tells why each end is one.
+    fixed and sliders default to what the model declares and are not saved.
     """
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
@@ -194,33 +205,27 @@ def drive(engine, model_id, expected_revision, instance_id, to, *, on_instance_i
             reachable.add(target.a)
         run = _Run(engine, model, mechanism, sorted(reachable))
         if kind == 'turn':
-            if abs(to) > MAX_TURN:
+            if to is not None and abs(to) > MAX_TURN:
                 return refused(reason='too_far', max_deg=MAX_TURN)
-            index, value, step, sense = run.joint(target), float(to), TURN_STEP, 1
+            index, now, step = run.joint(target), 0.0, TURN_STEP
+            ends = (-SWEEP_TURN, SWEEP_TURN)
         else:
             slider = mechanism.rails[target]
-            moved = model.pieces and dist(mechanism.pieces[slider.instance_id].pose.translation, slider.origin)
-            if not slider.low - .001 <= to <= slider.high + .001:
+            if to is not None and not slider.low - .001 <= to <= slider.high + .001:
                 return refused(reason='beyond_slider_limits', min_ldu=slider.low, max_ldu=slider.high)
-            offset = float(np.dot(np.subtract(mechanism.pieces[slider.instance_id].pose.translation,
-                                              slider.origin), slider.axis)) if moved else 0.0
-            index, value, step, sense = run.rail_index[target], to - offset, SLIDE_STEP, 1
-        count = max(1, int(np.ceil(abs(value) / step)))
-        state = run.state
-        for number in range(1, count + 1):
-            at = value * number / count
-            shown = round(sense * at if kind == 'turn' else to - value + at, 3) + 0.0
-            state_next, failed = solve(state, run.joints, run.rails, run.reaches, (kind, index, at))
-            if state_next is None:
-                result['stopped'] = {'value': shown, **run.explain(failed)}
-                break
-            state = state_next
-            frame, collision = run.frame(state)
-            if collision:
-                result['stopped'] = {'value': shown, 'reason': 'collision', 'instance_ids': collision}
-                break
-            result['frames'].append({'value': shown, **frame})
-        return {**result, 'valid': bool(result['frames']), 'drive': kind}
+            index, step = run.rail_index[target], SLIDE_STEP
+            # Where the slider stands, counted from where it was declared.
+            now = float(np.dot(np.subtract(mechanism.pieces[slider.instance_id].pose.translation,
+                                           slider.origin), slider.axis))
+            ends = (slider.low, slider.high)
+        if to is not None:
+            frames, stopped = run.march(kind, index, now, to, step)
+            return {**result, 'valid': bool(frames), 'frames': frames, 'stopped': stopped, 'drive': kind}
+        backward, low = run.march(kind, index, now, ends[0], step)
+        forward, high = run.march(kind, index, now, ends[1], step)
+        frames = [*reversed(backward), {'value': round(now, 3) + 0.0, 'poses': {}}, *forward]
+        return {**result, 'valid': len(frames) > 1, 'frames': frames, 'start': len(backward),
+                'stopped': {'backward': low, 'forward': high}, 'drive': kind}
 
 
 class _Run:
@@ -264,6 +269,23 @@ class _Run:
     def joint(self, joint):
         """A joint between bodies of the mechanism, in this run's numbers."""
         return Joint(joint.kind, self.number[joint.a], self.number[joint.b], joint.point, joint.axis)
+
+    def march(self, kind, index, now, to, step):
+        """Frames from where the drive stands towards ``to``, and why it stopped short."""
+        state, frames = self.state, []
+        count = int(np.ceil(abs(to - now) / step - 1e-6))
+        for number in range(1, count + 1):
+            value = (to - now) * number / count
+            shown = round(now + value, 3) + 0.0
+            following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value))
+            if following is None:
+                return frames, {'value': shown, **self.explain(failed)}
+            state = following
+            frame, collision = self.frame(state)
+            if collision:
+                return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}
+            frames.append({'value': shown, **frame})
+        return frames, None
 
     def explain(self, failed):
         """What stopped the motion: a shock at the end of its travel, else the joints that give."""
@@ -314,12 +336,14 @@ class _Run:
         mechanics, rules = self.engine.mechanics, self.engine._inventory_rules
         body = self.mechanism.body
         placed = {p.id: (rules.piece_geometry(self.model, p), poses.get(p.id, p.pose)) for p in self.model.pieces}
+        boxes = {key: placed_box(pose, mechanics.info(name).shape.bounds)
+                 for key, (name, pose) in placed.items()}
         for key in poses:
             name, pose = placed[key]
             if key in compression:
                 continue  # A spring is not part of the solid check.
             for other, (other_name, other_pose) in placed.items():
-                if (other == key or other in compression
+                if (other == key or other in compression or not _meet(boxes[key], boxes[other])
                         or (body.get(other) is not None and body.get(other) == body.get(key))):
                     continue
                 index = SpatialHash()

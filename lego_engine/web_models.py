@@ -156,7 +156,8 @@ class ModelPages:
             listed = ', '.join(escape(part) for part in allowed) or 'inga'
             inventory += f'<details><summary>Tillåtna delar ({len(allowed)})</summary><p>{listed}</p></details>'
         groups = self.mounted_groups(model.get('submodels',[]),revision_base,query)
-        viewer = self.model_viewer(f'{revision_base}/preview{query}') if model['piece_count'] else ''
+        drive = None if historical else f'{base}/drive'
+        viewer = self.model_viewer(f'{revision_base}/preview{query}', drive) if model['piece_count'] else ''
         draft = ''
         if model.get('draft_origin'):
             draft = ('<p><strong>Delmodellutkast.</strong> Detta är ett fristående original. '
@@ -172,7 +173,8 @@ class ModelPages:
         return page(self.portal.title(model), content, self.portal.account(request, email), viewer=bool(viewer), lots=True)
 
     @staticmethod
-    def model_viewer(mesh_url):
+    def model_viewer(mesh_url, drive_url=None):
+        drive = f'<a class="button secondary" href="{drive_url}">Testkör</a>' if drive_url else ''
         return (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
                       f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
                       f'data-mesh="{escape(mesh_url,quote=True)}"></canvas>'
@@ -180,7 +182,7 @@ class ModelPages:
                       '<div id="viewer-controls" class="viewer-controls" hidden>'
                       '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'
                       '<button type="button" id="viewer-in" aria-label="Zooma in">+</button>'
-                      '<button type="button" id="viewer-reset">Återställ vy</button></div></div>'
+                      f'<button type="button" id="viewer-reset">Återställ vy</button></div>{drive}</div>'
                       '<noscript><p>Aktivera JavaScript för att se 3D-modellen.</p></noscript></section>')
 
     @staticmethod

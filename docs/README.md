@@ -27,7 +27,7 @@ kontraktstester är auktoritativa för implementation och exakta parametrar.
 [Utvecklingsplan](development-plan.md) beskriver vägval och steg.
 Aktuell arbetsstatus finns i [work-status.yaml](../.system-builder/work-status.yaml).
 [Design: generell ledmodell](joint-model-design.md) är ett förslag; steg 1–5 är byggda.
-[Design: testkör rörelser](motion-design.md): lösaren (steg 1) är byggd, resten är förslag.
+[Design: testkör rörelser](motion-design.md): lösaren och Testkör i portalen (steg 1–2) är byggda, resten är förslag.
 
 ## Historiska ändrings- och verifieringsunderlag
 

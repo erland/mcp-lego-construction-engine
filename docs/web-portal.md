@@ -328,3 +328,19 @@ kopplingsindex, även när övriga delar inte syns i bilden.
 Modellnamnbyte, vanlig duplicering och permanent radering förblir
 portalåtgärder. Ingen automatisk synkronisering av monterade grupper
 med sina källutkast införs.
+
+## Testkör
+
+På modellsidan öppnar **Testkör** (bredvid 3D-visningen) en vy där man provar hur
+modellen rör sig. Inget i modellen ändras och ingen ny version sparas.
+
+1. **Välj vad som står still** och klicka på till exempel chassits delar. Det som
+   är angivet som fast på byggsidan är förvalt.
+2. Klicka på delen att dra i, till exempel ratten eller ett hjul. Sitter den i
+   flera leder klickar man också på delen den ska vridas mot.
+3. Dra i reglaget. Vid ändarna står varför rörelsen stannar, och delarna som tar
+   emot markeras.
+
+En glidled måste anges på byggsidan innan den kan skjutas. Rörelsen räknas i
+steg om 5 grader eller 2 LDU och visar bara geometri, inte krafter. Kugghjul
+driver ännu inte varandra, och universalknutar är stela.
