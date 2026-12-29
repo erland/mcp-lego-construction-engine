@@ -145,7 +145,10 @@ kugghjul, runda 2×2-klossar och -plattor), och friktionspinnarna av typ 2 (6133
 saknar pinnritning och har ett noterat fäste. Däcket 61481 får sitt säte från
 fälgen det sitter på i LDraws färdiga hjul. När en axel
 sitter exakt i ett hål bortser kollisionskontrollen från det material som
-voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Kuggarnas
+voxelmodellen fyller hålet med, upp till 6,5 LDU från axelns mitt. Utanför en
+hålmynning där ingen LDraw-yta finns inom samma avstånd hela vägen ut är det
+tomt, och fyllningen där räknas inte heller (`open_bores.py`), så att navets
+drivaxel kan sticka in i mitten av fälg 15038. Kuggarnas
 ingrepp och rörelse kontrolleras inte.
 En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst längs
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
