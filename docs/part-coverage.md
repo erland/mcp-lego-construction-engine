@@ -64,6 +64,11 @@ utgående axlarna och ett på tappen emellan), 17 LDU från mitten med tänderna
 inåt (`differentials.py`). Husens kuggkransar räknas som kugghjul, så ett
 parallellt drev kan driva båda husen och ett vinkelrätt koniskt drev 62821.
 
+**Drivring.** 18947 glider på axelskarven 18948, vänd åt valfritt håll, från
+friläget i mitten upp till 10 LDU åt vardera sidan (`driving_rings.py`), där den
+går in i kopplingshjulen 18946, 35185 och 35186. Sökningen föreslår ytterlägena;
+övriga lägen anges med koordinater. Äldre drivringar (6539) stöds inte.
+
 **Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
 ett däck på samma axel går att montera i det läget, även när sätena läses olika
 eller inte alls. Paret får då en egen koppling som bara de två delar, och deras

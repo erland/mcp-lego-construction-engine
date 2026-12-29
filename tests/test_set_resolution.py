@@ -12,7 +12,7 @@ from lego_engine.coverage import analyze_coverage
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from lego_engine.part_identity import resolve_inventory
-from lego_engine.part_references import csv_part_candidates
+from lego_engine.part_references import csv_part_candidates, REVIEWED_REBRICKABLE
 from lego_engine.rebrickable_catalog import import_catalog
 from lego_engine.set_inventory import fetch_set_inventory
 from test_set_inventory import FixtureMixin
@@ -77,8 +77,12 @@ class SetResolutionTest(FixtureMixin, unittest.TestCase):
         self.assertEqual(self.candidates('28974','28974'),(['28974a'],False))
         # Reviewed: design 32005 is the other link, not obsolete.
         self.assertEqual(self.candidates('32005a','32005'),(['2739a'],False))
+        # Reviewed: of the soft shocks, the name states the black piston rod.
+        self.assertEqual(self.candidates('89953c01','76138'),(['89953p01'],False))
         # Two current files still need a choice.
-        raw, ambiguous = self.candidates('89953c01','76138')
+        with patch.dict(REVIEWED_REBRICKABLE):
+            del REVIEWED_REBRICKABLE['89953c01']
+            raw, ambiguous = self.candidates('89953c01','76138')
         self.assertTrue(ambiguous)
         self.assertIn('76138',raw)
 
