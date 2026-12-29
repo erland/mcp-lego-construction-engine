@@ -96,6 +96,10 @@ djupled, sett framifrån) och slag i studs åt vardera hållet, och tryck **Spar
 med det som sitter på den. Länkar och stötdämpare följer med som i MCP, när ramen
 är angiven som stillastående. **Ta bort glidning** tar bort angivelsen.
 
+**En ensam del.** Så länge modellen bara består av den första delen har den inget
+att sitta fast mot och kan flyttas, vridas och tippas fritt. När andra delar sitter
+på den söks nya platser mot dem, som för vilken del som helst.
+
 **Kugghjul.** För ett markerat kugghjul, snäck eller kuggstång står det vid
 **Vald del** vilka delar det är i ingrepp med, eller **inget ingrepp**. Motorn
 bedömer avstånd och riktning, inte hur kuggarna står vridna mot varandra.

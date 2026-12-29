@@ -214,6 +214,16 @@ class BuilderBrowserTest(unittest.TestCase):
         self.expect(canvas).to_have_attribute('data-chain', '')
         self.expect(page.locator('#drive-note')).to_be_hidden()
 
+    def test_the_only_part_of_a_model_can_be_turned_and_tipped(self):
+        model = self.model(('3001', 4, (0, 0, 0)))
+        page = self.open(model)
+        self.click_part(page, '3001')
+        self.press('Vrid höger')
+        self.press('Tippa ner')
+        self.press('✓ Montera')
+        turned = self.engine.inspect_model(model, owner='alice')['pieces'][0]['rotation_ldraw']
+        self.assertNotIn(1, (turned[0], turned[4], turned[8]), turned)
+
     def test_a_shock_absorber_is_pushed_together_and_extended(self):
         model = self.model(('76537', 7, (0, 0, 0)))
         page = self.open(model)
