@@ -1,9 +1,17 @@
 """MCP tools: Changing mounted parts: joints, transforms, replacement and undo."""
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..part_transform import PartReplacement, PartTransform, SubmodelTransform, MAX_CHANGES
+
+
+class BallReach(BaseModel):
+    """Two towballs and how far apart a turn should put them."""
+    model_config = ConfigDict(extra='forbid')
+    ball_instance_id: str
+    target_instance_id: str
+    distance_ldu: float = Field(gt=0, le=2000, description='Socket spacing of the link: 100 for 2739a and 32005')
 
 
 def register(context):
@@ -32,8 +40,8 @@ def register(context):
                     on_instance_id: str,
                     rotate_deg: Annotated[float, Field(ge=-360, le=360)] | None = None,
                     dry_run: bool = False,
-                    axis_ldraw: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None
-                    ) -> dict[str, object]:
+                    axis_ldraw: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None,
+                    reach: BallReach | None = None) -> dict[str, object]:
         """Turn parts about the joint between two touching parts.
 
         For bars in clips, click hinges, swivel and tilt hinges, turntables, ball
@@ -45,9 +53,15 @@ def register(context):
         undo reverts. Leave out rotate_deg to change nothing and get
         free_ranges_deg, the relative angles accepted when sampled every step_deg
         (a range past 180 continues, as [150, 210]). For one-piece hinges such as 73983 use set_joint_angle.
+        To fit a link between two balls, give reach instead of rotate_deg: the
+        answer lists the exact rotate_deg values (none, one or two) that put the
+        ball carried by the moving side distance_ldu from the other ball, whether
+        each is accepted, and the reachable distances. Nothing changes; call again
+        with the chosen rotate_deg, then find_placements finds the link.
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
-                                  rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner())
+                                  rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner(),
+                                  reach=None if reach is None else reach.model_dump())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,

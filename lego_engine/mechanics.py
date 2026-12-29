@@ -19,7 +19,7 @@ from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .tilted_rotations import inward, tilted_rotations
-from . import (axle_engagement, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+from . import (axle_engagement, ball_links, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -515,6 +515,12 @@ class Mechanics:
                 yield PlacementProposal(pose, ProposalKind.SIDE_STUD)
         if side_studs_only:
             return
+
+        # A link reaches between two balls at an angle no single anchor gives.
+        for pose in ball_links.proposals(connectors, anchors):
+            if pose not in seen:
+                seen.add(pose)
+                yield PlacementProposal(pose, ProposalKind.SEATED)
 
         registry = self.service.registry
         further = []
