@@ -53,6 +53,17 @@ Motorn skiljer även förstärkta, breda hjulpinnar (LDraw-subdelen `40687s02.da
 
 Större däck kan ha separata anliggningsytor och en bredare hålighet i mitten. Motorn läser kompletta inåtvända LDraw-ringar och koniska övergångar, samt uttryckliga polygonringar med matchande skuldror för fälgar utan motsvarande primitiver. MCP-provet monterar 56898 på 56904 och 70695 på 56145 respektive 54087, med fälgen monterad på kryssaxel. Fel bredd, diameter och dubbla däck avvisas. Stödet omfattar källbelagda ringprofiler, inte godtyckliga däckformer.
 
+**Kulleder.** En kula passar bara i en skål av samma storlek. Kulor med radie 8
+(dragkulor) kommer från FormBlocks. Kulor med radie 12,8 och 19/18 mm-kulorna
+läses ur sfärytorna (`ball_joints.py`). Skålar saknar gemensam primitiv och står
+därför i en lista per LDraw-fil i samma modul: Technic-länkarna 2739a, 32005,
+4514, 5996 och 6610, styrarmarna 5997, 15459, 31794 och 57515, klossarna 57910,
+62712, 67696 och 92013, blocket 32172 samt kulhjulsfästena 92911 och 39370.
+Länkarna har inga andra fästen. En länk hängs på en kula och kan vridas; att
+spänna den mellan två redan monterade kulor lyckas bara när deras avstånd och
+riktning passar en av sökningens orienteringar. Andra skålar, till exempel 53585,
+1938 och 92910, stöds inte än.
+
 Går däckets läppar ner i spår i fälgen kan spårbottnen se ut som fälgens säte.
 Fälgen får däckets radie när en officiell sammansättning monterar däcket
 centrerat och det når ner med exakt de två band som lästes som säte. Det gäller
@@ -108,25 +119,8 @@ En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst läng
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 `bar_hole_contact`). Stången ska gå igenom hela hålet.
 49151, 64872 och 65746 finns inte i det officiella LDraw och visas ungefärligt med sina
-tidigare gjutningar 18352, 57515 och 48496. LDraw ritar änden på 57515 som ett
-pinnhål, så ingen kulskål läggs till där.
-Technic-länkarna 2739a, 32005, 4514, 5996 och 6610 får en kulskål i varje ände ur de
-gemensamma underfilerna för ögat (`link_sockets.py`) och inga andra fästen. En länk
-hängs på en kula och kan vridas; att spänna den mellan två redan monterade kulor
-lyckas bara när deras avstånd och riktning passar en av sökningens orienteringar.
-En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
-En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
-grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en
-axel med stopp, där stoppet tar 2 LDU av sista studsen. Resten av hålet är ledigt för en
-annan axel. Kollisionskontrollen och krocken mellan axlarna gäller som förut.
-På en axel, pinne eller stång som är längre än hålet föreslår sökningen ändarna och mitten,
-varje studs räknat från båda ändarna, och lägen dikt an mot det som redan sitter där. Andra
-lägen går att montera med exakta koordinater.
-I kollisionskontrollen räknas ett hål som tomt för en axel eller pinne som sitter exakt
-i det, även där den förenklade kroppen har fyllt igen det (till exempel mitthålet i 32034),
-liksom försänkningen för pinnens krage vid hålets mynningar.
-Sökningen vrider även axlar och pinnar till vinklade hål (till exempel 32015), som inga
-kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur och ordning.
+tidigare gjutningar 18352, 57515 och 48496. Kulor och kulskålar
+beskrivs under "Kulleder" nedan.
 
 Kugghjul, snäckor och kuggstänger i ingrepp får överlappa i kuggarna, eftersom kollisionsmodellen inte kan väva dem i varandra. Allt annat kontrolleras som vanligt. Delens slag läses ur katalognamnet, och kuggarnas inbördes vinkelläge kontrolleras inte.
 
