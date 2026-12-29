@@ -170,7 +170,11 @@ def carried_by(model, instance_id):
     if not groups:
         return []
     stays = max(groups, key=len) if model.pieces[0].id == instance_id else groups[0]
-    return [key for key in others if key not in stays]
+    # A loose group that never touched the lifted part does not hang on it.
+    touching = {key for piece in model.pieces for other in piece.contacts
+                for key, end in ((piece.id, other), (other, piece.id)) if end == instance_id}
+    hanging = {key for group in groups if group & touching for key in group}
+    return [key for key in others if key not in stays and key in hanging]
 
 
 def move_part(engine, model_id, expected_revision, instance_id, pose, *, alone=False, dry_run=False,

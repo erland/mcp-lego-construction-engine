@@ -59,6 +59,11 @@ def register(context):
         A refused step lists up to eight failing rows with what blocks them and
         a free pose nearby; free_if_raised says how many plates up a colliding part
         is free (connected=false means it would hang in the air). compact=false adds contacts and rotations.
+        loose=true puts a part at an explicit position without having to touch
+        anything, such as a rack in its channel; collisions are still refused and
+        it may later be moved or slid free of contact. Use it only on purpose: it
+        is not checked to be supported. slides={axis_ldraw,min_ldu,max_ldu} also
+        declares the part as a slider (see set_mechanism).
         A gear, worm or rack row has meshes_with: the parts its teeth engage, as
         ref or instance_id. An empty list means it drives nothing.
         A part the stock lacks is replaced by the same part under another number

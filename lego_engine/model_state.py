@@ -26,6 +26,7 @@ class Piece:
     build_step_id: str | None = None
     connector_guard: ConnectorGuard | None = None
     joint_angle: float | None = None  # degrees; None is the source pose
+    loose: bool = False  # placed on purpose without having to touch anything
 
 
 @dataclass
@@ -101,7 +102,8 @@ class ModelRegistry:
                  'contacts': p.contacts, 'connection_types': p.connection_types, 'hinge_angles': p.hinge_angles,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
                  **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
-                 **({'joint_angle': p.joint_angle} if p.joint_angle else {})}
+                 **({'joint_angle': p.joint_angle} if p.joint_angle else {}),
+                 **({'loose': True} if p.loose else {})}
                 for p in pieces]
 
     def restore(self, owner, revision, snapshot):
@@ -122,7 +124,7 @@ class ModelRegistry:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
                           tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'),
-                          row.get('build_step_id'), joint_angle=row.get('joint_angle'))
+                          row.get('build_step_id'), joint_angle=row.get('joint_angle'), loose=row.get('loose', False))
             model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.piece_geometry(model, piece), pose))
             model.pieces.append(piece)
         return model

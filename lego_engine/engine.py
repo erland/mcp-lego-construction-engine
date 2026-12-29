@@ -302,6 +302,7 @@ class Engine:
                     model.index = trial
                     for row, piece in zip(result['parts'], pieces):
                         row['instance_id'] = piece.id
+                    build_steps.declare_slides(model, parts, result['parts'], pieces)
                     result = {**result, 'applied': True, 'build_step_id': pieces[0].build_step_id,
                               **self._registry.changed(model_id, model)}
             if (left := build_steps.remaining_parts(self, model)) is not None:
@@ -473,6 +474,7 @@ class Engine:
                  **({'joint_angle_deg': p.joint_angle} if p.joint_angle else {}),
                  'contacts': p.contacts, 'checks': checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'meshes_with': meshes[p.id]} if p.id in meshes else {}),
+                 **({'loose': True} if p.loose else {}),
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
                  **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}
                 for p in pieces

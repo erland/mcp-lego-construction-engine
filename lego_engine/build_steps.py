@@ -8,7 +8,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
-from . import connector_seat, construction_space, gear_mesh, step_placement
+from . import connector_seat, construction_space, gear_mesh, mechanism, step_placement
 from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
@@ -69,6 +69,20 @@ class Repeat(BaseModel):
     center_frame_ldu: tuple[LDU, LDU] = (0, 0)
 
 
+class Slides(BaseModel):
+    """Travel of a part that slides, counted from where it is mounted."""
+    model_config = ConfigDict(extra='forbid')
+    axis_ldraw: tuple[MatrixValue, MatrixValue, MatrixValue] = Field(description='Direction of positive slide_ldu')
+    min_ldu: float = Field(ge=-1000, le=0)
+    max_ldu: float = Field(ge=0, le=1000)
+
+    @model_validator(mode='after')
+    def validate_travel(self):
+        if not any(self.axis_ldraw) or self.min_ldu == self.max_ldu:
+            raise ValueError('slides needs a non-zero axis_ldraw and travel')
+        return self
+
+
 class BuildStepPart(BaseModel):
     model_config = ConfigDict(extra='forbid')
     ref: LocalRef
@@ -85,9 +99,14 @@ class BuildStepPart(BaseModel):
     construction_region: construction_space.VolumeName | None = None
     on: OnStud | None = None
     facing: Literal['forward', 'back', 'left', 'right'] | None = None
+    loose: bool = False
+    slides: Slides | None = None
 
     @model_validator(mode='after')
     def validate_request(self):
+        if self.loose and (self.on is not None or self.anchor_id is not None or self.anchor_ref is not None
+                           or (self.position_ldu is None and self.position_frame_ldu is None)):
+            raise ValueError('A loose part takes an explicit position and no on or anchor')
         positions = sum(v is not None for v in (self.position_ldu, self.position_frame_ldu))
         if positions > 1 or (positions and self.on is not None):
             raise ValueError('Provide at most one of position_ldu, position_frame_ldu or on')
@@ -251,6 +270,8 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
             fail(name, 'invalid_part_or_color', message=str(exc))
             continue
         seat = None
+        if k and row.slides is not None:
+            raise ValueError('slides does not combine with repeat: name the sliding part once')
         if k:
             pose = step_placement.turned_about_up(
                 frame, repeat.center_frame_ldu, k * (4 // repeat.count), poses[row.ref])
@@ -305,7 +326,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
             reason = None
             if collision != 'verified':
                 reason = 'collision' if collision == 'rejected' else 'collision_unknown'
-            elif not contacts:
+            elif not contacts and not row.loose:
                 reason = 'no_free_contact'
             elif anchor is not None and anchor not in contacts:
                 reason = 'required_anchor_contact_missing'
@@ -333,7 +354,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
         if stock is not None:
             used[key] += 1
         piece = Piece(uuid4().hex, row.part_id, row.color, pose, contacts, kinds, hinges,
-                      build_step_id=step_id)
+                      build_step_id=step_id, loose=row.loose)
         trial.put(engine.mechanics.placed(piece.id, len(model.pieces)+len(pieces), part_id, pose))
         refs[name] = piece.id
         pieces.append(piece)
@@ -354,10 +375,20 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
                                  for c in meshes[p.id]]} if p.id in meshes else {}),
              **({'substituted_part': substitutions[name]} if name in substitutions else {}),
              **({'seat': seated[name]} if name in seated else {}),
+             **({'loose': True} if p.loose else {}),
              **engine._reference_fields(model, p.part_id)}
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,
             **engine._geometry_notice(model), 'physical_build': 'not_tested'}, pieces, trial
+
+
+def declare_slides(model, group, rows, pieces):
+    """Record the sliders a committed step asked for; call once its pieces are in the model."""
+    wanted = {row.ref: row.slides for row in map(BuildStepPart.model_validate, group) if row.slides}
+    asked = [{'instance_id': piece.id, **wanted[row['ref']].model_dump()}
+             for row, piece in zip(rows, pieces) if row['ref'] in wanted]
+    if asked:
+        model.sliders += mechanism.declare(model, (), asked)[1]
 
 
 def run(engine, model_id, model, groups, *, dry_run, repeat=None):
@@ -392,6 +423,7 @@ def run(engine, model_id, model, groups, *, dry_run, repeat=None):
             for row, piece in zip(result['parts'], pieces):
                 row['instance_id'] = piece.id
             step['build_step_id'] = pieces[0].build_step_id
+            declare_slides(model, group, result['parts'], pieces)
             engine._registry.changed(model_id, model)
         done.append(step)
     return {'valid': True, 'applied': not dry_run, 'revision': model.revision, 'steps': done,

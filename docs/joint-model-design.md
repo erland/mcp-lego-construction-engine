@@ -29,6 +29,9 @@ två vridningar kring olika axlar.
 | Glidled | en frihet längs en linje, med gränser | ja, anges av användaren |
 | Länk | del med två kulskålar, eller två kulor, mellan två kulor | nej, känns igen på kopplingarna |
 
+En del kan placeras löst (`build_step` med `loose`), så att en kuggstång utan
+fäste kan läggas i en färdig ram.
+
 Glidleden måste anges, eftersom den inte går att läsa ur kontakterna:
 kuggstången i provbygget har inget fäste som styr den. Gränserna anges av samma
 skäl. Motorn gissar inget slag.
