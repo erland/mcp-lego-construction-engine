@@ -163,6 +163,15 @@ def recolour(engine, model_id, expected_revision, instance_id, color, *, owner):
     return result
 
 
+def _drawn_parts(engine, model):
+    """What the model's posed parts are drawn as: rods and springs no catalog lists."""
+    return {row['ldraw_id'] for p in model.pieces if p.joint_angle or p.compression or p.bend
+            for row in rigid_rows(engine, {
+                'ldraw_id': engine._catalog_part(model, p.part_id).ldraw_id,
+                'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
+                'joint_angle_deg': p.joint_angle, 'compression_ldu': p.compression, 'bend_deg': p.bend})}
+
+
 def geometry(engine, model_id, part_id, color, *, owner):
     """One part at the origin: the binary preview format, then its edge lines.
 
@@ -171,10 +180,10 @@ def geometry(engine, model_id, part_id, color, *, owner):
     with engine.lock:
         model = engine._model(model_id, owner=owner)
         part = engine._catalog_part(model, part_id)
-        if part is None:
+        if part is None and part_id not in _drawn_parts(engine, model):
             raise ValueError('Unknown or unsupported catalog part')
         engine._validate_color(color)
-        ldraw_id = part.ldraw_id
+        ldraw_id = part.ldraw_id if part else part_id
     piece = {'ldraw_id': ldraw_id, 'color': color, 'position_ldu': (0, 0, 0),
              'rotation_ldraw': (1, 0, 0, 0, 1, 0, 0, 0, 1)}
     body = preview_snapshot(engine, {'pieces': [piece]})

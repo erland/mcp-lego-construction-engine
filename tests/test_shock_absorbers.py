@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from lego_engine import part_references, telescopic
+from lego_engine import manual_build, part_references, telescopic
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from mcp_test_support import MCPScenarioTestCase, mcp_scenario, seed_first
@@ -79,6 +79,20 @@ class EveryLength(unittest.TestCase):
                 found = part_references.references(self.mechanics, 'rebrickable', number)
                 self.assertEqual(found, [part_id])
                 self.assertIsNotNone(self.mechanics.telescope(part_id))
+
+    def test_the_build_page_can_draw_each_compressed(self):
+        for part_id in (*TRAVEL, '76138', '89954p01'):
+            with self.subTest(part_id):
+                engine = Engine(self.mechanics)
+                model = engine.create_model()['model_id']
+                step = engine.build_step(model, 0, [{'ref': 'a', 'part_id': part_id, 'color': 0,
+                                                     'compression_ldu': 10}], dry_run=False)
+                self.assertTrue(step['valid'], step)
+                for piece in manual_build.state(engine, model, owner=None)['pieces']:
+                    self.assertTrue(manual_build.geometry(engine, model, piece['mesh'], 0, owner=None))
+        # Only what this model is drawn with, not any file of the library.
+        with self.assertRaises(ValueError):
+            manual_build.geometry(engine, model, '22977', 0, owner=None)
 
     def test_each_is_compressed_straight_and_at_an_angle(self):
         for part_id, travel in TRAVEL.items():
