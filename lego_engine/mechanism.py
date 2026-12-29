@@ -11,6 +11,7 @@ from app.connect import Pose
 from app.connect.vec import add, dot, length, scale, sub
 
 from .joint_graph import snapped
+from .linkage import Linkage
 
 MAX_SLIDERS, MAX_TRAVEL, PLAY = 32, 1000, 1e-6
 
@@ -87,12 +88,14 @@ def describe(model):
     return _declared(fixed, sliders)
 
 
-def plan_slide(model, instance_id, slide_ldu):
-    """Return {edits, axis, offset, carried} or {reason}.
+def plan_slide(engine, model, instance_id, slide_ldu):
+    """Return {edits, axis, offset, carried, solved} or {reason}.
 
     Everything that hangs together with the sliding part goes along, up to the
     fixed parts. The sliding part may rub a fixed part, which guides it; another
-    carried part that holds on to one would be torn off it.
+    carried part that holds on to one would be torn off it. With fixed parts
+    declared, a link between two balls does not carry its far end along: the
+    side there turns on the fixed parts to stay a link's length away.
     """
     pieces = {p.id: p for p in model.pieces}
     slider = next((s for s in model.sliders if s.instance_id == instance_id), None)
@@ -107,29 +110,25 @@ def plan_slide(model, instance_id, slide_ldu):
     if not slider.low - PLAY <= target <= slider.high + PLAY:
         return {'reason': 'beyond_travel', 'offset_ldu': offset,
                 'min_ldu': slider.low, 'max_ldu': slider.high}
-    links = {key: set() for key in pieces}
-    for piece in model.pieces:
-        for other in piece.contacts:
-            if other in links:
-                links[piece.id].add(other)
-                links[other].add(piece.id)
-    moving, queue, held = {instance_id}, [instance_id], set()
-    while queue:
-        key = queue.pop()
-        for other in links[key]:
-            if other in model.fixed:
-                if key != instance_id:
-                    held.add(key)
-            elif other not in moving:
-                moving.add(other)
-                queue.append(other)
+    linkage = Linkage(engine, model)
+    if not model.fixed:
+        linkage.links = {}  # nothing for a far side to turn on: all of it goes along
+    moving = linkage.body(instance_id)
+    held = {key for key in moving - {instance_id}
+            if any(other in model.fixed for other in linkage.graph.links[key])}
     if held:
         return {'reason': 'held_by_fixed_part',
                 'held_instance_ids': [p.id for p in model.pieces if p.id in held]}
-    if any(pieces[key].submodel_id for key in moving):
-        return {'reason': 'detach_from_submodel_first'}
     move = scale(slider.axis, slide_ldu)
-    edits = {p.id: replace(p, pose=snapped(Pose(p.pose.rotation, add(p.pose.translation, move))))
-             for p in model.pieces if p.id in moving} if slide_ldu else {}
-    return {'edits': edits, 'axis': slider.axis, 'offset': round(target, 3) + 0.0,
-            'carried': [p.id for p in model.pieces if p.id in moving and p.id != instance_id]}
+    poses, solved = {}, []
+    if slide_ldu:
+        poses = {key: snapped(Pose(pieces[key].pose.rotation, add(pieces[key].pose.translation, move)))
+                 for key in moving}
+        poses, solved = linkage.follow(poses)
+        if poses is None:
+            return solved
+    if any(pieces[key].submodel_id for key in {*moving, *poses}):
+        return {'reason': 'detach_from_submodel_first'}
+    edits = {p.id: replace(p, pose=poses[p.id]) for p in model.pieces if p.id in poses}
+    return {'edits': edits, 'axis': slider.axis, 'offset': round(target, 3) + 0.0, 'solved': solved,
+            'carried': [p.id for p in model.pieces if p.id in {*moving, *poses} and p.id != instance_id]}

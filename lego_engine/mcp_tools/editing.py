@@ -70,9 +70,13 @@ def register(context):
         with the chosen rotate_deg, then find_placements finds the link.
         To slide a part declared with set_mechanism, give only instance_id and
         slide_ldu (relative). Everything hanging together with it goes along, up to
-        fixed parts; offset_ldu reports where it now stands. beyond_travel,
-        held_by_fixed_part (a carried part holds on to a fixed one) or a collision
-        rejects it. Links do not yet let the parts at their far end stay behind.
+        fixed parts; offset_ldu reports where it now stands. With fixed parts
+        declared, a link between two balls stays its length: the side at its far
+        end turns where it meets the fixed parts, as listed in solved, so one call
+        steers. beyond_travel, held_by_fixed_part (a carried part holds on to a
+        fixed one), link_cannot_reach, link_cannot_follow (more than one joint
+        would have to move), link_side_locked, link_end_is_fixed or a collision
+        rejects it all. Only a slide moves links this way, not a turn.
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
                                   rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner(),
