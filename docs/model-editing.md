@@ -211,7 +211,14 @@ den fram till de fasta delarna, och svarar med `offset_ldu`. Glidaren får ligga
 mot en fast del, som då styr den. `beyond_travel`: utanför vägen.
 `held_by_fixed_part`: en medföljande del sitter i en fast del. Kollision eller
 tappad kontakt nekar hela flytten. Båda listorna ersätts vid varje anrop.
-Glidaren måste redan kunna monteras, som första del eller med en kontakt.
+**Löst placerad del.** En del i `build_step` med `loose: true` får stå på en
+angiven position utan att röra något, till exempel en kuggstång i sin kanal.
+Krockar nekas som vanligt, och delen får sedan flyttas eller glida utan kontakt.
+Motorn kontrollerar inte att något bär den, så använd det bara avsiktligt.
+`on` och ankare går inte att kombinera med `loose`. Med
+`slides: {axis_ldraw, min_ldu, max_ldu}` anges delen samtidigt som glidare. En
+löst placerad del markeras `loose` i `inspect_model`. En delmodell kräver
+fortfarande att alla dess delar sitter ihop.
 
 Finns det fasta delar drar en länk mellan två kulor inte med sig andra ändan.
 Sidan där vrids i stället runt linjen där den möter de fasta delarna, så att

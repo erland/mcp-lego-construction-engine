@@ -48,7 +48,7 @@ def evaluate_edits(engine, model, edits, *, replacement=False, removed=frozenset
                         != (piece.part_id, piece.pose, piece.joint_angle))
             if recheck and order != 0:
                 contacts, collision, kinds, hinges = engine.mechanics.check(engine._inventory_rules.piece_geometry(model, updated), pose, trial)
-                if collision != 'verified' or (not contacts and updated.submodel_id is None):
+                if collision != 'verified' or (not contacts and updated.submodel_id is None and not updated.loose):
                     reason = ('collision' if collision == 'rejected' else 'collision_unknown'
                               if collision != 'verified' else 'no_free_contact')
                     if reason == 'no_free_contact' and removed and not edits:
@@ -152,7 +152,7 @@ def snap_transform(engine, model, targets, snaps, exact_failure):
             branches += 1
             if prefix:
                 contacts, collision, _, _ = engine.mechanics.check(engine._inventory_rules.piece_geometry(model, piece), pose, index)
-                if not contacts or collision != 'verified':
+                if (not contacts and not piece.loose) or collision != 'verified':
                     continue
             poses[piece.id] = pose
             visit(depth+1, distance+d)
