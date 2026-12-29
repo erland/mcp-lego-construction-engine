@@ -416,8 +416,11 @@ def undo(engine, model_id, expected_revision, *, owner=None):
             record = model.transform_undo
             snapshot = {**engine._registry.snapshot(model), 'pieces':record['pieces'],
                         'submodels':record['submodels'], 'transform_undo':None}
+            if 'mechanism' in record:  # An edit that also changed what is declared.
+                snapshot['mechanism'] = record['mechanism']
             restored = engine._registry.restore(model.owner, model.revision, snapshot)
             model.pieces, model.index, model.submodels = restored.pieces, restored.index, restored.submodels
+            model.fixed, model.sliders = restored.fixed, restored.sliders
             return {'undone':record['kind'], 'submodel_id':record['submodel_id'],
                     'instance_ids':record['instance_ids'], **engine._registry.changed(model_id, model)}
         if model.transform_undo is not None:

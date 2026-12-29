@@ -224,6 +224,16 @@ class BuilderBrowserTest(unittest.TestCase):
         turned = self.engine.inspect_model(model, owner='alice')['pieces'][0]['rotation_ldraw']
         self.assertNotIn(1, (turned[0], turned[4], turned[8]), turned)
 
+    def test_the_whole_model_is_turned_from_the_view_menu(self):
+        model = self.model(('3001', 4, (0, 0, 0)), ('3001', 1, (0, -24, 0)))
+        page = self.open(model)
+        page.locator('#view-menu summary').click()
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+        self.press('⟳ Höger')
+        self.status('Hela modellen är vriden.')
+        pieces = self.engine.inspect_model(model, owner='alice')['pieces']
+        self.assertEqual([p['quarter_turns'] % 2 for p in pieces], [1, 1], pieces)
+
     def test_a_shock_absorber_is_pushed_together_and_extended(self):
         model = self.model(('76537', 7, (0, 0, 0)))
         page = self.open(model)

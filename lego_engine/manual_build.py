@@ -15,7 +15,7 @@ from app.connect.spatial import placed_box
 from app.mesh.flatten import part_mesh
 import numpy as np
 
-from . import drivetrain, gear_mesh, mechanism, model_edits, placement_search, swing
+from . import drivetrain, gear_mesh, mechanism, model_edits, model_turn, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -453,6 +453,25 @@ def move(engine, model_id, expected_revision, instance_id, position, rotation, *
                                   dry_run=dry_run, owner=owner)
     if not result['valid']:
         raise ValueError('Delarna kan inte sitta så: något krockar eller skulle hamna i luften.')
+    return result
+
+
+def seed(engine, model_id, expected_revision, part_id, color, *, owner):
+    """Mount the first part, a studless beam on its side rather than lying flat."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        engine._inventory_rules.part(model, part_id, color)
+        info = engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id))
+        return engine.seed_part(model_id, expected_revision, part_id, color, owner=owner,
+                                pose=model_turn.standing(info))
+
+
+def turn_model(engine, model_id, expected_revision, rotation, *, owner):
+    _upright(rotation)
+    result = model_turn.turn(engine, model_id, expected_revision, rotation, owner=owner)
+    if not result['valid']:
+        reason = result['diagnostic']['reason']
+        raise ValueError(REFUSALS.get(reason, 'Modellen ryms inte så inom byggytan.'))
     return result
 
 

@@ -99,6 +99,10 @@ med det som sitter på den. Länkar och stötdämpare följer med som i MCP, nä
 **En ensam del.** Så länge modellen bara består av den första delen har den inget
 att sitta fast mot och kan flyttas, vridas och tippas fritt. När andra delar sitter
 på den söks nya platser mot dem, som för vilken del som helst.
+**Vrid hela modellen** i menyn **Vy** vrider eller tippar allt ett kvarts varv,
+med angivna glidleder, och går att ångra. Delmodeller måste först lossas.
+
+En balk utan knoppar som monteras först ställs på sidan, med hålen mot framsidan.
 
 **Kugghjul.** För ett markerat kugghjul, snäck eller kuggstång står det vid
 **Vald del** vilka delar det är i ingrepp med, eller **inget ingrepp**. Motorn
