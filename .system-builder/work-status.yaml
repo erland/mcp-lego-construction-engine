@@ -1620,7 +1620,8 @@ steps:
       tools_in_own_module_pr_196_main_ci: passed  # cbf1448
       gear_mesh_note_local_full_suite: passed
       drive_train_view_local_full_suite: passed
-      gear_mesh_note_and_drive_train_pull_request_ci: pending
+      gear_mesh_note_and_drive_train_main_ci: passed  # PR 197, 8217136
+      drive_train_universal_cv_tyre_worm_rack_local: passed
     limitations:
       practical_build_on_deployed_server_and_phone: pending
       shock_compressed_only_after_mounting: true
