@@ -9,7 +9,8 @@ from typing import Callable
 
 import numpy as np
 from app.connect import Pose, solid
-from app.connect.kinds import Kind, line_mate
+from app.connect.kinds import Freedom, Kind, Mate, line_mate
+from app.connect.vec import dot, sub
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,36 @@ class Seat(Half):
         return super().mate(a, b)
 
 
+class Slide(Kind):
+    """A part that sits anywhere along a stretch of another.
+
+    The rail's connector starts at one end of the travel and is as long as it.
+    With ``both_ways`` the sliding part may be turned end for end.
+    """
+
+    body = True
+    version = '1'
+
+    def __init__(self, name, partner, *, rail, both_ways=False):
+        self.name, self.mates_with = name, frozenset({partner})
+        self.rail = self.line = self.spans = rail
+        self.both_ways = both_ways
+
+    def claims(self, file_name):
+        return False
+
+    def mate(self, a, b):
+        rail, slider = (a, b) if a.length else (b, a)
+        apart = sub(slider.position, rail.position)
+        along = dot(apart, rail.axis)
+        turned = dot(rail.axis, slider.axis)
+        if (abs(turned) if self.both_ways else turned) < 1 - 1e-6 or not -1e-6 <= along <= rail.length + 1e-6:
+            return None
+        aside = sub(apart, tuple(along * v for v in rail.axis))
+        move = tuple(-v for v in aside) if a is rail else aside
+        return Mate(Pose(translation=move), dot(aside, aside)**.5, Freedom.hinge(rail.axis, -180, 180))
+
+
 def aligned_pose(moving, fixed):
     """The pose that sits one half squarely on the other, however that one is turned."""
     def frame(c):
@@ -75,8 +106,9 @@ def seated(mechanics, fixed, fixed_pose, moving, moving_pose, kinds):
 def grips_explain_overlap(mechanics, a, a_pose, b, b_pose, grips, tolerance):
     """True when two parts only overlap where one grips the other.
 
-    Each grip is a cylinder around an upright axis of the second part, given in
-    its own coordinates; ``depth`` limits how far above the centre it reaches.
+    Each grip is a cylinder of the second part, given in its own coordinates,
+    around an upright axis unless a fourth value names another (0 X, 2 Z);
+    ``depth`` limits how far above the centre an upright one reaches.
     """
     for first, first_pose, second, second_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
         found = grips(mechanics, first, first_pose, second, second_pose)
@@ -88,8 +120,8 @@ def grips_explain_overlap(mechanics, a, a_pose, b, b_pose, grips, tolerance):
         filled = np.argwhere(shape.grid)
         cells = shape.origin + (filled + .5) * shape.step
         grid = shape.grid.copy()
-        for centre, radius, depth in found:
-            near = (cells[:, 0] - centre[0])**2 + (cells[:, 2] - centre[2])**2 <= radius**2
+        for centre, radius, depth, *axis in found:
+            near = sum((cells[:, i] - centre[i])**2 for i in range(3) if i != (axis or [1])[0]) <= radius**2
             if depth is not None:
                 near &= cells[:, 1] > centre[1] - depth
             grid[tuple(filled[near].T)] = False

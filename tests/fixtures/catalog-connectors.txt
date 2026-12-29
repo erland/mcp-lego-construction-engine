@@ -1096,8 +1096,8 @@
 18944	pin_hole one-face:peghole.dat 1,0,0 -1,0,-120;-1,0,120
 18945	pin_hole one-face:peghole.dat -1,0,0 101,0,-20;101,0,-40;101,0,0;101,0,20;101,0,40	pin_hole one-face:peghole.dat 0,0,-1 -20,0,41;-40,0,41;-60,0,41;0,0,41;20,0,41;40,0,41;60,0,41	pin_hole one-face:peghole.dat 1,0,0 -101,0,0;-101,0,20;-101,0,40	pin_hole peghole.dat 0,-1,0 -80,0,0;-80,0,40;80,0,-40;80,0,0;80,0,40
 18946	pin_hole peghole.dat 0,0,-1 0,0,0
-18947
-18948	axle_hole technic 0,0,1 0,0,-15.75;0,0,15.75
+18947	driving_ring driving_ring 0,0,1 0,0,0
+18948	axle_hole technic 0,0,1 0,0,-15.75;0,0,15.75	driving_ring_rail driving_ring 0,0,1 0,0,-10
 18955
 18969	clip clip13.dat 1,0,0 0,0,0;0,240,0	stud stud2.dat 0,0,-1 0,240,-10
 18970	anti_stud grid 0,1,0 -10,8,-10;-10,8,10;10,8,-10;10,8,10	anti_stud tube:stud4.dat 0,1,0 0,8,0	stud stud.dat 0,-1,0 -10,0,-10;-10,0,10;10,0,-10;10,0,10
@@ -8419,7 +8419,7 @@
 6131p01
 6133	bar bar 0,0,-1 0,0,4.5
 61332	pin_friction technic -1,0,0 20,0,0	pin_friction technic 1,0,0 -20,0,0
-6134	stud stud2.dat 0,-1,0 -10,0,0;-10,0,20;10,0,0;10,0,20
+6134	hinge_brick_top hinge_body 1,0,0 0,10,0	stud stud2.dat 0,-1,0 -10,0,0;-10,0,20;10,0,0;10,0,20
 61345	anti_stud grid 0,1,0 -10,48,0;-30,48,0;10,48,0;30,48,0	stud stud2.dat 0,-1,0 -10,0,0;-30,0,0;10,0,0;30,0,0
 6135a	anti_stud grid 0,1,0 0,8,0	axle_hole technic 0,1,0 0,-5,0	bar_socket through:stud2a.dat 0,-1,0 0,-20,0	stud stud2a.dat 0,-1,0 0,-16,0
 6135b	anti_stud grid 0,1,0 0,8,0	axle_hole technic 0,1,0 0,-5,0	bar_socket through:stud2a.dat 0,-1,0 0,-20,0	stud stud2a.dat 0,-1,0 0,-16,0

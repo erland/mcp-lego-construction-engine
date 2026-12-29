@@ -48,7 +48,9 @@ def design_candidates(mechanics, identifier):
 # otherwise leave them open. LDraw's 11153 is an alias of 61678.
 REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742', '32123b': '32123b',
                         '11153': '61678', '4865b': '4865b', '15457': '15457', '24116': '24116',
-                        '30395': '30395', '48729b': '48729b', '32005a': '2739a'}
+                        '30395': '30395', '48729b': '48729b', '32005a': '2739a',
+                        # The soft shock with the black piston rod its name states.
+                        '89953c01': '89953p01'}
 
 
 def references(mechanics, source, identifier):

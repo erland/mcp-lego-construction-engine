@@ -6,12 +6,10 @@ the cylinder, so that it stays inside the part.
 """
 from dataclasses import replace
 
-from app.connect import Pose
 from app.connect.connector import make
-from app.connect.kinds import Freedom, Kind, Mate, register
-from app.connect.vec import dot, sub
+from app.connect.kinds import register
 
-from .connector_family import Family, seated
+from .connector_family import Family, Slide, seated
 
 BORE = 'piston_bore'
 PISTON = 'piston'
@@ -21,39 +19,8 @@ TOP, TRAVEL = 12, 28
 CYLINDERS = frozenset({'2850a.dat', '2850b.dat'})
 PISTONS = frozenset({'2851.dat'})
 
-
-class Bore(Kind):
-    name = BORE
-    mates_with = frozenset({PISTON})
-    body = True
-    version = '1'
-    line = True
-    spans = True
-
-    def claims(self, file_name):
-        return False
-
-    def mate(self, a, b):
-        bore, piston = (a, b) if a.kind == BORE else (b, a)
-        apart = sub(piston.position, bore.position)
-        along = dot(apart, bore.axis)
-        if dot(bore.axis, piston.axis) < 1 - 1e-6 or not -1e-6 <= along <= bore.length + 1e-6:
-            return None
-        aside = sub(apart, tuple(along * v for v in bore.axis))
-        move = aside if a.kind == PISTON else tuple(-v for v in aside)
-        return Mate(Pose(translation=tuple(-v for v in move)), dot(aside, aside)**.5,
-                    Freedom.hinge(bore.axis, -180, 180))
-
-
-class Piston(Bore):
-    name = PISTON
-    mates_with = frozenset({BORE})
-    line = False
-    spans = False
-
-
-register(Bore())
-register(Piston())
+register(Slide(BORE, PISTON, rail=True))
+register(Slide(PISTON, BORE, rail=False))
 
 
 def augment(info):

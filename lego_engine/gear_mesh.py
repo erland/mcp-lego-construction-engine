@@ -2,7 +2,9 @@
 
 What a part is comes from its catalog description. A gear's pitch radius is
 1.25 LDU per tooth (8 teeth make 10 LDU, 24 teeth 30 LDU), a worm's is 10 LDU
-and a rack's pitch line lies 2.5 LDU below its tooth tips. Two parts that sit
+a rack's pitch line lies 2.5 LDU below its tooth tips and a knob wheel's
+pitch radius is 20 LDU: two of them turn each other 2 studs apart, and no
+other gear runs well against their knobs. Two parts that sit
 where their pitches touch may overlap in the teeth and nowhere else.
 """
 from dataclasses import dataclass, replace
@@ -15,6 +17,8 @@ from app.connect.vec import dot, sub
 
 TOOTHED = re.compile(r'^Technic Gear\s+(\d+) Tooth')
 WORM = re.compile(r'^Technic Worm Gear\b')
+KNOB = re.compile(r'^Technic Gear\s+4 Knob\b')
+KNOB_PITCH = 20.0
 # Racks whose highest point is not their teeth are left alone.
 RACK = re.compile(r'^Technic Gear Rack\b(?!.*(?:Towball|Ball Joint|Housing))')
 PITCH_PER_TOOTH = 1.25
@@ -44,6 +48,7 @@ class Wheel:
     radius: float
     ends: tuple  # Along the axis, from the centre.
     worm: bool = False
+    knob: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,14 +88,15 @@ def _toothed(mechanics, info, pose):
         return Rack(origin, *(sub(pose.point(v), origin) for v in ((1, 0, 0), (0, -1, 0), (0, 0, 1))),
                     (low[0], high[0]), (low[2], high[2]), -low[1] - RACK_ADDENDUM)
     gear, worm = TOOTHED.match(part.description), WORM.match(part.description)
+    knob = KNOB.match(part.description)
     holes = [c for c in info.connectors if c.kind in ('axle_hole', 'pin_hole')]
-    if not (gear or worm) or not holes:
+    if not (gear or worm or knob) or not holes:
         return None
     hole = min(holes, key=lambda c: dot(c.position, c.position)).placed(pose)
     ends = [dot(sub(pose.point((x, y, z)), hole.position), hole.axis)
             for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
-    radius = WORM_PITCH if worm else int(gear.group(1)) * PITCH_PER_TOOTH
-    return Wheel(hole.position, hole.axis, radius, (min(ends), max(ends)), bool(worm))
+    radius = WORM_PITCH if worm else KNOB_PITCH if knob else int(gear.group(1)) * PITCH_PER_TOOTH
+    return Wheel(hole.position, hole.axis, radius, (min(ends), max(ends)), bool(worm), bool(knob))
 
 
 def _gears_mesh(first, second):
@@ -147,6 +153,8 @@ def in_mesh(first, second):
     if isinstance(first, Rack) or isinstance(second, Rack):
         rack, gear = (first, second) if isinstance(first, Rack) else (second, first)
         return isinstance(gear, Wheel) and not gear.worm and _rack_mesh(rack, gear)
+    if getattr(first, 'knob', False) != getattr(second, 'knob', False):
+        return False
     if first.worm or second.worm:
         worm, gear = (first, second) if first.worm else (second, first)
         return not gear.worm and _worm_mesh(worm, gear)
