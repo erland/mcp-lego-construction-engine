@@ -20,6 +20,11 @@ PARTS = (('base', '41539', [0, 0, 0], UPRIGHT), ('hinge', '3937', [0, -24, 30], 
          ('ball', '14417', [0, -56, 30], UPRIGHT), ('foot', '3023', [40, -8, -70], UPRIGHT),
          *((f'post{k}', '3005', [30, -32 - 24 * k, -70], UPRIGHT) for k in range(4)),
          ('goal', '14417', [40, -112, -70], TURNED))
+# The same towballs, with the arm held by two tilt hinges side by side.
+TWO_HINGES = (PARTS[0],
+              *((f'{ref}_{side}', part, [x, -24, 30], UPRIGHT) for side, x in (('l', -20), ('r', 20))
+                for ref, part in (('hinge', '3937'), ('top', '3938'))),
+              ('arm', '3010', [0, -48, 30], UPRIGHT), *PARTS[4:])
 
 
 class Solve(unittest.TestCase):
@@ -45,16 +50,16 @@ class BallReach(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.mechanics = Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cls.temporary.name))
 
-    def build(self):
+    def build(self, parts=PARTS):
         engine = Engine(self.mechanics)
         model = engine.create_model()['model_id']
         ids = {}
-        for revision, (ref, part, position, rotation) in enumerate(PARTS):
+        for revision, (ref, part, position, rotation) in enumerate(parts):
             engine.build_step(model, revision, [{'ref': ref, 'part_id': part, 'color': 0,
                                                  'position_ldu': position, 'rotation_ldraw': rotation}],
                               dry_run=False)
             ids[ref] = engine.inspect_model(model)['pieces'][-1]['instance_id']
-        return engine, model, len(PARTS), ids
+        return engine, model, len(parts), ids
 
     def test_the_hinge_is_turned_until_the_link_fits(self):
         engine, model, revision, ids = self.build()
@@ -72,6 +77,21 @@ class BallReach(unittest.TestCase):
 
         engine.swing_parts(model, revision, ids['top'], ids['hinge'], accepted[0])
         self.assertAlmostEqual(dist(ball('ball'), ball('goal')), 100, places=3)
+        links = engine.find_placements(model, revision + 1, '2739a', color=0)['candidates']
+        self.assertEqual(len(links[0]['contacts']), 2, links[0])
+
+    def test_two_joints_on_one_axis_are_solved_as_one(self):
+        engine, model, revision, ids = self.build(TWO_HINGES)
+        reach = {'ball_instance_id': ids['ball'], 'target_instance_id': ids['goal'], 'distance_ldu': 100}
+        found = [engine.swing_parts(model, revision, ids[f'top_{side}'], ids[f'hinge_{side}'], None,
+                                    reach=reach) for side in 'lr']
+        angles = [[s['rotate_deg'] for s in f['solutions'] if s['accepted']] for f in found]
+        self.assertEqual(angles[0], angles[1], found)
+        self.assertEqual(len(angles[0]), 1, found)
+        self.assertIn(ids['top_r'], found[0]['carried_instance_ids'])
+
+        turned = engine.swing_parts(model, revision, ids['top_l'], ids['hinge_l'], angles[0][0])
+        self.assertTrue(turned['applied'], turned)
         links = engine.find_placements(model, revision + 1, '2739a', color=0)['candidates']
         self.assertEqual(len(links[0]['contacts']), 2, links[0])
 

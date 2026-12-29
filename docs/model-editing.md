@@ -200,7 +200,8 @@ med leden, också flera delar bort från den. Svaret ger de exakta vinklarna
 (ingen, en eller två), om var och en godtas och `reachable`, närmaste och
 längsta möjliga avstånd. Inget ändras; vrid sedan med vald `rotate_deg` och
 sök länken med `find_placements`. `ball_not_carried`: kulan följer inte med.
-`target_moves_too`: båda rör sig. Bara en led i taget löses; sitter den
+`target_moves_too`: båda rör sig. Leder på samma axel räknas som en: ange
+någon av dem. Bara en axel i taget löses; sitter den
 rörliga sidan redan fast med en länk är leden låst.
 
 **Tappar och fingrar.** Armbitarna (kategorin `Arm`, till exempel `3612`,
