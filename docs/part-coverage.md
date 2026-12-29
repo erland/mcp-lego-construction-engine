@@ -73,6 +73,11 @@ går in i kopplingshjulen 18946, 35185 och 35186. Sökningen föreslår ytterlä
 samma sätt som 3938 (`brick_hinges.py`). Knopphjulen 32072 och 5405 räknas som
 kugghjul som går i ingrepp med varandra två studs isär.
 
+**Länk mellan två kulor.** När två fria kulor i modellen sitter lika långt
+isär som länkens skålar (100 LDU för 2739a och 32005) föreslår sökningen läget
+genom båda, i vilken vinkel som helst (`ball_links.py`). Avståndet måste stämma
+exakt.
+
 **Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
 ett däck på samma axel går att montera i det läget, även när sätena läses olika
 eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
