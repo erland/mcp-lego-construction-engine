@@ -12,8 +12,11 @@ from app.connect import Pose
 from app.connect.kinds.ball import BALL, SOCKET
 from app.connect.vec import cross, dot, length, normalise, scale, sub
 
-# How far the balls' spacing may differ from the sockets', in LDU.
-PLAY = .001
+from .mechanical_contacts import OBLIQUE_POSITION_EPSILON
+
+# How far the balls' spacing may differ from the sockets', in LDU: what the
+# contact check allows a part at an odd angle, for rounded stored poses.
+PLAY = OBLIQUE_POSITION_EPSILON
 
 
 def _across(direction, along):

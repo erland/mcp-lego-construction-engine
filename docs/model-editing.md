@@ -192,6 +192,17 @@ samma axel.
   intervall förbi 180 fortsätter, till exempel `[150, 210]`. Hinder mellan två
   provade vinklar syns inte.
 
+**Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
+ställas in så att de gör det. Ge `reach={ball_instance_id,
+target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för
+länkarna 2739a och 32005. `ball_instance_id` är delen med den kula som följer
+med leden, också flera delar bort från den. Svaret ger de exakta vinklarna
+(ingen, en eller två), om var och en godtas och `reachable`, närmaste och
+längsta möjliga avstånd. Inget ändras; vrid sedan med vald `rotate_deg` och
+sök länken med `find_placements`. `ball_not_carried`: kulan följer inte med.
+`target_moves_too`: båda rör sig. Bara en led i taget löses; sitter den
+rörliga sidan redan fast med en länk är leden låst.
+
 **Tappar och fingrar.** Armbitarna (kategorin `Arm`, till exempel `3612`,
 `6048`) sitter ihop med varandra och med `30230`/`30231`. Följande tappleder
 har uppmätta fästen; sätt ihop delarna med `find_placements` och vrid med
