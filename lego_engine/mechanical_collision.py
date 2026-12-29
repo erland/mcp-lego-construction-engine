@@ -9,7 +9,7 @@ from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
 from app.connect.vec import add, scale, sub
 
-from . import city_wheels, connector_registry, gear_mesh, joints, stud_cavities
+from . import city_wheels, connector_registry, gear_mesh, joints, open_bores, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
 # Socket material this close to a seated ball is its snap grip, not a clash:
@@ -147,14 +147,22 @@ def _mouths(info, hole):
 
 
 def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
-    """False when an axle or pin only overlaps the voxel fill of the hole it sits in."""
+    """False when an axle or pin only overlaps voxel fill that is really empty.
+
+    That is inside the hole it sits in, or in line with a hole whose mouth has
+    provably nothing beyond it, which a shaft may reach without entering.
+    """
     registry = mechanics.service.registry
     for holed, holed_pose, shafted, shafted_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
-        bores = [hole for hole in holed.connectors if hole.kind in SHAFTS
+        holes = [hole for hole in holed.connectors if hole.kind in SHAFTS
+                 and any(shaft.kind in SHAFTS[hole.kind] for shaft in shafted.connectors)]
+        bores = [hole for hole in holes
                  for shaft in shafted.connectors if shaft.kind in SHAFTS[hole.kind]
                  for mate in (registry.mate(shaft.placed(shafted_pose), hole.placed(holed_pose)),)
                  if mate is not None and mate.residual < .005]
-        if not bores:
+        ends = [(hole, open_bores.open_ends(mechanics.service, holed.name, hole, SHAFT_RADIUS))
+                for hole in holes]
+        if not bores and not any(open_ for _, open_ in ends):
             continue
         shape, other = mechanics.solids.get(holed.name), mechanics.solids.get(shafted.name)
         if shape is None or other is None:
@@ -174,6 +182,13 @@ def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
                 for end in _mouths(holed, hole):
                     empty |= (end * signed <= half) & (end * signed >= half - COLLAR_DEPTH) & (radial <= COLLAR_RADIUS**2)
             grid[tuple(filled[empty].T)] = False
+        for hole, open_ in ends:
+            offset = cells - hole.position
+            signed = offset @ np.asarray(hole.axis)
+            radial = np.sum(offset**2, axis=1) - signed**2
+            for end in open_:
+                # Nothing of the part lies beyond this mouth, whatever the voxels say.
+                grid[tuple(filled[(end * signed > hole.length / 2) & (radial <= SHAFT_RADIUS**2)].T)] = False
         return solid.meet(replace(shape, grid=grid), holed_pose, other, shafted_pose).depth > OVERLAP.tolerance
     return True
 
