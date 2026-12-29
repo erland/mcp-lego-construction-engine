@@ -539,7 +539,7 @@ class Mechanics:
                         if pose not in seen:
                             seen.add(pose)
                             yield PlacementProposal(pose, ProposalKind.SEATED)
-                    family = linear_connection(moving, fixed)
+                    family = linear_connection(moving, fixed, seated=False)
                     if family is None:
                         continue
                     rotations = ORTHOGONAL_ROTATIONS

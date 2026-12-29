@@ -158,6 +158,8 @@ En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet 
 grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en
 axel med stopp, där stoppet tar 2 LDU av sista studsen. Resten av hålet är ledigt för en
 annan axel. Kollisionskontrollen och krocken mellan axlarna gäller som förut.
+I ett pinnhål djupare än en stud, som i cylinderhuvudet 2850b, går en pinne in från valfri
+mynning tills kragen ligger vid mynningen. Hålets andra ände är ledig för en annan pinne.
 På en axel, pinne eller stång som är längre än hålet föreslår sökningen ändarna och mitten,
 varje studs räknat från båda ändarna, och lägen dikt an mot det som redan sitter där. Andra
 lägen går att montera med exakta koordinater.
