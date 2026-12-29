@@ -1,6 +1,10 @@
 # Design: testkör en modells rörelser
 
-Förslag, inte byggt. Bygger vidare på [generell ledmodell](joint-model-design.md).
+Byggt: steg 1 (`motion.py`, `motion_solver.py`), utan användargränssnitt. Steg
+2–4 är förslag. Bygger vidare på [generell ledmodell](joint-model-design.md).
+
+I steg 1 räknas en led i en del (vridbara tvådelars delar och universalknutar)
+som stel, och en axel i en stötdämpares korshål vrids inte med dämparen.
 
 ## Mål
 
