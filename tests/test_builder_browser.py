@@ -183,6 +183,37 @@ class BuilderBrowserTest(unittest.TestCase):
         self.assertTrue({ids[1], ids[2]} <= set(pieces[-1]['contacts']), pieces[-1])
         page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
 
+    def test_a_marked_gear_says_whether_it_engages(self):
+        model = self.model(('3647', 7, (0, 0, 0)))
+        page = self.open(model)
+        self.click_part(page, '3647')
+        self.expect(page.locator('#edited')).to_contain_text('inget ingrepp')
+        self.assertTrue(self.engine.build_step(model, 1, [
+            {'ref': 'b', 'part_id': '3647', 'color': 7, 'position_ldu': [20, 0, 0], 'loose': True}],
+            dry_run=False, owner='alice')['valid'])
+        page.reload()
+        page.wait_for_selector('#build-canvas[data-ready]', timeout=120_000)
+        self.click_part(page, '3647')
+        self.expect(page.locator('#edited')).to_contain_text('i ingrepp med 3647')
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+
+    def test_the_drive_train_of_a_marked_gear_is_shown(self):
+        model = self.model(('3647', 7, (0, 0, 0)))
+        self.assertTrue(self.engine.build_step(model, 1, [
+            {'ref': 'b', 'part_id': '3647', 'color': 7, 'position_ldu': [20, 0, 0], 'loose': True},
+            {'ref': 'brick', 'part_id': '3001', 'color': 4, 'position_ldu': [0, 40, 0], 'loose': True}],
+            dry_run=False, owner='alice')['valid'])
+        page = self.open(model)
+        canvas = page.locator('#build-canvas')
+        self.click_part(page, '3647')
+        self.press('Visa drivkedja')
+        self.expect(canvas).to_have_attribute('data-chain', '2')
+        self.expect(page.locator('#drive-note')).to_have_text('Drivkedja: 2 kugghjul')
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+        self.press('Visa drivkedja')
+        self.expect(canvas).to_have_attribute('data-chain', '')
+        self.expect(page.locator('#drive-note')).to_be_hidden()
+
     def test_a_shock_absorber_is_pushed_together_and_extended(self):
         model = self.model(('76537', 7, (0, 0, 0)))
         page = self.open(model)

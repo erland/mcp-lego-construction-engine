@@ -96,6 +96,16 @@ djupled, sett framifrån) och slag i studs åt vardera hållet, och tryck **Spar
 med det som sitter på den. Länkar och stötdämpare följer med som i MCP, när ramen
 är angiven som stillastående. **Ta bort glidning** tar bort angivelsen.
 
+**Kugghjul.** För ett markerat kugghjul, snäck eller kuggstång står det vid
+**Vald del** vilka delar det är i ingrepp med, eller **inget ingrepp**. Motorn
+bedömer avstånd och riktning, inte hur kuggarna står vridna mot varandra.
+
+**Visa drivkedja** lyser upp allt som vrids tillsammans med den markerade delen
+och tonar ner resten: kugghjul i ingrepp, axlar i korshål, universal- och
+CV-knutar, differentialen som en enda krets, drivringen med det kopplingshjul den
+är inskjuten i och däcket på sin fälg. Ett runt hål för inte vridningen vidare.
+Vyn visar vad som hänger ihop, inte vridriktning eller utväxling.
+
 **Stötdämpare och universalknut.** En markerad stötdämpare har **Tryck ihop** och
 **Fäll ut**, fem LDU i taget upp till dess slaglängd. En markerad universalknut har
 **Vinkla**: knapparna vrider vardera korsarmen 15 grader, **Rakt** återställer, och

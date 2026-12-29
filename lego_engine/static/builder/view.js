@@ -25,13 +25,16 @@ export function createView(canvas, {say, scene, pieces, front}) {
       if (!gl_FrontFacing) n = -n;
       float light = 0.48 + 0.43 * max(0.0, dot(n, normalize(vec3(0.5, 1.0, 0.65))))
                          + 0.09 * max(0.0, dot(n, normalize(vec3(-0.9, 0.25, -0.5))));
-      // 1 is a part that moves or turns with another (cyan), 2 the proposed or marked part (orange, opaque).
+      // 1 is a part that moves or turns with another (cyan), 2 the proposed or marked part (orange, opaque),
+      // -1 a part outside what is being shown, washed out towards the background.
       bool marked = ghost > 1.5;
-      vec3 c = marked ? mix(vColor, vec3(1.0, 0.62, 0.0), 0.8) : mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * ghost);
+      vec3 c = marked ? mix(vColor, vec3(1.0, 0.62, 0.0), 0.8) : mix(vColor, vec3(0.1, 0.85, 1.0), 0.7 * max(ghost, 0.0));
       vec3 shade = c * light;
       // Edge lines are darker than a light surface and lighter than a dark one.
       if (line > 0.5) shade = dot(shade, vec3(0.3, 0.6, 0.1)) > 0.35 ? shade * 0.45 : mix(shade, vec3(0.85), 0.55);
-      gl_FragColor = vec4(shade, marked ? 1.0 : 1.0 - 0.25 * ghost);
+      bool dimmed = ghost < -0.5;
+      if (dimmed) shade = mix(shade, vec3(0.91, 0.94, 0.95), 0.55);
+      gl_FragColor = vec4(shade, marked ? 1.0 : dimmed ? 0.3 : 1.0 - 0.25 * ghost);
     }`;
   function shader(type, source) {
     const s = gl.createShader(type);

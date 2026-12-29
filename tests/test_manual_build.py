@@ -21,6 +21,28 @@ from test_auth import ORIGIN, SignedIdentity
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class ManualBuildTest(unittest.TestCase):
+    def test_the_page_is_told_which_gears_engage(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            engine.seed_part(model, 0, '3647', color=0, owner='alice')
+            # Two eight-tooth gears a stud apart mesh; a third far away drives nothing.
+            step = engine.build_step(model, 1, [
+                {'ref': 'b', 'part_id': '3647', 'color': 0, 'position_ldu': [20, 0, 0], 'loose': True},
+                {'ref': 'c', 'part_id': '3647', 'color': 0, 'position_ldu': [200, 0, 0], 'loose': True},
+                {'ref': 'brick', 'part_id': '3005', 'color': 0, 'position_ldu': [0, -100, 0], 'loose': True},
+            ], dry_run=False, owner='alice')
+            self.assertTrue(step['valid'], step)
+            a, b, c, brick = manual_build.state(engine, model, owner='alice')['pieces']
+            self.assertEqual((a['meshes_with'], b['meshes_with'], c['meshes_with']), ([b['id']], [a['id']], []))
+            self.assertNotIn('meshes_with', brick)
+            self.assertTrue(a['drivable'])
+            self.assertNotIn('drivable', brick)
+            turning = manual_build.drive(engine, model, b['id'], owner='alice')
+            self.assertEqual((turning['instance_ids'], turning['gears']), ([a['id'], b['id']], 2))
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                manual_build.drive(engine, model, b['id'], owner='bob')
+
     def test_a_part_is_placed_loose_and_moved(self):
         with TemporaryDirectory() as cache:
             engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))

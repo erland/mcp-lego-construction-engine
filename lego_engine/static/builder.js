@@ -37,6 +37,7 @@ import {createMoving} from "./builder/moving.js";
     mechanism: {},  // What stands still or slides.
     tool: null,  // The open movement tool: "joint", "slide", "bend" or "aim".
     axle: null,  // An axle that reaches a joint just aimed.
+    chain: null,  // The parts that turn with the marked one, while they are shown.
     loose: false,  // Whether the chosen part is placed without having to touch anything.
     carried: [],  // The parts that would follow the marked one.
     drag: null,  // Where a part held by the pointer is being dragged.
@@ -48,12 +49,16 @@ import {createMoving} from "./builder/moving.js";
     const lifted = piece => state.drag?.ids.has(piece.id);
     const shown = state.pieces.map(displayed);
     const style = piece => piece.id === state.marked ? 2
+      : state.chain ? state.chain.ids.has(piece.id)
       : piece.id === state.jointOn || !state.jointOn && !alone.checked && state.carried.includes(piece.id);
     const shifted = part => ({...part, offset: add(part.offset, state.drag.delta)});
     // The part being placed is shown as a marked one is.
     const faded = shown.filter(lifted).map(piece => [shifted(piece), style(piece)]);
     if (state.ghost) faded.push([state.drag?.ghost ? shifted(state.ghost) : state.ghost, 2]);
-    return {solid: shown.filter(piece => !lifted(piece)).map(piece => [piece, style(piece)]), faded};
+    // With a drive train shown, everything outside it fades into the background.
+    const outside = piece => Boolean(state.chain) && !state.chain.ids.has(piece.id);
+    faded.push(...shown.filter(piece => !lifted(piece) && outside(piece)).map(piece => [piece, -1]));
+    return {solid: shown.filter(piece => !lifted(piece) && !outside(piece)).map(piece => [piece, style(piece)]), faded};
   }
   const view = createView(canvas, {say, scene, pieces: () => state.pieces, front: () => state.front});
   if (!view) return;
@@ -120,6 +125,7 @@ import {createMoving} from "./builder/moving.js";
   function showMode() {
     for (const tool of [button("joint"), button("fixed"), button("slide"), button("remove"), alone.parentElement])
       tool.hidden = !editing();
+    showChain();
     button("loose").hidden = editing() || !state.selected || !state.pieces.length;
     button("loose").setAttribute("aria-pressed", String(state.loose));
     moving.show();
@@ -138,17 +144,55 @@ import {createMoving} from "./builder/moving.js";
   }
   const idle = () => state.pieces.length ? "Klicka på en del för att ändra den, eller välj en ny del i listan."
     : "Välj en del och montera den första.";
+  // Which parts a gear, worm or rack turns or is turned by; nothing for other parts.
+  function meshNote(piece) {
+    if (!piece.meshes) return "";
+    const counts = new Map();
+    for (const id of piece.meshes) {
+      const part = state.pieces.find(each => each.id === id)?.part;
+      if (part) counts.set(part, (counts.get(part) || 0) + 1);
+    }
+    const names = [...counts].map(([part, count]) => count > 1 ? `${part} ×${count}` : part);
+    return names.length ? ` · i ingrepp med ${names.join(", ")}` : " · inget ingrepp";
+  }
+  // The button and the count for the drive train of the marked part.
+  function showChain() {
+    const piece = editing() ? state.pieces.find(each => each.id === state.marked) : null;
+    button("drive").hidden = !piece?.drivable;
+    button("drive").setAttribute("aria-pressed", String(Boolean(state.chain)));
+    canvas.dataset.chain = state.chain ? state.chain.ids.size : "";
+    const note = root.querySelector("#drive-note");
+    note.hidden = !state.chain;
+    note.textContent = state.chain?.note || "";
+  }
+  function hideChain() {
+    state.chain = null;
+    showChain();
+  }
+  async function findChain() {
+    const piece = state.marked;
+    const found = await (await call(`/drive?${new URLSearchParams({piece})}`)).json();
+    if (piece !== state.marked) return;
+    const count = (number, one, many) => number ? `${number} ${number === 1 ? one : many}` : "";
+    state.chain = {ids: new Set(found.instance_ids), note: "Drivkedja: " + (found.instance_ids.length === 1
+      ? "bara delen själv" : [count(found.gears, "kugghjul", "kugghjul"), count(found.axles, "axel", "axlar"),
+                              count(found.others, "annan del", "andra delar")].filter(Boolean).join(", "))};
+    showChain();
+    render();
+  }
   function mark_piece(id) {
+    if (id !== state.marked) state.chain = null;
     moving.marked(id);
     button("remove").disabled = !state.marked;
     canvas.dataset.marked = state.marked || "";
+    showChain();
     const piece = state.pieces.find(each => each.id === state.marked);
     pieceColour.disabled = true;
     if (!piece) {
       pieceColour.request = (pieceColour.request || 0) + 1;
       pieceColour.replaceChildren();
     }
-    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}${piece.loose ? " (lös)" : ""}` : "");
+    parts.describe(root.querySelector("#edited"), piece?.part, piece?.colour, piece ? `Vald del: ${piece.part}${piece.loose ? " (lös)" : ""}${meshNote(piece)}` : "");
     if (piece) {
       parts.offerColours(pieceColour, piece.part, piece.colour).catch(error => say(error.message));
       state.joining = moving.findJoints(id).catch(error => say(error.message));
@@ -214,7 +258,7 @@ import {createMoving} from "./builder/moving.js";
   async function load() {
     const saved = await (await call("/state")).json();
     state.pieces = await Promise.all(saved.pieces.map(async piece => ({
-      id: piece.id, shock: piece.shock, bend: piece.bend, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
+      id: piece.id, shock: piece.shock, bend: piece.bend, meshes: piece.meshes_with, drivable: piece.drivable, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
       mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     state.revision = saved.revision;
@@ -226,6 +270,7 @@ import {createMoving} from "./builder/moving.js";
     button("undo").disabled = !state.pieces.length;
     const ids = new Set(state.pieces.map(piece => piece.id));
     canvas.dataset.pieces = ids.size;
+    state.chain = null;  // The model changed, so the drive train may have too.
     if (state.marked) mark_piece(ids.has(state.marked) ? state.marked : null);
   }
   function cancel() {
@@ -313,6 +358,12 @@ import {createMoving} from "./builder/moving.js";
       enableMoves();
       say(state.loose ? "Klicka där delen ska ligga. Den behöver inte sitta fast."
                       : "Klicka på den del du vill bygga på.");
+    },
+    drive: async () => {
+      if (state.chain) { hideChain(); render(); say("Drivkedjan visas inte längre."); return; }
+      await settle();
+      await findChain();
+      say("Allt som vrids tillsammans med delen lyser. Resten är nedtonat.");
     },
     pick: async () => {
       await settle();
