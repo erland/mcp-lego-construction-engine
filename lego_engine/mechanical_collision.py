@@ -1,11 +1,13 @@
 """Solid collision scanning and source-proven cavity refinements."""
 from dataclasses import replace
+from math import dist
 from threading import RLock
 
 import numpy as np
 
 from app.connect import OverlapSettings, solid
 from app.connect.overlap import measure
+from app.connect.vec import add, scale, sub
 
 from . import city_wheels, connector_registry, gear_mesh, joints, stud_cavities
 
@@ -129,6 +131,21 @@ def ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
     return True
 
 
+def _mouths(info, hole):
+    """The ends of a hole, as signs along its axis, that open out of the part.
+
+    Where two holes of one part meet end to end there is no collar recess.
+    """
+    def ends(c):
+        half = scale(c.axis, c.length / 2)
+        return add(c.position, half), sub(c.position, half)
+
+    inner = [point for other in info.connectors if other.kind == 'pin_hole' and other != hole
+             for point in ends(other)]
+    return [sign for sign, end in zip((1, -1), ends(hole))
+            if not any(dist(end, point) < .01 for point in inner)]
+
+
 def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
     """False when an axle or pin only overlaps the voxel fill of the hole it sits in."""
     registry = mechanics.service.registry
@@ -153,7 +170,9 @@ def shaft_bore_overlap(mechanics, a, a_pose, b, b_pose):
             empty = (along <= half) & (radial <= SHAFT_RADIUS**2)
             if hole.kind == 'pin_hole':
                 # A pin's collar sits in the recess at either mouth of the hole.
-                empty |= (along <= half) & (along >= half - COLLAR_DEPTH) & (radial <= COLLAR_RADIUS**2)
+                signed = offset @ np.asarray(hole.axis)
+                for end in _mouths(holed, hole):
+                    empty |= (end * signed <= half) & (end * signed >= half - COLLAR_DEPTH) & (radial <= COLLAR_RADIUS**2)
             grid[tuple(filled[empty].T)] = False
         return solid.meet(replace(shape, grid=grid), holed_pose, other, shafted_pose).depth > OVERLAP.tolerance
     return True

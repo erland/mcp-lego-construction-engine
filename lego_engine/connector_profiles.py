@@ -1,16 +1,15 @@
 """Source-derived connector profiles and shared connection-family predicates."""
 from dataclasses import replace
-from math import dist
 from re import search
 from typing import NamedTuple
 
 from app.connect.connector import merge
-from app.connect.kinds import parallel
-from app.connect.vec import add, dot, scale
+from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
+               ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives,
+               waisted_holes)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -57,31 +56,12 @@ def oblique_stud_pair(moving, anchor):
             and dot(moving.axis, anchor.axis) <= -1 + 1e-6)
 
 
-def _collar_at_mouth(pin, hole):
-    """True for a pin half that reaches into a longer hole with its collar at the mouth.
-
-    A pin's connectors run from each tip to the collar.
-    """
-    if pin.kind not in PIN_KINDS or hole.kind != 'pin_hole' or not parallel(pin.axis, hole.axis):
-        return False
-    collar = add(pin.position, scale(pin.axis, pin.length))
-    mouth = add(hole.position, scale(pin.axis, hole.length / 2))
-    return dist(collar, mouth) < .005
-
-
-def linear_connection(moving, anchor, *, seated=True):
-    """The family a shaft and what it enters make, or None.
-
-    With seated false the two are not yet placed against each other, so only
-    their kinds and lengths are judged.
-    """
+def linear_connection(moving, anchor):
     shaft, bore = (moving, anchor) if moving.kind in SHAFT_KINDS else (anchor, moving)
     # A hole at an odd angle can come out a hair longer than the shaft that fits it.
-    # An axle may end inside a hole; a pin, a bar and a clip span theirs, or a
-    # pin goes into a longer hole up to its collar.
+    # An axle may end inside a hole; a pin, a bar and a clip span theirs.
     long_enough = (axle_engagement.reaches(shaft, bore) if shaft.kind == 'axle'
-                   else shaft.length + .01 >= bore.length > 0
-                   or (shaft.kind in PIN_KINDS and (not seated or _collar_at_mouth(shaft, bore))))
+                   else shaft.length + .01 >= bore.length > 0)
     if not long_enough:
         return None
     if shaft.kind == 'axle' and bore.kind in AXLE_RECEPTACLES:
@@ -323,6 +303,7 @@ def augment_info(mechanics, part_id, part, info):
         if not category.startswith('minifig'):
             info = tube_seats.augment(mechanics.root, mechanics.service, info)
             info = technic_primitives.augment(mechanics.root, info)
+            info = waisted_holes.augment(mechanics.service, info)
             info = bar_sockets.through_studs(mechanics.service, info)
             info = _ball_joints(mechanics, part_id, info)
         if final:

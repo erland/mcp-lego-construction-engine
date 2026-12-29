@@ -1,4 +1,4 @@
-"""Pins in holes longer than one stud, as through an engine cylinder head."""
+"""Two-stud holes that take a pin from each end, as through an engine cylinder head."""
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,12 +7,13 @@ import unittest
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 
+UPRIGHT = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 # The pin lies along Z, as the holes of the cylinder head run.
 ALONG_Z = [0, 0, 1, 0, 1, 0, -1, 0, 0]
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
-class LongPinHoles(unittest.TestCase):
+class WaistedHoles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
@@ -25,7 +26,14 @@ class LongPinHoles(unittest.TestCase):
         engine.seed_part(model, 0, '2850b')
         return engine, model
 
-    def test_a_pin_enters_either_mouth_up_to_its_collar(self):
+    def holes(self, part):
+        return sorted((c.position, c.length) for c in self.mechanics.info(part).connectors
+                      if c.kind == 'pin_hole')
+
+    def test_each_long_hole_is_two_short_ones(self):
+        self.assertEqual(self.holes('2850b'), [((x, 26.0, z), 20.0) for x in (-20.0, 20.0) for z in (-10.0, 10.0)])
+
+    def test_a_pin_enters_either_mouth(self):
         for pin in ('2780', '3673'):
             with self.subTest(pin=pin):
                 engine, model = self.head()
@@ -33,7 +41,7 @@ class LongPinHoles(unittest.TestCase):
                 self.assertEqual({tuple(c['position_ldu']) for c in found},
                                  {(x, 26, z) for x in (-20, 20) for z in (-20, 20)})
 
-    def test_the_collar_may_not_stop_inside_or_outside_the_hole(self):
+    def test_a_pin_stops_only_at_a_mouth(self):
         engine, model = self.head()
         for z, reason in ((10, 'collision'), (0, 'collision'), (30, 'no_free_contact')):
             with self.subTest(z=z):
@@ -43,9 +51,9 @@ class LongPinHoles(unittest.TestCase):
 
     def test_one_pin_at_each_end_and_one_into_the_next_head(self):
         engine, model = self.head()
-        for revision, (part, position) in enumerate((
-                ('2780', [-20, 26, 20]), ('2780', [-20, 26, -20]), ('2850b', [0, 0, 40])), 1):
-            rotation = ALONG_Z if part == '2780' else [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        for revision, (part, position, rotation) in enumerate((
+                ('2780', [-20, 26, 20], ALONG_Z), ('2780', [-20, 26, -20], ALONG_Z),
+                ('2850b', [0, 0, 40], UPRIGHT)), 1):
             step = engine.build_step(model, revision, [{'part_id': part, 'color': 0, 'ref': f'p{revision}',
                                      'position_ldu': position, 'rotation_ldraw': rotation}], dry_run=False)
             self.assertFalse(step.get('diagnostic'), step)

@@ -63,18 +63,13 @@ def probes(axle, hole):
     return tuple(dict.fromkeys(found))
 
 
-PINS = frozenset({'pin', 'pin_friction'})
-
-
 def fitted(info, pose, near):
     """The moving part and its neighbours with partly filled holes split up.
 
     Returns them with two maps from the added connector numbers to the real
     ones: one for the moving part and one per changed neighbour.
     """
-    # A pin fills only part of a hole longer than one stud, which leaves the
-    # other mouth for a second pin.
-    placed = [c for piece in near for c in piece.model_connectors if c.kind == 'axle' or c.kind in PINS]
+    placed = [c for piece in near for c in piece.model_connectors if c.kind == 'axle']
     moving = [c.placed(pose) for c in info.connectors if c.kind == 'axle']
     held = {}
     if placed and any(c.kind in HOLES for c in info.connectors):
@@ -156,8 +151,6 @@ def _filled(hole, axles):
     """The stretches of the hole, measured from its middle, that axles are in."""
     half, spans = hole.length / 2, []
     for axle in axles:
-        if axle.kind in PINS and hole.length <= MODULE + .01:
-            continue
         if not parallel(axle.axis, hole.axis):
             continue
         offset = sub(hole.position, axle.position)
