@@ -4,7 +4,7 @@ from dataclasses import replace
 from app.connect import Pose
 
 from .inventory_alternatives import substitute
-from . import joint_edit, submodels, submodel_transform, swing
+from . import joint_edit, mechanism, submodels, submodel_transform, swing
 from .part_transform import MAX_CHANGES, SnapTransform
 from . import construction_space
 from .joint_graph import snapped
@@ -297,11 +297,22 @@ def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg,
                                 joint_angle_deg=plan['angle'], fixed_side=plan['fixed_side'])
 
 
-def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id, rotate_deg,
-                *, axis_ldraw=None, reach=None, dry_run=False, owner=None):
-    """Turn a group of parts about the joint it shares with another part."""
+def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id=None, rotate_deg=None,
+                *, axis_ldraw=None, reach=None, slide_ldu=None, dry_run=False, owner=None):
+    """Turn a group about the joint it shares with another part, or slide a declared slider."""
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
+        if slide_ldu is not None:
+            if any(v is not None for v in (on_instance_id, rotate_deg, axis_ldraw, reach)):
+                raise ValueError('slide_ldu takes only instance_id')
+            plan = mechanism.plan_slide(engine, model, instance_id, slide_ldu)
+            if 'reason' in plan:
+                return {'revision': model.revision, 'valid': False, 'applied': False,
+                        'diagnostic': {'instance_id': instance_id, **plan}}
+            return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
+                              axis_ldraw=plan['axis'], offset_ldu=plan['offset'], solved=plan['solved'])
+        if on_instance_id is None:
+            raise ValueError('Give on_instance_id to turn a joint, or slide_ldu to slide')
         if reach is not None and rotate_deg is not None:
             raise ValueError('Give rotate_deg or reach, not both')
         if rotate_deg is None:

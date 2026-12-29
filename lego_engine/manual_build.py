@@ -81,6 +81,7 @@ REFUSALS = {
     'joint_angle_blocked': 'Ledens halvor tar emot i den vinkeln.',
     'no_free_contact': 'Leden eller en del tappar fästet i den vinkeln.',
     'joint_bridged': 'Något annat håller ihop delarna på båda sidor om leden.',
+    'fixed_part_would_move': 'Vridningen skulle flytta en del som är fast.',
     'joint_locked': 'Delarna sitter fast i mer än en punkt och kan inte vridas.',
     'not_connected': 'De två delarna sitter inte ihop.',
     'not_a_jointed_assembly': 'Delen har ingen egen led. Klicka på delen den sitter mot.',
@@ -318,7 +319,7 @@ def joint_partners(engine, model_id, instance_id, *, owner):
             # The marked part turns; a joint that would instead swing the part
             # first mounted, and with it the model, is not offered.
             if (reason in (None, 'ball_joint_needs_axis')
-                    and first not in (instance_id, *plan.get('carried', ()))):
+                    and not {first, *model.fixed} & {instance_id, *plan.get('carried', ())}):
                 found.append({'id': other, 'ball': reason is not None})
         return {'joints': found, 'carried': model_edits.carried_by(model, instance_id)}
 

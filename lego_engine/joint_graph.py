@@ -127,6 +127,10 @@ class Graph:
             if piece.submodel_id:
                 return {'reason': 'detach_from_submodel_first'}
             edits[piece.id] = replace(piece, pose=pose, joint_angle=angle)
+        held = [key for key, piece in edits.items()
+                if key in self.model.fixed and piece.pose != self.pieces[key].pose]
+        if held:
+            return {'reason': 'fixed_part_would_move', 'fixed_instance_ids': held}
         return {'edits': edits, 'carried': carried}
 
     def _self_collision(self, key, angle):

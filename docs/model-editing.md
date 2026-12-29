@@ -192,6 +192,37 @@ samma axel.
   intervall förbi 180 fortsätter, till exempel `[150, 210]`. Hinder mellan två
   provade vinklar syns inte.
 
+**Fast del.** `set_mechanism(model_id, expected_revision, fixed=[...])` anger vilka
+delar som står still, till exempel ramen. `swing_parts` och `set_joint_angle`
+flyttar dem aldrig: en vridning som skulle göra det nekas med
+`fixed_part_would_move`. Utan detta kan en vridning ta med sig hela ramen genom
+ett länkage. Listan ersätts vid varje anrop, `[]` tömmer den, och
+`inspect_model` visar den som `mechanism`. Den sparas med modellen och följer med
+vid kopiering och återställning av en revision. `undo` ändrar den inte.
+`transform_parts` påverkas inte. För en hopmonterad led väljer `auto` den sida
+som bär den fasta delen.
+
+**Glidande del.** En del som glider, till exempel en kuggstång, anges med
+`set_mechanism(..., sliders=[{instance_id, axis_ldraw, min_ldu, max_ldu}])`,
+eftersom det inte går att läsa ur kontakterna. Vägen räknas från där delen står
+när den anges. `swing_parts(model_id, expected_revision, instance_id,
+slide_ldu=...)` flyttar den relativt, tillsammans med allt som hänger ihop med
+den fram till de fasta delarna, och svarar med `offset_ldu`. Glidaren får ligga
+mot en fast del, som då styr den. `beyond_travel`: utanför vägen.
+`held_by_fixed_part`: en medföljande del sitter i en fast del. Kollision eller
+tappad kontakt nekar hela flytten. Båda listorna ersätts vid varje anrop.
+Glidaren måste redan kunna monteras, som första del eller med en kontakt.
+
+Finns det fasta delar drar en länk mellan två kulor inte med sig andra ändan.
+Sidan där vrids i stället runt linjen där den möter de fasta delarna, så att
+avståndet mellan kulorna består; av två lösningar väljs den närmaste. Svaret
+listar vridningarna i `solved`. Så styrs till exempel båda hjulhållarna med en
+flytt av kuggstången. En okänd vinkel löses per länk: `link_cannot_follow` när
+fler leder måste röra sig, `link_cannot_reach` när länken inte räcker,
+`link_side_locked` när andra sidan inte sitter på en linje och
+`link_end_is_fixed` när andra kulan är fast. Bara en glidning flyttar länkar så;
+en vridning med `swing_parts` räknar dem inte om.
+
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,
 target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för

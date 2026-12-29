@@ -29,7 +29,12 @@ def plan(engine, model, instance_id, angle_deg, fixed_side):
               for body in (0, 1)]
     if groups[0] & groups[1]:
         return {'reason': 'joint_bridged'}
-    if fixed_side == 'auto':
+    if fixed_side == 'auto' and (held := [any(key in model.fixed and key != instance_id for key, _ in group)
+                                         for group in groups]).count(True) == 1:
+        fixed_side = 'first' if held[0] else 'second'
+    elif fixed_side == 'auto' and instance_id in model.fixed:
+        fixed_side = 'first'  # turning the second half leaves the part's own pose
+    elif fixed_side == 'auto':
         # Keep the half that carries the earliest built neighbour in place.
         order = {p.id: i for i, p in enumerate(model.pieces)}
         first = [min((order[key] for key, _ in group if key != instance_id),

@@ -14,6 +14,15 @@ class BallReach(BaseModel):
     distance_ldu: float = Field(gt=0, le=2000, description='Socket spacing of the link: 100 for 2739a and 32005')
 
 
+class Sliding(BaseModel):
+    """A part that slides, such as a steering rack, and how far."""
+    model_config = ConfigDict(extra='forbid')
+    instance_id: str
+    axis_ldraw: list[float] = Field(min_length=3, max_length=3, description='Direction of positive slide_ldu')
+    min_ldu: float = Field(ge=-1000, le=0, description='Travel backwards from where the part is now')
+    max_ldu: float = Field(ge=0, le=1000, description='Travel forwards from where the part is now')
+
+
 def register(context):
     server = context.server
     engine = context.engine
@@ -37,11 +46,12 @@ def register(context):
 
     @server.tool(structured_output=True, meta=tool_meta)
     def swing_parts(model_id: str, expected_revision: int, instance_id: str,
-                    on_instance_id: str,
+                    on_instance_id: str | None = None,
                     rotate_deg: Annotated[float, Field(ge=-360, le=360)] | None = None,
                     dry_run: bool = False,
                     axis_ldraw: Annotated[list[float], Field(min_length=3, max_length=3)] | None = None,
-                    reach: BallReach | None = None) -> dict[str, object]:
+                    reach: BallReach | None = None,
+                    slide_ldu: Annotated[float, Field(ge=-2000, le=2000)] | None = None) -> dict[str, object]:
         """Turn parts about the joint between two touching parts.
 
         For bars in clips, click hinges, swivel and tilt hinges, turntables, ball
@@ -58,10 +68,38 @@ def register(context):
         ball carried by the moving side distance_ldu from the other ball, whether
         each is accepted, and the reachable distances. Nothing changes; call again
         with the chosen rotate_deg, then find_placements finds the link.
+        To slide a part declared with set_mechanism, give only instance_id and
+        slide_ldu (relative). Everything hanging together with it goes along, up to
+        fixed parts; offset_ldu reports where it now stands. With fixed parts
+        declared, a link between two balls stays its length: the side at its far
+        end turns where it meets the fixed parts, as listed in solved, so one call
+        steers. beyond_travel, held_by_fixed_part (a carried part holds on to a
+        fixed one), link_cannot_reach, link_cannot_follow (more than one joint
+        would have to move), link_side_locked, link_end_is_fixed or a collision
+        rejects it all. Only a slide moves links this way, not a turn.
         """
         return engine.swing_parts(model_id, expected_revision, instance_id, on_instance_id,
                                   rotate_deg, axis_ldraw=axis_ldraw, dry_run=dry_run, owner=owner(),
-                                  reach=None if reach is None else reach.model_dump())
+                                  reach=None if reach is None else reach.model_dump(), slide_ldu=slide_ldu)
+
+    @server.tool(structured_output=True, meta=tool_meta)
+    def set_mechanism(model_id: str, expected_revision: int,
+                      fixed: Annotated[list[str], Field(max_length=128)] | None = None,
+                      sliders: Annotated[list[Sliding], Field(max_length=32)] | None = None) -> dict[str, object]:
+        """Say which mounted parts stand still or slide, before moving joints.
+
+        swing_parts and set_joint_angle then never move those parts: a turn that
+        would is refused as fixed_part_would_move. Without it a swing can carry the
+        whole frame along through a linkage.
+        sliders are parts that move along a line, such as a rack; swing_parts with
+        slide_ldu moves them. They cannot be read from the contacts, so they are
+        declared with their travel, counted from where the part is now.
+        Both lists are replaced: give all of them every time, leaving one out
+        clears it. inspect_model reports them as mechanism, with offset_ldu.
+        transform_parts is not affected; declare again after moving a slider so.
+        """
+        return engine.set_mechanism(model_id, expected_revision, fixed or [],
+                                    [s.model_dump() for s in sliders or []], owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def transform_parts(model_id: str, expected_revision: int,
