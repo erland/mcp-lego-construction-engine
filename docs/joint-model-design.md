@@ -1,7 +1,9 @@
 # Design: generell ledmodell
 
-Förslag. Steg 1 (fast del), 2 (glidled) och 3 (länkar följer) är byggda, resten
-inte. Steg 3 gäller tills vidare när en glidled driver, inte en vridning. Dagens beteende beskrivs i
+Förslag. Steg 1 (fast del), 2 (glidled) och 3 (länkar följer) är byggda, universalknuten
+inte. Steg 3 gäller tills vidare när en glidled driver, inte en vridning. Steg 4
+(stötdämpare) är också byggt: dämparen har ett eget fält
+(`compression`) i stället för `joint_offset`. Dagens beteende beskrivs i
 [modellredigering](model-editing.md).
 
 ## Varför

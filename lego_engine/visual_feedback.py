@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import numpy as np
 from app.connect import Pose
 from app.connect.spatial import placed_box, SpatialHash
-from . import joints
+from . import joints, telescopic
 from app.mesh.scene import TO_SCENE
 
 from .model_frame import ModelFrame
@@ -34,8 +34,11 @@ class VisualSelection(BaseModel):
                     number_holes_of=self.number_holes_of)
 
 
-def row_geometry(row):
-    return joints.geometry_id(row['ldraw_id'], row.get('joint_angle_deg'))
+def row_geometry(row, part_id=None):
+    part_id = part_id or row['ldraw_id']
+    if row.get('compression_ldu'):
+        return telescopic.geometry_id(part_id, row['compression_ldu'])
+    return joints.geometry_id(part_id, row.get('joint_angle_deg'))
 
 
 def validate_bounds(bounds):
@@ -49,8 +52,7 @@ def intersects(a,b):
 
 
 def piece_bounds(engine, piece):
-    info = engine.mechanics.info(joints.geometry_id(
-        piece.get('ldraw_id', piece['part_id']), piece.get('joint_angle_deg')))
+    info = engine.mechanics.info(row_geometry(piece, piece.get('ldraw_id', piece['part_id'])))
     pose = Pose.from_ldraw(piece['position_ldu'],piece['rotation_ldraw'])
     return placed_box(pose,info.shape.bounds) if info.shape.bounds is not None else None
 

@@ -9,7 +9,7 @@ from .common import require_view_revision
 
 
 PIECE_FIELDS = ('instance_id', 'part_id', 'color', 'position_ldu', 'position_frame_ldu', 'quarter_turns',
-                'quarter_turns_frame', 'submodel_id', 'joint_angle_deg', 'meshes_with', 'loose', 'geometry_approximate', 'connectors',
+                'quarter_turns_frame', 'submodel_id', 'joint_angle_deg', 'compression_ldu', 'meshes_with', 'loose', 'geometry_approximate', 'connectors',
                 'connector_profile_version', 'connector_metadata')
 
 

@@ -4,7 +4,7 @@ import struct
 import numpy as np
 from app.connect import Pose
 
-from . import joints
+from . import joints, telescopic
 from app.mesh import MeshError, part_mesh, placement_to_scene
 
 # Fixed binary format: magic, vertex count, min/max scene XYZ, interleaved vertices.
@@ -26,15 +26,16 @@ def preview(engine, model_id, revision, owner):
 
 
 def rigid_rows(engine, piece):
-    """One row per rigid mesh; a posed joint is drawn as its two halves."""
-    angle = piece.get('joint_angle_deg')
-    if not angle:
+    """One row per rigid mesh; a posed joint or pushed-together shock is drawn as its parts."""
+    angle, compression = piece.get('joint_angle_deg'), piece.get('compression_ldu')
+    if not angle and not compression:
         return (piece,)
-    info = engine.mechanics.info(joints.geometry_id(piece['ldraw_id'], angle))
+    info = engine.mechanics.info(telescopic.geometry_id(piece['ldraw_id'], compression) if compression
+                                 else joints.geometry_id(piece['ldraw_id'], angle))
     pose = Pose.from_ldraw(piece['position_ldu'], piece['rotation_ldraw'])
     return tuple({**piece, 'ldraw_id': child.name.removesuffix('.dat'),
                   'position_ldu': world.translation, 'rotation_ldraw': world.rotation}
-                 for child, world in joints.bodies(info, pose))
+                 for child, world in joints.drawn(info, pose))
 
 
 def preview_snapshot(engine, model, *, solid_rgb=None, highlight_ids=(), instance_rgba=None):

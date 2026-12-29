@@ -8,7 +8,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
-from . import connector_seat, construction_space, gear_mesh, mechanism, step_placement
+from . import connector_seat, construction_space, gear_mesh, mechanism, step_placement, telescopic
 from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
@@ -101,6 +101,8 @@ class BuildStepPart(BaseModel):
     facing: Literal['forward', 'back', 'left', 'right'] | None = None
     loose: bool = False
     slides: Slides | None = None
+    compression_ldu: float | None = Field(default=None, ge=0,
+                                          description='Mount a shock absorber this much pushed together')
 
     @model_validator(mode='after')
     def validate_request(self):
@@ -312,6 +314,15 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
             fail(name, reason, **violation)
             continue
         part_id = engine._geometry_id(model, row.part_id)
+        if row.compression_ldu:
+            telescope = engine.mechanics.telescope(part_id)
+            if telescope is None:
+                fail(name, 'not_a_shock_absorber')
+                continue
+            if row.compression_ldu > telescope.travel:
+                fail(name, 'shock_beyond_travel', max_compression_ldu=telescope.travel)
+                continue
+            part_id = telescopic.geometry_id(part_id, row.compression_ldu)
         if not model.pieces and not pieces:
             if anchor is not None or pose.translation != Pose().translation or (
                     pose.rotation != Pose().rotation):
@@ -354,7 +365,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
         if stock is not None:
             used[key] += 1
         piece = Piece(uuid4().hex, row.part_id, row.color, pose, contacts, kinds, hinges,
-                      build_step_id=step_id, loose=row.loose)
+                      build_step_id=step_id, loose=row.loose, compression=row.compression_ldu or None)
         trial.put(engine.mechanics.placed(piece.id, len(model.pieces)+len(pieces), part_id, pose))
         refs[name] = piece.id
         pieces.append(piece)
@@ -376,6 +387,7 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
              **({'substituted_part': substitutions[name]} if name in substitutions else {}),
              **({'seat': seated[name]} if name in seated else {}),
              **({'loose': True} if p.loose else {}),
+             **({'compression_ldu': p.compression} if p.compression else {}),
              **engine._reference_fields(model, p.part_id)}
             for name, p in placed_rows]
     return {'valid': True, 'applied': False, 'revision': model.revision, 'parts': rows,

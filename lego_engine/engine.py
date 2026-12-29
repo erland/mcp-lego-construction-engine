@@ -373,6 +373,7 @@ class Engine:
                 'part_id': piece.part_id, 'ldraw_id': self._inventory_rules.catalog_part(model, piece.part_id).ldraw_id,
                 'color': piece.color, 'position_ldu': piece.pose.translation,
                 **({'joint_angle_deg': piece.joint_angle} if piece.joint_angle else {}),
+                **({'compression_ldu': piece.compression} if piece.compression else {}),
                 'rotation_ldraw': piece.pose.rotation, 'quarter_turns': quarter_turns(piece.pose),
                 **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
 
@@ -472,6 +473,7 @@ class Engine:
                  **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
                  'quarter_turns': quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  **({'joint_angle_deg': p.joint_angle} if p.joint_angle else {}),
+                 **({'compression_ldu': p.compression} if p.compression else {}),
                  'contacts': p.contacts, 'checks': checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'meshes_with': meshes[p.id]} if p.id in meshes else {}),
                  **({'loose': True} if p.loose else {}),

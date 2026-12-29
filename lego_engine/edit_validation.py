@@ -43,9 +43,9 @@ def evaluate_edits(engine, model, edits, *, replacement=False, removed=frozenset
             if piece.id in edits and (failure := construction_space.check(engine,model,updated.part_id,pose)):
                 return {**result,'valid':False,'diagnostic':{'instance_id':piece.id,'selected':True,**failure}},None,None
             if updated.part_id != piece.part_id:
-                updated = replace(updated, joint_angle=None)
-            recheck |= ((updated.part_id, pose, updated.joint_angle)
-                        != (piece.part_id, piece.pose, piece.joint_angle))
+                updated = replace(updated, joint_angle=None, compression=None)
+            recheck |= ((updated.part_id, pose, updated.joint_angle, updated.compression)
+                        != (piece.part_id, piece.pose, piece.joint_angle, piece.compression))
             if recheck and order != 0:
                 contacts, collision, kinds, hinges = engine.mechanics.check(engine._inventory_rules.piece_geometry(model, updated), pose, trial)
                 if collision != 'verified' or (not contacts and updated.submodel_id is None and not updated.loose):
@@ -64,6 +64,7 @@ def evaluate_edits(engine, model, edits, *, replacement=False, removed=frozenset
                     'previous_position_ldu':piece.pose.translation, 'previous_rotation_ldraw':piece.pose.rotation,
                     'position_ldu':pose.translation, 'rotation_ldraw':pose.rotation,
                     **({'joint_angle_deg':updated.joint_angle} if updated.joint_angle else {}),
+                    **({'compression_ldu':updated.compression} if updated.compression else {}),
                     **(model.reference_frame.pose_data(pose) if model.reference_frame else {}),
                     'contacts':updated.contacts, 'checks':checks(updated.connection_types)}
                 if replacement:

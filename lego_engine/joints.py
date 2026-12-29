@@ -29,6 +29,7 @@ class Joint:
 class JointedInfo(PartInfo):
     bodies: tuple = ()        # ((child PartInfo, local Pose), ...)
     body_of: tuple = ()       # body index of each connector
+    soft: tuple = ()          # ((child PartInfo, local Pose), ...) drawn but not solid
 
 
 def bodies(info, pose):
@@ -36,6 +37,13 @@ def bodies(info, pose):
     if not isinstance(info, JointedInfo):
         return ((info, pose),)
     return tuple((child, pose.compose(local)) for child, local in info.bodies)
+
+
+def drawn(info, pose):
+    """Everything to show or export: the solids and what is only drawn."""
+    if not isinstance(info, JointedInfo):
+        return ((info, pose),)
+    return tuple((child, pose.compose(local)) for child, local in (*info.bodies, *info.soft))
 
 
 def turn(pivot, degrees):

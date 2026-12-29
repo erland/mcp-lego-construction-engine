@@ -64,6 +64,8 @@ def register(context):
         it may later be moved or slid free of contact. Use it only on purpose: it
         is not checked to be supported. slides={axis_ldraw,min_ldu,max_ldu} also
         declares the part as a slider (see set_mechanism).
+        compression_ldu mounts a shock absorber already pushed together, when
+        what holds its eyes is closer than its full length.
         A gear, worm or rack row has meshes_with: the parts its teeth engage, as
         ref or instance_id. An empty list means it drives nothing.
         A part the stock lacks is replaced by the same part under another number

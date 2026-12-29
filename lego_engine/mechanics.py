@@ -19,7 +19,7 @@ from app.library.headers import read_header
 from app.library.index import KIND_ALIAS, KIND_MOVED, KIND_PART, kind_of, moved_target
 
 from .tilted_rotations import inward, tilted_rotations
-from . import (axle_engagement, ball_links, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies,
+from . import (axle_engagement, ball_links, bar_holes, bar_sockets, city_wheels, click_hinges, joints, minifig_body, rigid_assemblies, telescopic,
                connector_profiles, connector_registry, mechanical_collision, mechanical_contacts)
 # Preserve existing imports and facade constants.
 from .connector_profiles import (AXLE_RECEPTACLES, PIN_KINDS, STUD_MATES, SHAFT_KINDS,
@@ -281,6 +281,9 @@ class Mechanics:
     # A set holds a few hundred distinct parts; recovering heavy ones takes over a second.
     @lru_cache(maxsize=512)
     def info(self, part_id):
+        if telescopic.SEPARATOR in part_id:
+            base, compression = part_id.split(telescopic.SEPARATOR)
+            return self._telescopic_info(base, float(compression))
         if joints.SEPARATOR in part_id:
             base, angle = part_id.split(joints.SEPARATOR)
             return self._jointed_info(base, float(angle))
@@ -289,6 +292,15 @@ class Mechanics:
             return self.info(part.ldraw_id)
         info = self.service.info(f'{part_id}.dat')
         return connector_profiles.augment_info(self, part_id, part, info)
+
+    @lru_cache(maxsize=1024)
+    def telescope(self, part_id):
+        """How the part is pushed together, or None."""
+        return telescopic.describe(self, part_id)
+
+    @lru_cache(maxsize=64)
+    def _telescopic_info(self, part_id, compression):
+        return telescopic.info(self, part_id, compression)
 
     @lru_cache(maxsize=64)
     def _jointed_info(self, part_id, angle):
