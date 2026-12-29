@@ -86,6 +86,8 @@ class ManualBuilder:
             'Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
             'Står still gör att en del aldrig flyttas av en led. Skjut anger att den markerade delen glider, '
             'och flyttar den sedan med det som sitter på den; länkar och stötdämpare följer med när ramen står still. '
+            'Placera löst lägger en ny del där du klickar, utan att den sitter fast; flytta den sedan en halv stud '
+            'eller en plate i taget. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. '
             'På pekskärm vrider ett finger vyn och två fingrar zoomar. Endast placeringar som motorn '
@@ -126,6 +128,7 @@ class ManualBuilder:
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
             '<select id="piece-colour" aria-label="Delens färg" title="Delens färg" disabled></select>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
+            '<button type="button" data-action="loose" aria-pressed="false" title="Lägg delen var du vill, utan att den sitter fast" hidden>Placera löst</button>'
             '<button type="button" data-action="fixed" aria-pressed="false" title="Delen rör sig aldrig när leder vrids eller skjuts" disabled>Står still</button>'
             '<button type="button" data-action="slide" aria-pressed="false" title="G" disabled>Skjut</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
@@ -240,6 +243,14 @@ class ManualBuilder:
             elif action == 'turn':
                 result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
                                            float(field('degrees')), field('axis'), owner=owner)
+            elif action == 'loose':
+                dry_run = form.get('dry_run') == ['1']
+                result = manual_build.place_loose(
+                    self.engine, model_id, revision, field('part'), self.number(field('color')),
+                    [float(v) for v in field('position').split(',')],
+                    [float(v) for v in field('rotation').split(',')], dry_run=dry_run, owner=owner)
+                if dry_run:
+                    return {'revision': revision}
             elif action == 'fixed':
                 result = manual_build.declare(self.engine, model_id, revision, field('piece'),
                                               fixed=field('on') == '1', owner=owner)

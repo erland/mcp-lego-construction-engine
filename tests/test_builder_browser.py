@@ -5,6 +5,7 @@ that Playwright can find. The page is served by the application itself; the
 browser's requests are handed to it without opening a port.
 """
 import os
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -130,6 +131,44 @@ class BuilderBrowserTest(unittest.TestCase):
         self.expect(self.page.locator('#build-status')).to_contain_text(text)
 
     # Building.
+
+    def test_a_part_is_placed_loose_on_a_tile_and_stepped(self):
+        model = self.model(('6636', 7, (0, 0, 0)))
+        page = self.open(model)
+        canvas = page.locator('#build-canvas')
+        page.locator('#part-list button', has_text='3004').first.click()
+        self.idle()
+        self.press('Placera löst')
+        page.mouse.click(*self.point())
+        self.idle()
+        self.expect(canvas).to_have_attribute('data-ghost', re.compile('^loose:'))
+        start = [int(v) for v in canvas.get_attribute('data-position').split(',')]
+        self.assertEqual(start[1], -24)  # resting on the tile
+        page.keyboard.press('ArrowRight')
+        self.idle()
+        stepped = [int(v) for v in canvas.get_attribute('data-position').split(',')]
+        self.assertEqual(abs(stepped[0] - start[0]) + abs(stepped[2] - start[2]), 10)
+        page.keyboard.press('PageUp')
+        self.idle()
+        page.keyboard.press('r')
+        self.idle()
+        self.press('✓ Montera')
+        saved = self.engine.inspect_model(model, owner='alice')['pieces'][1]
+        self.assertTrue(saved['loose'])
+        self.assertEqual(round(saved['position_ldu'][1]), -32)
+        # Mounted, it is still moved freely: marked, stepped up and saved.
+        for below, right in ((b, r) for b in (0, -0.05, 0.05, -0.1, 0.1) for r in (0, -0.1, 0.1, -0.2, 0.2)):
+            page.mouse.click(*self.point(below, right))
+            self.idle()
+            if '(lös)' in page.locator('#edited').inner_text():
+                break
+        self.assertIn('(lös)', page.locator('#edited').inner_text())
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+        page.keyboard.press('PageUp')
+        self.idle()
+        self.press('✓ Montera')
+        moved = self.engine.inspect_model(model, owner='alice')['pieces'][1]
+        self.assertEqual(round(moved['position_ldu'][1]), -40)
 
     def test_a_part_is_declared_sliding_and_slid(self):
         model = self.engine.create_model(owner='alice')['model_id']

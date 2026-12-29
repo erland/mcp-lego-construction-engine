@@ -21,8 +21,49 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
     for (const candidate of result.candidates) pool.set(candidate.id, candidate);
     return result;
   }
+  // A loose part goes where the user says; only collisions and stock can refuse it.
+  const loose = () => editing()
+    ? Boolean(state.pieces.find(each => each.id === state.marked)?.loose)
+    : state.loose || Boolean(state.ghost?.candidate?.loose);
+  const snap = (value, grid) => Math.round(value / grid) * grid;
+  // The box around a turned mesh, about its origin.
+  function extent(turn, shape) {
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(corner =>
+      apply(turn, [0, 1, 2].map(i => corner >> i & 1 ? shape.hi[i] : shape.lo[i])));
+    return [0, 1, 2].map(i => [Math.min(...corners.map(c => c[i])), Math.max(...corners.map(c => c[i]))]);
+  }
+  function placed(turn, offset, shape) {
+    const centre = mul(add(shape.lo, shape.hi), 0.5);
+    return {id: `loose:${offset}:${turn}`, loose: true, position: flip(offset), rotation: sceneTurn(turn),
+            center: flip(add(apply(turn, centre), offset))};
+  }
+  const shapeNow = () => editing() ? state.pieces.find(each => each.id === state.marked).mesh : state.ghost.mesh;
+  // Let the engine judge a free place before it is shown.
+  async function takeLoose(candidate) {
+    if (!editing())
+      await call("/loose", {part: state.selected, color: colour(), position: candidate.position.join(","),
+                            rotation: candidate.rotation.join(","), dry_run: 1});
+    else await call("/move", {...moveFields(candidate), dry_run: 1});
+    await take(candidate);
+  }
+  // Resting against the clicked surface, on a half-stud grid along it.
+  async function proposeLoose(hit) {
+    cancel();
+    const geometry = await mesh(state.selected, colour());
+    const turn = [1, 0, 0, 0, 1, 0, 0, 0, 1], box = extent(turn, geometry);
+    const main = [0, 1, 2].reduce((a, b) => Math.abs(hit.normal[b]) > Math.abs(hit.normal[a]) ? b : a, 0);
+    const offset = [0, 1, 2].map(i => i === main
+      ? hit.point[i] - box[i][hit.normal[i] > 0 ? 0 : 1]
+      : snap(hit.point[i] - (box[i][0] + box[i][1]) / 2, i === 1 ? 4 : 10));
+    const candidate = placed(turn, offset, geometry);
+    await call("/loose", {part: state.selected, color: colour(), position: candidate.position.join(","),
+                          rotation: candidate.rotation.join(","), dry_run: 1});
+    state.ghost = {mesh: geometry};
+    show(candidate);
+  }
   async function propose(hit) {
     if (!state.selected) { say("Välj en del först."); return; }
+    if (state.loose && state.pieces.length) { await proposeLoose(hit); return; }
     cancel();
     say("Söker placeringar…");
     const geometry = await mesh(state.selected, colour());
@@ -95,6 +136,11 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
   }
   async function step(name) {
     const here = current(), way = direction(name), from = middle(here);
+    if (loose()) {
+      const offset = add(flip(here.position), mul(way, way[1] ? 8 : 10));
+      await takeLoose(placed(sceneTurn(here.rotation), offset, shapeNow()));
+      return;
+    }
     if (pooled !== movers()) focus = null;
     // A neighbour already found one stud or plate away needs no new search.
     const next = focus && length(sub(from, focus)) <= 40 ? neighbour(here, way) : null;
@@ -114,6 +160,16 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
   // quarters would be a turn the other way, so it is not tried.
   async function rotate(tip, sign) {
     const here = current(), from = middle(here);
+    if (loose()) {
+      // Turned about its middle, keeping the height of its underside.
+      const shape = shapeNow(), facing = sceneTurn(here.rotation), origin = flip(here.position);
+      const turn = quarterTurn(facing, tip ? direction("right") : [0, 1, 0], sign);
+      const before = extent(facing, shape), after = extent(turn, shape);
+      const offset = [0, 1, 2].map(i => i === 1 ? origin[1] + before[1][0] - after[1][0]
+        : snap(origin[i] + (before[i][0] + before[i][1] - after[i][0] - after[i][1]) / 2, 10));
+      await takeLoose(placed(turn, offset, shape));
+      return;
+    }
     if (!focus || length(sub(from, focus)) > 10) await search(from);
     const axis = tip ? direction("right") : [0, 1, 0];
     const facing = sceneTurn(here.rotation);
@@ -139,6 +195,12 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
   async function drop({delta}) {
     if (length(delta) < 4) return;
     const here = current(), target = add(middle(here), delta);
+    if (loose()) {
+      const from = add(flip(here.position), delta);
+      const offset = [snap(from[0], 10), from[1], snap(from[2], 10)];
+      await takeLoose(placed(sceneTurn(here.rotation), offset, shapeNow()));
+      return;
+    }
     say("Söker en plats…");
     const origin = add(flip(here.position), delta);
     const {partial} = await search(origin, here.rotation);
@@ -165,7 +227,7 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
     const kept = {pool, focus};
     return () => { ({pool, focus} = kept); };
   }
-  return {propose, step, rotate, drop, reset, keep, middle: () => focus,
+  return {propose, step, rotate, drop, reset, keep, loose, middle: () => focus,
           complete: () => complete,
           // The same place as a proposal made before, such as in another colour.
           async again(proposed) {
