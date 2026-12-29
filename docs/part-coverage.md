@@ -121,6 +121,19 @@ stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 49151, 64872 och 65746 finns inte i det officiella LDraw och visas ungefärligt med sina
 tidigare gjutningar 18352, 57515 och 48496. Kulor och kulskålar
 beskrivs under "Kulleder" nedan.
+En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
+En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
+grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en
+axel med stopp, där stoppet tar 2 LDU av sista studsen. Resten av hålet är ledigt för en
+annan axel. Kollisionskontrollen och krocken mellan axlarna gäller som förut.
+På en axel, pinne eller stång som är längre än hålet föreslår sökningen ändarna och mitten,
+varje studs räknat från båda ändarna, och lägen dikt an mot det som redan sitter där. Andra
+lägen går att montera med exakta koordinater.
+I kollisionskontrollen räknas ett hål som tomt för en axel eller pinne som sitter exakt
+i det, även där den förenklade kroppen har fyllt igen det (till exempel mitthålet i 32034),
+liksom försänkningen för pinnens krage vid hålets mynningar.
+Sökningen vrider även axlar och pinnar till vinklade hål (till exempel 32015), som inga
+kvartsvarv kan rikta in. Kortas listan tas förslag från varje riktning i tur och ordning.
 
 Kugghjul, snäckor och kuggstänger i ingrepp får överlappa i kuggarna, eftersom kollisionsmodellen inte kan väva dem i varandra. Allt annat kontrolleras som vanligt. Delens slag läses ur katalognamnet, och kuggarnas inbördes vinkelläge kontrolleras inte.
 
