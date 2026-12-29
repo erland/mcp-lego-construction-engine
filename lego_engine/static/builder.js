@@ -1,5 +1,5 @@
 /* Manual building: parts are drawn as instances of one mesh per part and colour. */
-import {add, sub, flip, sceneTurn, apply, inverse, turnKey} from "./builder/math.js";
+import {add, sub, flip, sceneTurn, apply, inverse, turnKey, quarterTurn} from "./builder/math.js";
 import {createView} from "./builder/view.js";
 import {createApi} from "./builder/api.js";
 import {createParts} from "./builder/parts.js";
@@ -268,6 +268,7 @@ import {createMoving} from "./builder/moving.js";
     view.updateDepth();
     button("seed").hidden = state.pieces.length > 0;
     button("undo").disabled = !state.pieces.length;
+    ["worldleft", "worldright", "worldup", "worlddown"].forEach(name => { button(name).disabled = !state.pieces.length; });
     const ids = new Set(state.pieces.map(piece => piece.id));
     canvas.dataset.pieces = ids.size;
     state.chain = null;  // The model changed, so the drive train may have too.
@@ -312,6 +313,16 @@ import {createMoving} from "./builder/moving.js";
       await parts.refreshColours();
     }
     say(message);
+  }
+  // A quarter turn of everything, about the vertical or the axis across the screen.
+  async function turnModel(tip, sign) {
+    await settle();
+    const {right} = view.camera();
+    const across = Math.abs(right[0]) >= Math.abs(right[2]) ? [Math.sign(right[0]), 0, 0] : [0, 0, Math.sign(right[2])];
+    const turn = quarterTurn([1, 0, 0, 0, 1, 0, 0, 0, 1], tip ? across : [0, 1, 0], sign);
+    mark_piece(null);
+    await commit("/turn-model", {rotation: sceneTurn(turn).join(",")}, "Hela modellen är vriden.");
+    view.frame(); view.updateDepth(); render();
   }
   const actions = {
     ...moving.actions,
@@ -365,6 +376,8 @@ import {createMoving} from "./builder/moving.js";
       await findChain();
       say("Allt som vrids tillsammans med delen lyser. Resten är nedtonat.");
     },
+    worldleft: () => turnModel(false, -1), worldright: () => turnModel(false, 1),
+    worldup: () => turnModel(true, -1), worlddown: () => turnModel(true, 1),
     pick: async () => {
       await settle();
       eyedropper(!picking());

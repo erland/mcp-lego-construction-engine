@@ -75,6 +75,10 @@ class ManualBuilder:
             for view, label, key in (('front', 'Framifrån', 1), ('back', 'Bakifrån', 2), ('left', 'Från vänster', 3),
                                      ('right', 'Från höger', 4), ('top', 'Uppifrån', 5),
                                      ('bottom', 'Underifrån', 6)))
+        whole = ''.join(
+            f'<button type="button" data-action="{action}" disabled>{label}</button>'
+            for action, label in (('worldleft', '⟲ Vänster'), ('worldright', '⟳ Höger'),
+                                  ('worldup', '⤴ Tippa upp'), ('worlddown', '⤵ Tippa ner')))
         overlay = (
             f'<div id="move-bar"><div class="pad turn">{turns}</div><div class="pad move">{moves}</div></div>'
             '<div class="pad top">'
@@ -100,7 +104,7 @@ class ManualBuilder:
             '<button type="button" data-action="cancel" title="Esc" disabled>✕ Avbryt</button></div>'
             '<div class="pad view"><details class="menu" id="view-menu"><summary title="Byt vy">Vy ▾</summary>'
             f'<div class="choices">{views}<button type="button" data-action="reset" title="Home">Återställ vy</button>'
-            '</div></details></div>'
+            f'<p class="choices-title">Vrid hela modellen</p>{whole}</div></details></div>'
             '<div class="pad joint" id="joint-bar" hidden>'
             '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
             '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
@@ -258,8 +262,8 @@ class ManualBuilder:
             if action == 'add':
                 result = self.engine.add_part(model_id, revision, field('placement'), owner=owner)
             elif action == 'seed':
-                result = self.engine.seed_part(model_id, revision, field('part'),
-                                               self.number(field('color')), owner=owner)
+                result = manual_build.seed(self.engine, model_id, revision, field('part'),
+                                           self.number(field('color')), owner=owner)
             elif action == 'turn':
                 result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
                                            float(field('degrees')), field('axis'), owner=owner)
@@ -290,6 +294,9 @@ class ManualBuilder:
             elif action == 'slide':
                 result = manual_build.slide(self.engine, model_id, revision, field('piece'),
                                             float(field('amount')), owner=owner)
+            elif action == 'turn-model':
+                return manual_build.turn_model(self.engine, model_id, revision,
+                    [float(v) for v in field('rotation').split(',')], owner=owner)
             elif action == 'move':
                 result = manual_build.move(self.engine, model_id, revision, field('piece'),
                     [float(v) for v in field('position').split(',')],

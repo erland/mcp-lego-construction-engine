@@ -309,14 +309,15 @@ class Engine:
                 result['remaining_parts'] = left
             return result
 
-    def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False):
+    def seed_part(self, model_id, expected_revision, part_id, color=16, *, owner=None, include_change_summary=False,
+                  pose=None):
         with self.lock:
             model = self._registry.get(model_id, expected_revision, owner=owner)
             self._inventory_rules.part(model, part_id, color)
             if model.pieces:
                 raise ValueError('Model already has a seed')
             self._inventory_rules.require_inventory(model, part_id, color, 1)
-            return self._append(model_id, model, part_id, color, Pose(), include_change_summary=include_change_summary)
+            return self._append(model_id, model, part_id, color, pose or Pose(), include_change_summary=include_change_summary)
 
     def find_construction_options(self, model_id, expected_revision, part, placement=None,
                                   *, limit=8, budget=None, owner=None):

@@ -21,9 +21,11 @@ export function createPlaces({state, call, mesh, view, say, editing, colour,
     for (const candidate of result.candidates) pool.set(candidate.id, candidate);
     return result;
   }
-  // A loose part goes where the user says; only collisions and stock can refuse it.
+  // A loose part, or the model's only one, goes where the user says: it has nothing
+  // to stay mounted on, so only collisions and stock can refuse it.
+  const only = () => state.pieces.every(each => each.id === state.marked);
   const loose = () => editing()
-    ? Boolean(state.pieces.find(each => each.id === state.marked)?.loose)
+    ? Boolean(state.pieces.find(each => each.id === state.marked)?.loose) || only()
     : state.loose || Boolean(state.ghost?.candidate?.loose);
   const snap = (value, grid) => Math.round(value / grid) * grid;
   // The box around a turned mesh, about its origin.
