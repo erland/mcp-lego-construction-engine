@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
+from lego_engine.design_variants import design_variant_reference
 from lego_engine.engine import Engine
 from lego_engine.mechanics import Mechanics
 from lego_engine.part_identity import resolve_inventory
@@ -17,7 +18,8 @@ class DesignVariantTest(FixtureMixin, unittest.TestCase):
         self.write_fixture(
             colors=[(1,'Blue','0055BF','False'),(2,'Red','C91A09','False')],
             parts=[('3024','Plate 1 x 1',1,'Plastic'),('3020','Plate 2 x 4',1,'Plastic'),
-                   ('another','Plate',1,'Plastic')],
+                   ('another','Plate',1,'Plastic'),
+                   ('15038','Wheel 56 x 34',1,'Plastic')],
             sets=[('42-1','Partial designs',2025,1,3),
                   ('43-1','Conflict across colors',2025,1,1),
                   ('44-1','No native identity',2025,1,1)],
@@ -58,6 +60,13 @@ class DesignVariantTest(FixtureMixin, unittest.TestCase):
         exported = self.e.export_model(model,1)
         self.assertIn('3024.dat',exported['mpd'])
         self.assertEqual(exported['bom'][0]['part_id'],'rebrickable:3024')
+
+    def test_colliding_duplo_number_does_not_block_the_part(self):
+        # Design number 4892, of the red rim, is a Duplo sink in LDraw.
+        reference = design_variant_reference(self.e.mechanics,'15038',['15038','4892','51150'])
+        self.assertEqual((reference['ldraw_id'],reference['missing_design_ids']),
+                         ('15038',['4892','51150']))
+        self.assertIsNone(design_variant_reference(self.e.mechanics,'15038',['15038','3004','51150']))
 
     def test_element_without_design_geometry(self):
         r = resolve_inventory(self.e,[dict(source='element',id='102',quantity=1)],

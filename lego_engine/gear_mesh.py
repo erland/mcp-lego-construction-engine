@@ -29,6 +29,10 @@ SPUR_SLACK = 1.0
 BEVEL_SLACK = 3.0
 WORM_SLACK = 1.5
 RACK_SLACK = 2.5
+# The ring gears moulded onto differential cases, about the case's own Z:
+# where each stands, its teeth and how far its teeth reach along the axis.
+RINGS = {'62821.dat': ((26, 28, (-4, 4)),),
+         '6573.dat': ((-30, 16, (-10, 10)), (30, 24, (-10, 10)))}
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,21 @@ class Rack:
     length: tuple  # Extent along `along`, from the origin.
     depth: tuple  # Extent along `width`, from the origin.
     pitch: float  # Height of the pitch line along `up`.
+
+
+def _wheels(mechanics, info, pose):
+    """The wheels and racks this part has."""
+    if rings := RINGS.get(info.name):
+        if info.shape.bounds is None:
+            return []
+        wheels = []
+        for height, teeth, ends in rings:
+            centre = pose.point((0, 0, height))
+            wheels.append(Wheel(centre, sub(pose.point((0, 0, height + 1)), centre),
+                                teeth * PITCH_PER_TOOTH, ends))
+        return wheels
+    found = _toothed(mechanics, info, pose)
+    return [] if found is None else [found]
 
 
 def _toothed(mechanics, info, pose):
@@ -134,17 +153,22 @@ def in_mesh(first, second):
     return _gears_mesh(first, second)
 
 
-def _without_teeth(shape, pose, body):
+def _without_teeth(shape, pose, bodies):
     filled = np.argwhere(shape.grid)
     cells = shape.origin + (filled + .5) * shape.step
     offset = cells @ np.array(pose.rotation).reshape(3, 3).T + np.array(pose.translation)
-    if isinstance(body, Rack):
-        height = (offset - np.array(body.origin)) @ np.array(body.up)
-        teeth = height > body.pitch + RACK_ADDENDUM - RACK_TEETH
-    else:
-        offset = offset - np.array(body.centre)
-        along = offset @ np.array(body.axis)
-        teeth = np.sum(offset**2, axis=1) - along**2 > max(body.radius - TOOTH_DEPTH, 0)**2
+    teeth = np.zeros(len(filled), dtype=bool)
+    for body in bodies:
+        if isinstance(body, Rack):
+            height = (offset - np.array(body.origin)) @ np.array(body.up)
+            teeth |= height > body.pitch + RACK_ADDENDUM - RACK_TEETH
+        else:
+            apart = offset - np.array(body.centre)
+            along = apart @ np.array(body.axis)
+            outside = np.sum(apart**2, axis=1) - along**2 > max(body.radius - TOOTH_DEPTH, 0)**2
+            if len(bodies) > 1:  # Each ring only where it stands.
+                outside &= (along >= body.ends[0]) & (along <= body.ends[1])
+            teeth |= outside
     grid = shape.grid.copy()
     grid[tuple(filled[teeth].T)] = False
     return replace(shape, grid=grid)
@@ -152,11 +176,12 @@ def _without_teeth(shape, pose, body):
 
 def mesh_overlap(mechanics, a, a_pose, b, b_pose, tolerance):
     """False when two parts in mesh overlap only in their teeth."""
-    first, second = _toothed(mechanics, a, a_pose), _toothed(mechanics, b, b_pose)
-    if first is None or second is None or not in_mesh(first, second):
+    first, second = _wheels(mechanics, a, a_pose), _wheels(mechanics, b, b_pose)
+    meshing = [(x, y) for x in first for y in second if in_mesh(x, y)]
+    if not meshing:
         return True
     a_solid, b_solid = mechanics.solids.get(a.name), mechanics.solids.get(b.name)
     if a_solid is None or b_solid is None:
         return True
-    return solid.meet(_without_teeth(a_solid, a_pose, first), a_pose,
-                      _without_teeth(b_solid, b_pose, second), b_pose).depth > tolerance
+    return solid.meet(_without_teeth(a_solid, a_pose, [x for x, _ in meshing]), a_pose,
+                      _without_teeth(b_solid, b_pose, [y for _, y in meshing]), b_pose).depth > tolerance

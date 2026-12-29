@@ -7,6 +7,11 @@ from .part_references import references
 METHOD = 'rebrickable_design_variant_reference'
 
 
+def _duplo(mechanics, part):
+    header = mechanics.catalog_headers.get(part)
+    return header is not None and header.description.startswith('Duplo ')
+
+
 def design_variant_reference(mechanics, identifier, design_ids):
     """Use a unique native geometry already linked to this Rebrickable part.
 
@@ -24,6 +29,11 @@ def design_variant_reference(mechanics, identifier, design_ids):
             or not all(d.isascii() and d.isdecimal() for d in ids)):
         return None
     by_design = {d:references(mechanics,'design',d) for d in ids}
+    # An element design number can collide with the number of a Duplo part,
+    # which is no geometry of a part from the ordinary system.
+    if not header.description.startswith('Duplo '):
+        by_design = {d:[p for p in parts if not _duplo(mechanics, p)]
+                     for d, parts in by_design.items()}
     missing = [d for d, parts in by_design.items() if not parts]
     if not missing or len(missing)==len(ids):
         return None
