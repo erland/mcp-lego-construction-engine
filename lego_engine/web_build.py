@@ -84,6 +84,8 @@ class ManualBuilder:
             '<details class="menu help"><summary aria-label="Hjälp" title="Hjälp">?</summary>'
             '<p>Klicka på en monterad del för att ändra den. Välj en del i listan för att bygga: klicka sedan på den del du vill bygga på. '
             'Förslaget, och det du ändrar på en del, sparas med Montera eller när du går vidare. '
+            'Står still gör att en del aldrig flyttas av en led. Skjut anger att den markerade delen glider, '
+            'och flyttar den sedan med det som sitter på den; länkar och stötdämpare följer med när ramen står still. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. '
             'På pekskärm vrider ett finger vyn och två fingrar zoomar. Endast placeringar som motorn '
@@ -99,7 +101,17 @@ class ManualBuilder:
             '<button type="button" data-action="turnback" title=",">↺ −22,5°</button>'
             '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
-            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>')
+            '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>'
+            '<div class="pad joint" id="slide-bar" hidden>'
+            '<label for="slide-axis">Glider</label><select id="slide-axis">'
+            '<option value="side">i sidled</option><option value="up">i höjdled</option>'
+            '<option value="depth">i djupled</option></select>'
+            '<label>Slag i studs − <input id="slide-back" type="number" min="0" max="50" step="0.25" value="1"></label>'
+            '<label>+ <input id="slide-forward" type="number" min="0" max="50" step="0.25" value="1"></label>'
+            '<button type="button" data-action="slidesave">Spara</button>'
+            '<button type="button" data-action="slideback" title="," disabled>− Skjut</button>'
+            '<button type="button" data-action="slideforward" title="." disabled>Skjut +</button>'
+            '<button type="button" data-action="slideremove" disabled>Ta bort glidning</button></div>')
         csrf = self.portal.csrf(request.cookies[SESSION_COOKIE])
         title = 'Ändra: ' + self.portal.title(model)
         content = (
@@ -114,6 +126,8 @@ class ManualBuilder:
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
             '<select id="piece-colour" aria-label="Delens färg" title="Delens färg" disabled></select>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
+            '<button type="button" data-action="fixed" aria-pressed="false" title="Delen rör sig aldrig när leder vrids eller skjuts" disabled>Står still</button>'
+            '<button type="button" data-action="slide" aria-pressed="false" title="G" disabled>Skjut</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div></section>'
             '<section class="panel" id="part-panel">'
@@ -226,6 +240,19 @@ class ManualBuilder:
             elif action == 'turn':
                 result = manual_build.turn(self.engine, model_id, revision, field('moving'), field('on'),
                                            float(field('degrees')), field('axis'), owner=owner)
+            elif action == 'fixed':
+                result = manual_build.declare(self.engine, model_id, revision, field('piece'),
+                                              fixed=field('on') == '1', owner=owner)
+            elif action == 'slider':
+                slider = None
+                if 'axis' in form:
+                    slider = {'axis_ldraw': [float(v) for v in field('axis').split(',')],
+                              'min_ldu': float(field('min')), 'max_ldu': float(field('max'))}
+                result = manual_build.declare(self.engine, model_id, revision, field('piece'),
+                                              slider=slider, owner=owner)
+            elif action == 'slide':
+                result = manual_build.slide(self.engine, model_id, revision, field('piece'),
+                                            float(field('amount')), owner=owner)
             elif action == 'move':
                 result = manual_build.move(self.engine, model_id, revision, field('piece'),
                     [float(v) for v in field('position').split(',')],

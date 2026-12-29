@@ -94,8 +94,8 @@ som sammansättningar av tre delar (stötdämparen med fjäder), och dagens
   behöver det.
 - Kollision under rörelsen. Bara slutläget kontrolleras.
 - Kuggdriven rörelse, så att ett varv på ratten flyttar kuggstången.
-- Portalen. Byggsidan får den fasta delen respekterad, men inget eget
-  gränssnitt för glidning.
+- Portalen: byggsidan anger fasta och glidande delar och skjuter dem, men kan
+  inte placera en del löst, trycka ihop en stötdämpare eller vinkla en knut.
 - Böjliga axlar och slangar.
 
 ## Vägval att ta ställning till

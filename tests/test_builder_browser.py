@@ -131,6 +131,41 @@ class BuilderBrowserTest(unittest.TestCase):
 
     # Building.
 
+    def test_a_part_is_declared_sliding_and_slid(self):
+        model = self.engine.create_model(owner='alice')['model_id']
+        self.engine.seed_part(model, 0, '6636', color=7, owner='alice')
+        step = self.engine.build_step(model, 1, [
+            {'ref': 'door', 'part_id': '3004', 'color': 4, 'position_ldu': [-30, -24, 0], 'loose': True}],
+            dry_run=False, owner='alice')
+        self.assertTrue(step['valid'], step)
+        page = self.open(model)
+        canvas = page.locator('#build-canvas')
+        for below in (0.0, -0.05, 0.05, -0.1, 0.1):
+            for right in (0.0, -0.15, -0.25, -0.1):
+                page.mouse.click(*self.point(below, right))
+                self.idle()
+                piece = page.locator('#edited').inner_text()
+                if '3004' in piece:
+                    break
+            if '3004' in piece:
+                break
+        self.assertIn('3004', piece)
+        self.press('Skjut')
+        self.expect(page.locator('#slide-bar')).to_be_visible()
+        self.press('Spara')
+        self.expect(canvas).to_have_attribute('data-slider', '0')
+        self.press('Skjut +')
+        self.expect(canvas).to_have_attribute('data-slider', '5')
+        page.keyboard.press(',')
+        self.idle()
+        self.expect(canvas).to_have_attribute('data-slider', '0')
+        self.press('Ta bort glidning')
+        self.expect(canvas).to_have_attribute('data-slider', '')
+        self.press('Skjut')
+        self.expect(page.locator('#slide-bar')).to_be_hidden()
+        self.press('Står still')
+        self.expect(self.button('Står still')).to_have_attribute('aria-pressed', 'true')
+
     def test_first_part_proposal_cancel_mount_and_undo(self):
         model = self.model()
         self.open(model)

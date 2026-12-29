@@ -21,6 +21,42 @@ from test_auth import ORIGIN, SignedIdentity
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
 class ManualBuildTest(unittest.TestCase):
+    def test_a_part_is_declared_still_or_sliding_and_slid(self):
+        with TemporaryDirectory() as cache:
+            engine = Engine(Mechanics(Path(os.environ['LDRAW_ROOT']), Path(cache)))
+            model = engine.create_model(owner='alice')['model_id']
+            # A door: a brick resting on a tile, another on top of it, and a post in the way.
+            engine.seed_part(model, 0, '6636', color=0, owner='alice')
+            step = engine.build_step(model, 1, [
+                {'ref': 'door', 'part_id': '3004', 'color': 0, 'position_ldu': [-30, -24, 0], 'loose': True},
+                {'ref': 'top', 'part_id': '3004', 'color': 0, 'position_ldu': [-30, -48, 0]},
+                {'ref': 'post', 'part_id': '3005', 'color': 0, 'position_ldu': [50, -24, 0], 'loose': True},
+            ], dry_run=False, owner='alice')
+            self.assertTrue(step['valid'], step)
+            ids = [p['instance_id'] for p in engine.inspect_model(model, owner='alice')['pieces']]
+            tile, door, top = ids[:3]
+
+            revision = manual_build.declare(engine, model, 2, tile, fixed=True, owner='alice')['revision']
+            slider = {'axis_ldraw': [1, 0, 0], 'min_ldu': 0, 'max_ldu': 60}
+            revision = manual_build.declare(engine, model, revision, door, slider=slider,
+                                            owner='alice')['revision']
+            stored = manual_build.state(engine, model, owner='alice')['mechanism']
+            self.assertEqual(stored['fixed'], [tile])  # declaring one part keeps the other
+            self.assertEqual(stored['sliders'][0]['offset_ldu'], 0)
+
+            moved = manual_build.slide(engine, model, revision, door, 20, owner='alice')
+            state = manual_build.state(engine, model, owner='alice')
+            self.assertEqual(state['mechanism']['sliders'][0]['offset_ldu'], 20)
+            self.assertEqual([p['position'][0] for p in state['pieces'] if p['id'] in (door, top)], [-10, -10])
+            for amount, message in ((50, 'slutet av sin bana'), (40, 'i vägen')):
+                with self.assertRaisesRegex(ValueError, message):
+                    manual_build.slide(engine, model, moved['revision'], door, amount, owner='alice')
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                manual_build.declare(engine, model, moved['revision'], door, fixed=True, owner='bob')
+
+            revision = manual_build.declare(engine, model, moved['revision'], door, owner='alice')['revision']
+            self.assertNotIn('sliders', manual_build.state(engine, model, owner='alice')['mechanism'])
+
     def test_build_flow_authorization_and_revisions(self):
         with TemporaryDirectory() as cache:
             config = Config(ORIGIN, 'test-client', 'test-secret', frozenset({'alice@example.org'}), frozenset())

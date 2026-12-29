@@ -14,7 +14,7 @@ from app.connect.spatial import placed_box
 from app.mesh.flatten import part_mesh
 import numpy as np
 
-from . import model_edits, placement_search, swing
+from . import mechanism, model_edits, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -73,7 +73,8 @@ def state(engine, model_id, *, owner):
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
         frame = model.reference_frame
         front = FRAME_AXES[frame.forward] if frame else (0, 0, -1)
-        return {'revision': model.revision, 'pieces': pieces, 'front': front}
+        return {'revision': model.revision, 'pieces': pieces, 'front': front,
+                'mechanism': mechanism.describe(model)}
 
 
 AXES = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}
@@ -111,6 +112,50 @@ def turn(engine, model_id, expected_revision, moving, on, degrees, axis, *, owne
     if not result['valid']:
         reason = result['diagnostic'].get('reason')
         raise ValueError(REFUSALS.get(reason, f'Leden kan inte vridas så ({reason}).'))
+    return result
+
+
+SLIDE_REFUSALS = {
+    'beyond_travel': 'Delen har nått slutet av sin bana.',
+    'collision': 'Något är i vägen.',
+    'no_free_contact': 'En del skulle tappa fästet.',
+    'held_by_fixed_part': 'Något som följer med sitter fast i en del som står still.',
+    'link_cannot_follow': 'En länk kan inte följa med.',
+    'link_side_locked': 'Sidan vid en länks andra ände kan inte vridas.',
+    'link_end_is_fixed': 'En länks andra ände står still och länken räcker inte.',
+    'shock_beyond_travel': 'Stötdämparen räcker inte så långt.',
+    'fixed_part_would_move': 'Rörelsen skulle flytta en del som står still.',
+    'not_a_slider': 'Delen är inte angiven som glidande.',
+    'detach_from_submodel_first': 'Lossa delen från delmodellen först.',
+}
+
+
+def declare(engine, model_id, expected_revision, instance_id, *, fixed=False, slider=None, owner):
+    """Say that one part stands still, slides, or neither; the others keep what they have."""
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        mounted = {p.id for p in model.pieces}
+        if instance_id not in mounted:
+            raise ValueError('Unknown instance')
+        still = [key for key in model.fixed if key in mounted and key != instance_id]
+        sliders = [s.data() for s in model.sliders
+                   if s.instance_id in mounted and s.instance_id != instance_id]
+        if fixed:
+            still.append(instance_id)
+        if slider is not None:
+            _finite(slider['axis_ldraw'], 3)
+            _finite((slider['min_ldu'], slider['max_ldu']), 2)
+            sliders.append({'instance_id': instance_id, **slider})
+        return engine.set_mechanism(model_id, expected_revision, still, sliders, owner=owner)
+
+
+def slide(engine, model_id, expected_revision, instance_id, amount, *, owner):
+    """Move a sliding part, with whatever follows it."""
+    _finite((amount,), 1)
+    result = engine.swing_parts(model_id, expected_revision, instance_id, slide_ldu=amount, owner=owner)
+    if not result['valid']:
+        reason = result['diagnostic'].get('reason')
+        raise ValueError(SLIDE_REFUSALS.get(reason, f'Delen kan inte skjutas så ({reason}).'))
     return result
 
 
