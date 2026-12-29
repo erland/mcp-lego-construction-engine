@@ -8,7 +8,8 @@ from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
+               ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives,
+               waisted_holes)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -302,6 +303,7 @@ def augment_info(mechanics, part_id, part, info):
         if not category.startswith('minifig'):
             info = tube_seats.augment(mechanics.root, mechanics.service, info)
             info = technic_primitives.augment(mechanics.root, info)
+            info = waisted_holes.augment(mechanics.service, info)
             info = bar_sockets.through_studs(mechanics.service, info)
             info = _ball_joints(mechanics, part_id, info)
         if final:
