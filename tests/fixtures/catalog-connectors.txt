@@ -2499,9 +2499,9 @@
 28424p01	anti_stud tube:stud4a.dat 0,1,0 0,0,0	anti_stud tube:stud4s.dat 0,-1,0 0,-11.2,0
 28424p02	anti_stud tube:stud4a.dat 0,1,0 0,0,0	anti_stud tube:stud4s.dat 0,-1,0 0,-11.2,0
 28424p03	anti_stud tube:stud4a.dat 0,1,0 0,0,0	anti_stud tube:stud4s.dat 0,-1,0 0,-11.2,0
-2850a	anti_stud grid 0,1,0 -10,48,-10;-10,48,10;10,48,-10;10,48,10	pin_hole peghole.dat 0,0,-1 -20,26,0;20,26,0
-2850b	anti_stud grid 0,1,0 -10,48,-10;-10,48,10;10,48,-10;10,48,10	pin_hole peghole.dat 0,0,-1 -20,26,0;20,26,0
-2851
+2850a	anti_stud grid 0,1,0 -10,48,-10;-10,48,10;10,48,-10;10,48,10	pin_hole peghole.dat 0,0,-1 -20,26,0;20,26,0	piston_bore engine 0,1,0 0,12,0
+2850b	anti_stud grid 0,1,0 -10,48,-10;-10,48,10;10,48,-10;10,48,10	pin_hole peghole.dat 0,0,-1 -20,26,0;20,26,0	piston_bore engine 0,1,0 0,12,0
+2851	ball_socket 2851.dat 0,1,0 0,0,0	piston engine 0,1,0 0,0,0
 2852	ball 8-8sphe.dat 0,0,1 0,-40,0	pin_hole one-face:peghole.dat 0,0,1 0,0,-5
 2853a	axle axlehol8.dat 0,0,1 -10,0,-10	axle_hole axlehol0.dat 0,0,1 0,0,-15
 2853b	axle axlehol8.dat 0,0,1 -10,0,-10	axle_hole axlehol0.dat 0,0,1 0,0,-15
@@ -4641,7 +4641,7 @@
 32474px0	axle_hole technic 0,1,0 0,-2.375,0
 32489	axle_hole axlehol4.dat 0,0,-1 0,0,-20;0,0,20	axle_hole axlehol4.dat 1,0,0 -20,60,0;-40,-20,0;-40,-40,-20;-40,-40,20;20,60,0;40,-20,0;40,-40,-20;40,-40,20	axle_hole technic 0,1,0 0,2,0	pin_hole one-face:peghole.dat -1,0,0 21,60,-20;21,60,20	pin_hole one-face:peghole.dat 0,0,-1 0,-40,41	pin_hole one-face:peghole.dat 1,0,0 -21,60,-20;-21,60,20	pin_hole peghole.dat -1,0,0 40,-40,0	pin_hole peghole.dat 1,0,0 -40,-40,0
 3249	bar bar 1,0,0 -40,0,8
-32494	axle_hole technic 0,0,1 0,0,35
+32494	axle_hole technic 0,0,1 0,0,35	ball 32494.dat 0,1,0 0,0,0
 32495	ball 8-8sphe.dat 0,1,0 -40,0,0;0,-20,0;0,20,0;40,0,0	bar bar -0.984,0,0.178 -21.92,-13,-3.283	bar bar 0.984,0,0.178 21.92,-13,-3.283
 32495c01	ball 8-8sphe.dat 0,1,0 -40,0,0;0,-20,0;0,20,0;40,0,0	bar bar -0.984,0,0.178 -21.92,-13,-3.283	bar bar 0.984,0,0.178 21.92,-13,-3.283	pin connect.dat 0,0,1 -17.321,-10,-60;0.001,20,-60;17.32,-10,-60
 32496	pin connect.dat 0,0,1 -17.321,10,-60;0,-20,-60;17.321,10,-60
@@ -11535,7 +11535,7 @@
 92820p07
 92832	anti_stud grid 0,1,0 -30,0,0;-50,0,100;-50,0,120;-50,0,60;-50,0,80;30,0,0;50,0,100;50,0,120;50,0,60;50,0,80
 92851	tyre_seat 4.0:1.8 0,0,1 0,0,0
-92906	axle axlehol8.dat 0,0,-1 0,0,-20
+92906	axle axlehol8.dat 0,0,-1 0,0,-20	ball_socket 92906.dat 0,0,1 0,0,0
 92907	axle_hole axlehol4.dat 1,0,0 -15,20,-20;-15,20,0;15,20,-20;15,20,0	pin_hole peghole.dat 0,0,-1 0,0,0
 92908	axle_hole axlehol4.dat 1,0,0 0,-40,0;0,20,0;0,60,0	pin_hole one-face:peghole.dat 0,0,-1 -20,0,1;20,0,1	pin_hole one-face:peghole5.dat 0,0,-1 0,0,-39	pin_hole peghole.dat 0,0,-1 0,40,0	pin_hole peghole.dat 1,0,0 0,-20,0;0,20,-40;0,60,-40
 92909	axle_hole axl4hole.dat 0,0,-1 0,0,10	pin connect.dat 0,0,1 -17.321,10,-30;0,-20,-30;17.321,10,-30

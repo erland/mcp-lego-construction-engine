@@ -23,7 +23,8 @@ SPHERE = re.compile(r'(?:48/)?([48])-8sphe\.dat')
 
 # Balls drawn without sphere primitives. The C-shaped pivot frame 92910 carries
 # a round body about its origin, which sits in receptacle 92911.
-BALL_PARTS = {'92910.dat': 22.5}
+# The CV joint driver 32494 does have a sphere, of a size used for domes too.
+BALL_PARTS = {'92910.dat': 22.5, '32494.dat': 6}
 
 # file: (ball radius, socket axis towards the opening, centres)
 SOCKETS = {
@@ -38,6 +39,10 @@ SOCKETS = {
     '67696.dat': (JOINT_RADIUS, (1, 0, 0), ((40, 10, 0),)),
     '92013.dat': (JOINT_RADIUS, (1, 0, 0), ((40, 10, 0),)),
     '32172.dat': (JOINT_RADIUS, (0, 0, -1), ((0, 0, 0),)),
+    # The engine piston holds the connecting rod's ball from below.
+    '2851.dat': (8, (0, 1, 0), ((0, 0, 0),)),
+    # The female half of the CV joint, about the driver's ball.
+    '92906.dat': (6, (0, 0, 1), ((0, 0, 0),)),
     # Ball castors, placed as in assemblies 92911c01 and 39370c01.
     '92911.dat': (22.5, (0, 0, -1), ((0, 0, 0),)),
     '39370.dat': (24, (0, 1, 0), ((0, 46, 0),)),

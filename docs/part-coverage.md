@@ -53,6 +53,12 @@ Motorn skiljer även förstärkta, breda hjulpinnar (LDraw-subdelen `40687s02.da
 
 Större däck kan ha separata anliggningsytor och en bredare hålighet i mitten. Motorn läser kompletta inåtvända LDraw-ringar och koniska övergångar, samt uttryckliga polygonringar med matchande skuldror för fälgar utan motsvarande primitiver. MCP-provet monterar 56898 på 56904 och 70695 på 56145 respektive 54087, med fälgen monterad på kryssaxel. Fel bredd, diameter och dubbla däck avvisas. Stödet omfattar källbelagda ringprofiler, inte godtyckliga däckformer.
 
+**Kolvmotor och CV-knut.** Kolven 2851 står rättvänd i cylindern 2850a/2850b
+var som helst längs sitt slag (`engine_cylinders.py`); sökningen föreslår det
+översta läget, andra höjder anges med koordinater. Vevstaken 2852 hängs med sin
+kula i kolven. CV-knutens skål 92906 tar drivaxeln 32494 (kula med radie 6).
+Vinklade lägen anges med exakt rotation.
+
 **Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
 ett däck på samma axel går att montera i det läget, även när sätena läses olika
 eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
