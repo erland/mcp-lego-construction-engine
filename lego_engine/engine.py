@@ -16,7 +16,7 @@ from .placement_intent import geometry
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw, PreparedPlacementFilters,
     mechanical_rejection, PositionPreference)
 from .placement_report import checks, quarter_turns
-from . import model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
+from . import gear_mesh, model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
 
 
 class Engine:
@@ -458,6 +458,7 @@ class Engine:
                     pieces = matched
                 total = len(pieces)
                 pieces = pieces[offset:offset+limit]
+            meshes = gear_mesh.meshing(self.mechanics, [model.index.get(p.id) for p in model.pieces])
             result = {**self._inventory_rules.geometry_notice(model), 'revision': model.revision, 'pieces': [
                 {**self._inventory_rules.reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self._inventory_rules.catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
@@ -466,6 +467,7 @@ class Engine:
                  'quarter_turns': quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  **({'joint_angle_deg': p.joint_angle} if p.joint_angle else {}),
                  'contacts': p.contacts, 'checks': checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
+                 **({'meshes_with': meshes[p.id]} if p.id in meshes else {}),
                  **({'geometry': geometry(model.index.get(p.id))} if include_geometry else {}),
                  **(model.reference_frame.pose_data(p.pose) if model.reference_frame else {})}
                 for p in pieces

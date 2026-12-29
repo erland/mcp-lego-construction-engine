@@ -9,7 +9,7 @@ from . import construction_space, connector_requirements as connector_rules, sea
 from .mechanics import ROTATIONS
 from .placement_validation import PreparedPlacementFilters, mechanical_rejection
 from .placement_report import checks
-from . import placement_search
+from . import gear_mesh, placement_search
 
 
 def diagnose_placement(engine, model_id, expected_revision, part_id, color=16, *,
@@ -103,6 +103,11 @@ def diagnose_placement(engine, model_id, expected_revision, part_id, color=16, *
                        'collision_check':collision, 'contacts':contacts,
                        'checks':{**checks(kinds), 'formblocks_overlap':collision},
                        'hinge_angles_deg':hinges, 'evidence':evidence})
+        meshes = gear_mesh.partners(
+            engine.mechanics, engine.mechanics.info(engine._inventory_rules.geometry_id(model, part_id)), pose,
+            [model.index.get(p.id) for p in model.pieces])
+        if meshes is not None:
+            result['meshes_with'] = meshes
         if suggestion_radius_ldu and not result['valid'] and shortage is None:
             search = engine.find_placements(model_id,expected_revision,part_id,color,anchor_id,
                          placement_search.MAX_DIAGNOSTIC_SUGGESTIONS,side_studs_only=side_studs_only,

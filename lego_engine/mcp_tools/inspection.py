@@ -9,7 +9,7 @@ from .common import require_view_revision
 
 
 PIECE_FIELDS = ('instance_id', 'part_id', 'color', 'position_ldu', 'position_frame_ldu', 'quarter_turns',
-                'quarter_turns_frame', 'submodel_id', 'joint_angle_deg', 'geometry_approximate', 'connectors',
+                'quarter_turns_frame', 'submodel_id', 'joint_angle_deg', 'meshes_with', 'geometry_approximate', 'connectors',
                 'connector_profile_version', 'connector_metadata')
 
 
@@ -47,6 +47,8 @@ def register(context):
         are flagged geometry_approximate; include_references=true adds the evidence.
         include_connectors gives versioned connector addresses, hole_number and what
         occupies them. historical_revision reads a saved state.
+        meshes_with on a gear, worm, rack or differential case lists the parts its
+        teeth engage; an empty list means it drives nothing.
 
         submodel_id instead returns one mounted group with its nested groups: parent
         instance IDs, poses, BOM and source. It takes exactly one of

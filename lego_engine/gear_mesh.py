@@ -161,6 +161,28 @@ def in_mesh(first, second):
     return _gears_mesh(first, second)
 
 
+def partners(mechanics, info, pose, placed):
+    """Keys of the placed parts this one is in mesh with, or None if it has no teeth."""
+    own = _wheels(mechanics, info, pose)
+    if not own:
+        return None
+    return [piece.key for piece in placed
+            if any(in_mesh(a, b) for b in _wheels(mechanics, piece.info, piece.pose) for a in own)]
+
+
+def meshing(mechanics, placed):
+    """The partners of every toothed part among the placed ones, by key."""
+    wheels = [(piece.key, found) for piece in placed
+              if (found := _wheels(mechanics, piece.info, piece.pose))]
+    result = {key: [] for key, _ in wheels}
+    for number, (key, own) in enumerate(wheels):
+        for other, theirs in wheels[number + 1:]:
+            if any(in_mesh(a, b) for a in own for b in theirs):
+                result[key].append(other)
+                result[other].append(key)
+    return result
+
+
 def _without_teeth(shape, pose, bodies):
     filled = np.argwhere(shape.grid)
     cells = shape.origin + (filled + .5) * shape.step

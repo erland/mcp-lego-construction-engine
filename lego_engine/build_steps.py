@@ -8,7 +8,7 @@ from app.connect.vec import determinant, dot
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .mechanics import ROTATIONS
-from . import connector_seat, construction_space, step_placement
+from . import connector_seat, construction_space, gear_mesh, step_placement
 from .inventory_alternatives import alternatives, substitute
 from .model_state import Piece
 from .part_transform import LDU
@@ -346,9 +346,12 @@ def evaluate(engine, model, parts, *, repeat=None, model_id=None, known=None, dr
         return {'valid': False, 'applied': False, 'revision': model.revision,
                 'diagnostic': failures[0], 'diagnostics': failures}, None, None
     reverse = names()
+    meshes = gear_mesh.meshing(engine.mechanics, [trial.get(p.id) for p in (*model.pieces, *pieces)])
     rows = [{'ref': name, 'part_id': p.part_id, 'color': p.color,
              'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
              'contacts': [{'ref': reverse[c]} if c in reverse else {'instance_id': c} for c in sorted(p.contacts, key=lambda c: (c not in reverse, reverse.get(c, c)))],
+             **({'meshes_with': [{'ref': reverse[c]} if c in reverse else {'instance_id': c}
+                                 for c in meshes[p.id]]} if p.id in meshes else {}),
              **({'substituted_part': substitutions[name]} if name in substitutions else {}),
              **({'seat': seated[name]} if name in seated else {}),
              **engine._reference_fields(model, p.part_id)}
