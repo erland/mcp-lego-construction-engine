@@ -26,7 +26,7 @@ kontraktstester är auktoritativa för implementation och exakta parametrar.
 
 [Utvecklingsplan](development-plan.md) beskriver vägval och steg.
 Aktuell arbetsstatus finns i [work-status.yaml](../.system-builder/work-status.yaml).
-[Design: generell ledmodell](joint-model-design.md) är ett förslag; bara steg 1 är byggt.
+[Design: generell ledmodell](joint-model-design.md) är ett förslag; steg 1 och 2 är byggda.
 
 ## Historiska ändrings- och verifieringsunderlag
 

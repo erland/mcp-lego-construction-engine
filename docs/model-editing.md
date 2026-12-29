@@ -202,6 +202,18 @@ vid kopiering och återställning av en revision. `undo` ändrar den inte.
 `transform_parts` påverkas inte. För en hopmonterad led väljer `auto` den sida
 som bär den fasta delen.
 
+**Glidande del.** En del som glider, till exempel en kuggstång, anges med
+`set_mechanism(..., sliders=[{instance_id, axis_ldraw, min_ldu, max_ldu}])`,
+eftersom det inte går att läsa ur kontakterna. Vägen räknas från där delen står
+när den anges. `swing_parts(model_id, expected_revision, instance_id,
+slide_ldu=...)` flyttar den relativt, tillsammans med allt som hänger ihop med
+den fram till de fasta delarna, och svarar med `offset_ldu`. Glidaren får ligga
+mot en fast del, som då styr den. `beyond_travel`: utanför vägen.
+`held_by_fixed_part`: en medföljande del sitter i en fast del. Kollision eller
+tappad kontakt nekar hela flytten. Länkar räknas ännu inte om: en länk drar med
+sig det som sitter i dess andra ända. Båda listorna ersätts vid varje anrop.
+Glidaren måste redan kunna monteras, som första del eller med en kontakt.
+
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,
 target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för

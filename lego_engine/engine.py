@@ -16,7 +16,7 @@ from .placement_intent import geometry
 from .placement_validation import (PlacementFilter, PositionLDU, RotationLDraw, PreparedPlacementFilters,
     mechanical_rejection, PositionPreference)
 from .placement_report import checks, quarter_turns
-from . import gear_mesh, model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
+from . import gear_mesh, mechanism, model_edits, placement_diagnosis, placement_search, revision_diff, symmetric_placement
 
 
 class Engine:
@@ -61,8 +61,8 @@ class Engine:
     def set_model_frame(self, model_id, expected_revision, frame, *, owner=None):
         return self._registry.set_model_frame(model_id, expected_revision, frame, owner=owner)
 
-    def set_mechanism(self, model_id, expected_revision, fixed=(), *, owner=None):
-        return self._registry.set_mechanism(model_id, expected_revision, fixed, owner=owner)
+    def set_mechanism(self, model_id, expected_revision, fixed=(), sliders=(), *, owner=None):
+        return self._registry.set_mechanism(model_id, expected_revision, fixed, sliders, owner=owner)
 
     def set_construction_space(self, model_id, expected_revision, space, *, owner=None):
         """Replace or clear model-wide geometric policy atomically."""
@@ -462,9 +462,9 @@ class Engine:
                 total = len(pieces)
                 pieces = pieces[offset:offset+limit]
             meshes = gear_mesh.meshing(self.mechanics, [model.index.get(p.id) for p in model.pieces])
-            fixed = [p.id for p in model.pieces if p.id in model.fixed]
+            declared = mechanism.describe(model)
             result = {**self._inventory_rules.geometry_notice(model), 'revision': model.revision,
-                      **({'mechanism': {'fixed': fixed}} if fixed else {}), 'pieces': [
+                      **({'mechanism': declared} if declared else {}), 'pieces': [
                 {**self._inventory_rules.reference_fields(model, p.part_id), 'instance_id': p.id, 'part_id': p.part_id,
                  'ldraw_id': self._inventory_rules.catalog_part(model, p.part_id).ldraw_id, 'color': p.color, 'position_ldu': p.pose.translation,
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),

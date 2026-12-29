@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from app.connect import Pose, SpatialHash
 
-from . import submodels
+from . import mechanism, submodels
 from .model_frame import ModelFrame
 from .construction_space import ConstructionSpace
 from .connector_requirements import ConnectorGuard
@@ -49,6 +49,7 @@ class Model:
     draft_origin: dict | None = None  # provenance, never a live link to a parent
     # Parts that joint moves never carry. IDs of removed parts stay, so undo brings them back fixed.
     fixed: tuple[str, ...] = ()
+    sliders: tuple[mechanism.Slider, ...] = ()
 
 
 class ModelRegistry:
@@ -85,7 +86,7 @@ class ModelRegistry:
                if model.color_inventory is not None else {}),
             **({'mold_references': model.mold_references} if model.mold_references else {}),
             **({'submodels': model.submodels} if model.submodels else {}),
-            **({'mechanism': {'fixed': list(model.fixed)}} if model.fixed else {}),
+            **({'mechanism': declared} if (declared := mechanism.data(model)) else {}),
             'name': model.name,
             **({'draft_origin': model.draft_origin} if model.draft_origin is not None else {}),
             'reference_frame': model.reference_frame.data() if model.reference_frame else None,
@@ -115,7 +116,8 @@ class ModelRegistry:
                       construction_space=ConstructionSpace.model_validate(snapshot['construction_space']) if snapshot.get('construction_space') is not None else None,
                       transform_undo=snapshot.get('transform_undo'), mold_references=snapshot.get('mold_references', {}),
                       submodels=snapshot.get('submodels', {}), draft_origin=snapshot.get('draft_origin'),
-                      fixed=tuple(snapshot.get('mechanism', {}).get('fixed', ())))
+                      fixed=tuple(snapshot.get('mechanism', {}).get('fixed', ())),
+                      sliders=tuple(map(mechanism.Slider.restore, snapshot.get('mechanism', {}).get('sliders', ()))))
         for row in snapshot['pieces']:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
@@ -215,18 +217,16 @@ class ModelRegistry:
             model.reference_frame = frame
             return {**self.changed(model_id, model), 'reference_frame': frame.data()}
 
-    def set_mechanism(self, model_id, expected_revision, fixed, *, owner=None):
-        """Replace the parts that stand still when joints move."""
+    def set_mechanism(self, model_id, expected_revision, fixed, sliders=(), *, owner=None):
+        """Replace the parts that stand still or slide when joints move."""
         with self.lock:
             model = self.get(model_id, expected_revision, owner=owner)
-            ids = tuple(fixed)
-            if len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in model.pieces}:
-                raise ValueError('fixed takes distinct mounted instance IDs')
-            if set(ids) != set(model.fixed):
-                model.fixed = ids
+            fixed, sliders = mechanism.declare(model, fixed, sliders)
+            if (set(fixed), set(sliders)) != (set(model.fixed), set(model.sliders)):
+                model.fixed, model.sliders = fixed, sliders
                 # Pieces are unchanged, so the last edit can still be undone.
                 self.changed(model_id, model, keep_transform_undo=True)
-            return {'revision': model.revision, 'mechanism': {'fixed': list(model.fixed)}}
+            return {'revision': model.revision, 'mechanism': mechanism.describe(model)}
 
     def duplicate_model(self, model_id, expected_revision, *, owner=None):
         with self.lock:
@@ -262,8 +262,11 @@ class ModelRegistry:
                 row['submodel_id'] = groups[row['submodel_id']]
             row['id'] = ids[row['id']]
             row['contacts'] = [ids[contact] for contact in row['contacts']]
-        if 'mechanism' in snapshot:
-            snapshot['mechanism'] = {'fixed': [ids[i] for i in snapshot['mechanism']['fixed'] if i in ids]}
+        if declared := snapshot.get('mechanism'):
+            snapshot['mechanism'] = {
+                'fixed': [ids[i] for i in declared.get('fixed', ()) if i in ids],
+                'sliders': [{**row, 'instance_id': ids[row['instance_id']]}
+                            for row in declared.get('sliders', ()) if row['instance_id'] in ids]}
         if stock is not None:
             colored, mold_references, allowed = stock
             snapshot['color_inventory'] = [{'part_id': part, 'color': color, 'quantity': quantity}

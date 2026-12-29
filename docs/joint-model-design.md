@@ -1,6 +1,6 @@
 # Design: generell ledmodell
 
-Förslag. Steg 1 (fast del) är byggt, resten inte. Dagens beteende beskrivs i
+Förslag. Steg 1 (fast del) och 2 (glidled) är byggda, resten inte. Dagens beteende beskrivs i
 [modellredigering](model-editing.md).
 
 ## Varför
