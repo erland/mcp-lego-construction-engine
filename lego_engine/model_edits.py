@@ -288,17 +288,21 @@ def submodel_transform_preview_snapshot(engine, model_id, expected_revision, sub
         return result, base
 
 
-def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg,
-                    *, fixed_side='auto', dry_run=False, owner=None):
+def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg=None,
+                    *, bend_deg=None, fixed_side='auto', dry_run=False, owner=None):
     """Pose a jointed piece and carry everything mounted on its moving half."""
+    if (angle_deg is None) == (bend_deg is None):
+        raise ValueError('Give angle_deg for a hinge, or bend_deg for a universal joint')
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
-        plan = joint_edit.plan(engine, model, instance_id, angle_deg, fixed_side)
+        plan = (joint_edit.plan(engine, model, instance_id, angle_deg, fixed_side) if bend_deg is None
+                else joint_edit.plan_bend(engine, model, instance_id, bend_deg, fixed_side))
         if 'reason' in plan:
             return {'revision': model.revision, 'valid': False, 'applied': False,
                     'diagnostic': {'instance_id': instance_id, **plan}}
+        posed = ({'joint_angle_deg': plan['angle']} if bend_deg is None else {'bend_deg': plan['bend']})
         return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
-                                joint_angle_deg=plan['angle'], fixed_side=plan['fixed_side'])
+                          fixed_side=plan['fixed_side'], **posed)
 
 
 def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id=None, rotate_deg=None,

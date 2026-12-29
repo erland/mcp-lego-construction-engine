@@ -64,6 +64,44 @@ class UniversalJoint(unittest.TestCase):
         self.assertEqual(self.e._restore(None, 0, self.e._snapshot(state)).pieces[1].bend, (0, 30))
         self.assertIn('BENT 3712c01 0 30', str(self.e.export_model(self.m, state.revision)))
 
+    def test_a_mounted_joint_is_bent_and_its_shaft_follows(self):
+        for part_id, x in (('61903', 50), ('3712c01', 60)):
+            with self.subTest(part_id):
+                self.setUp()
+                row = joint(part_id=part_id)
+                row['position_ldu'] = [x, 0, 0]
+                self.assertTrue(self.e.build_step(self.m, 1, [row], dry_run=False)['valid'])
+                revision, axle = self.output_axle(part_id)
+                self.assertTrue(self.e.build_step(self.m, revision, [
+                    {'ref': 'out', 'part_id': '3705', 'color': 0, 'position_ldu': axle['position_ldu'],
+                     'rotation_ldraw': axle['rotation_ldraw']}], dry_run=False)['valid'])
+                before = self.e.inspect_model(self.m)['pieces']
+                for bend in ([0, 30], [20, -25], [0, 0]):
+                    revision = self.e.inspect_model(self.m)['revision']
+                    bent = self.e.set_joint_angle(self.m, revision, before[1]['instance_id'], bend_deg=bend)
+                    self.assertTrue(bent['applied'], bent)
+                    pieces = self.e.inspect_model(self.m)['pieces']
+                    between = degrees(acos(cos(radians(bend[0])) * cos(radians(bend[1]))))
+                    self.assertAlmostEqual(leaving(pieces[2]), between, delta=.5)
+                    self.assertEqual(pieces[0]['position_ldu'], before[0]['position_ldu'])
+                    self.assertIn(before[1]['instance_id'], pieces[2]['contacts'])
+                self.assertEqual([round(v, 2) for v in pieces[2]['position_ldu']],
+                                 [round(v, 2) for v in before[2]['position_ldu']])
+
+        revision, joint_id = self.e.inspect_model(self.m)['revision'], before[1]['instance_id']
+        sharp = self.e.set_joint_angle(self.m, revision, joint_id, bend_deg=[0, 60])
+        self.assertEqual(sharp['diagnostic']['reason'], 'joint_bend_too_large')
+        self.e.set_mechanism(self.m, revision, [before[2]['instance_id']])
+        revision = self.e.inspect_model(self.m)['revision']
+        # The fixed shaft stays, so the other end of the model turns instead.
+        bent = self.e.set_joint_angle(self.m, revision, joint_id, bend_deg=[0, 20])
+        self.assertTrue(bent['applied'], bent)
+        self.assertEqual(bent['fixed_side'], 'second')
+        both = self.e.set_mechanism(self.m, bent['revision'],
+                                    [before[0]['instance_id'], before[2]['instance_id']])
+        held = self.e.set_joint_angle(self.m, both['revision'], joint_id, bend_deg=[0, 0])
+        self.assertEqual(held['diagnostic']['reason'], 'fixed_part_would_move')
+
     def test_too_sharp_a_bend_and_other_parts_are_refused(self):
         for row, reason in ((joint([40, 40]), 'joint_bend_too_large'),
                             (joint([0, 60]), 'joint_bend_too_large'),
@@ -82,6 +120,9 @@ class UniversalJointMCP(MCPScenarioTestCase):
         self.assertTrue(built['valid'], built)
         piece = (await call('inspect_model', **ref, compact=True))['pieces'][1]
         self.assertEqual(piece['bend_deg'], [0, 30])
+        straight = await call('set_joint_angle', **ref, expected_revision=built['revision'],
+                              instance_id=piece['instance_id'], bend_deg=[0, 0])
+        self.assertTrue(straight['applied'], straight)
 
 
 if __name__ == '__main__':

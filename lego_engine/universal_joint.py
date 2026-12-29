@@ -60,13 +60,18 @@ def _turn(axis, amount):
     return Pose(tuple(round(v, 12) + 0.0 for v in matrix), (0, 0, 0))
 
 
+def turn(bend):
+    """How a bend turns the far end within the joint."""
+    return _turn('x', bend[0]).compose(_turn('y', bend[1]))
+
+
 def info(mechanics, part_id, bend):
     found = mechanics.universal_joint(part_id)
     if found is None or angle_between(bend) > LIMIT + 1e-6:
         raise ValueError(f'{part_id} cannot be bent {bend}')
     (near, near_pose), (far, far_pose), (centre, centre_pose) = found
     first = _turn('x', bend[0])
-    second = first.compose(_turn('y', bend[1]))
+    second = turn(bend)
     halves = ((mechanics.info(near), near_pose), (mechanics.info(far), second.compose(far_pose)))
     connectors, owner, boxes = [], [], []
     for index, (child, pose) in enumerate(halves):

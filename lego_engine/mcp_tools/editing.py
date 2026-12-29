@@ -31,18 +31,24 @@ def register(context):
 
     @server.tool(structured_output=True, meta=tool_meta)
     def set_joint_angle(model_id: str, expected_revision: int, instance_id: str,
-                        angle_deg: Annotated[float, Field(ge=-360, le=360)],
+                        angle_deg: Annotated[float, Field(ge=-360, le=360)] | None = None,
                         fixed_side: Literal['auto', 'first', 'second'] = 'auto',
-                        dry_run: bool = False) -> dict[str, object]:
+                        dry_run: bool = False,
+                        bend_deg: Annotated[list[float], Field(min_length=2, max_length=2)] | None = None,
+                        ) -> dict[str, object]:
         """Turn a one-piece two-part assembly with an upright axis: swivel hinge or turntable.
 
         angle_deg is absolute from the part's source pose, positive about LDraw +Y.
         Parts on the moving half follow; fixed_side=auto keeps the earlier-built side
         still. A collision or a bridged joint rejects the change. dry_run first; undo
         reverts. Separate hinge, clip-and-bar or turntable parts use swing_parts.
+        For a mounted universal joint give bend_deg=[x, y] instead of angle_deg: the
+        absolute bend about its two cross arms, at most 45 degrees between the shafts;
+        what is on the far end follows.
         """
         return engine.set_joint_angle(model_id, expected_revision, instance_id, angle_deg,
-                                      fixed_side=fixed_side, dry_run=dry_run, owner=owner())
+                                      bend_deg=bend_deg, fixed_side=fixed_side, dry_run=dry_run,
+                                      owner=owner())
 
     @server.tool(structured_output=True, meta=tool_meta)
     def swing_parts(model_id: str, expected_revision: int, instance_id: str,

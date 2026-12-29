@@ -36,6 +36,7 @@ import {createInput} from "./builder/input.js";
     joints: [], jointOn: null, joining: null,  // What the marked part can turn about.
     mechanism: {}, sliding: false,  // What stands still or slides, and whether its tools show.
     loose: false,  // Whether the chosen part is placed without having to touch anything.
+    bending: false,  // Whether the tools for a universal joint show.
     carried: [],  // The parts that would follow the marked one.
     drag: null,  // Where a part held by the pointer is being dragged.
     front: [0, 0, 1],  // Towards the model's front, in the scene.
@@ -118,15 +119,43 @@ import {createInput} from "./builder/input.js";
     const name = Object.keys(axes).sort((a, b) => Math.abs(along(b)) - Math.abs(along(a)))[0];
     return {name, way: along(name) < 0 ? -1 : 1};
   }
+  const markedPiece = () => state.pieces.find(each => each.id === state.marked);
+  // A shock absorber is pushed together and a universal joint bent, not moved as a whole.
+  function showPose() {
+    const piece = editing() ? markedPiece() : null, shock = piece?.shock;
+    button("push").hidden = button("extend").hidden = !shock;
+    if (shock) {
+      button("push").disabled = shock.compression >= shock.travel;
+      button("extend").disabled = shock.compression <= 0;
+    }
+    button("bend").hidden = !piece?.bend;
+    if (!piece?.bend) state.bending = false;
+    button("bend").setAttribute("aria-pressed", String(state.bending));
+    button("slide").hidden = !editing() || Boolean(shock);
+    root.querySelector("#bend-bar").hidden = !state.bending;
+    root.querySelector("#bend-now").textContent = piece?.bend ? `${piece.bend[0]}° / ${piece.bend[1]}°` : "";
+    canvas.dataset.compression = shock ? shock.compression : "";
+    canvas.dataset.bend = piece?.bend ? piece.bend.join(",") : "";
+  }
+  async function push(amount) {
+    await commit("/slide", {piece: state.marked, amount},
+      amount < 0 ? "Stötdämparen är hoptryckt." : "Stötdämparen är utfälld.");
+  }
+  async function bendBy(x, y) {
+    const [a, b] = markedPiece().bend;
+    await commit("/bend", {piece: state.marked, x: x === null ? 0 : a + x, y: y === null ? 0 : b + y},
+      "Knuten är vinklad.");
+  }
   // The declared movement of the marked part, in its tools.
   function showMechanism() {
     const slider = sliderOf(state.marked);
+    showPose();
     button("fixed").setAttribute("aria-pressed", String(stands(state.marked)));
     button("fixed").disabled = button("slide").disabled = !state.marked;
     ["slideback", "slideforward", "slideremove"].forEach(name => { button(name).disabled = !slider; });
     button("slide").setAttribute("aria-pressed", String(state.sliding));
     root.querySelector("#slide-bar").hidden = !state.sliding;
-    root.querySelector("#move-bar").hidden = state.sliding || Boolean(state.jointOn);
+    root.querySelector("#move-bar").hidden = state.sliding || state.bending || Boolean(state.jointOn);
     canvas.dataset.slider = slider ? slider.offset_ldu : "";
     if (!slider) return;
     const {name, way} = slideName(slider);
@@ -136,7 +165,7 @@ import {createInput} from "./builder/input.js";
     root.querySelector("#slide-forward").value = high / 20;
   }
   function sliding(on) {
-    if (on) turning(null);
+    if (on) { turning(null); state.bending = false; }
     state.sliding = Boolean(on);
     showMechanism();
     render();
@@ -168,6 +197,7 @@ import {createInput} from "./builder/input.js";
       tool.hidden = !editing();
     button("loose").hidden = editing() || !state.selected || !state.pieces.length;
     button("loose").setAttribute("aria-pressed", String(state.loose));
+    showPose();
     canvas.classList.toggle("picking", editing() || picking());
     enableMoves();
   }
@@ -204,7 +234,7 @@ import {createInput} from "./builder/input.js";
   }
   function mark_piece(id) {
     if (id !== state.marked) { state.joints = []; state.carried = []; turning(null); button("joint").disabled = true; }
-    if (!id) state.sliding = false;
+    if (!id) state.sliding = state.bending = false;
     state.marked = id;
     showMechanism();
     button("remove").disabled = !state.marked;
@@ -288,7 +318,7 @@ import {createInput} from "./builder/input.js";
   async function load() {
     const saved = await (await call("/state")).json();
     state.pieces = await Promise.all(saved.pieces.map(async piece => ({
-      id: piece.id, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
+      id: piece.id, shock: piece.shock, bend: piece.bend, part: piece.part_id, colour: piece.color, shape: piece.mesh, loose: Boolean(piece.loose),
       mesh: await mesh(piece.mesh, piece.color),
       turn: sceneTurn(piece.rotation), offset: flip(piece.position)})));
     state.revision = saved.revision;
@@ -387,6 +417,25 @@ import {createInput} from "./builder/input.js";
       say(state.loose ? "Klicka där delen ska ligga. Den behöver inte sitta fast."
                       : "Klicka på den del du vill bygga på.");
     },
+    push: async () => {
+      await settle();
+      const {compression, travel} = markedPiece().shock;
+      await push(-Math.min(5, travel - compression));
+    },
+    extend: async () => {
+      await settle();
+      await push(Math.min(5, markedPiece().shock.compression));
+    },
+    bend: async () => {
+      await settle();
+      state.bending = !state.bending;
+      if (state.bending) { turning(null); state.sliding = false; }
+      showMechanism();
+      render();
+      say(state.bending ? "Vinkla med knapparna." : "Vinkelverktygen är stängda.");
+    },
+    bendxdown: () => bendBy(-15, 0), bendxup: () => bendBy(15, 0),
+    bendydown: () => bendBy(0, -15), bendyup: () => bendBy(0, 15), bendzero: () => bendBy(null, null),
     fixed: async () => {
       await settle();
       const on = !stands(state.marked);
@@ -414,6 +463,7 @@ import {createInput} from "./builder/input.js";
       await settle();
       await state.joining;
       if (!state.joints.length) return;
+      state.bending = false;
       sliding(false);
       turning(state.joints[0].id);
       jointAxis.disabled = !state.joints.some(each => each.ball);

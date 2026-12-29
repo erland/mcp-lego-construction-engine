@@ -132,6 +132,46 @@ class BuilderBrowserTest(unittest.TestCase):
 
     # Building.
 
+    def click_part(self, page, part_id):
+        """Mark a mounted part by trying points round the middle of the view."""
+        for below in (0, -0.05, 0.05, -0.1, 0.1, -0.2, 0.2):
+            for right in (0, -0.05, 0.05, -0.1, 0.1, -0.2, 0.2):
+                page.mouse.click(*self.point(below, right))
+                self.idle()
+                if f'Vald del: {part_id}' in page.locator('#edited').inner_text():
+                    return
+        self.fail(f'{part_id} was not found in the view')
+
+    def test_a_shock_absorber_is_pushed_together_and_extended(self):
+        model = self.model(('76537', 7, (0, 0, 0)))
+        page = self.open(model)
+        canvas = page.locator('#build-canvas')
+        self.click_part(page, '76537')
+        self.expect(canvas).to_have_attribute('data-compression', '0')
+        self.expect(self.button('Fäll ut')).to_be_disabled()
+        self.press('Tryck ihop')
+        self.press('Tryck ihop')
+        self.expect(canvas).to_have_attribute('data-compression', '10')
+        page.screenshot(path=os.environ.get('LEGO_SHOT', os.devnull), type='png')
+        self.press('Fäll ut')
+        self.expect(canvas).to_have_attribute('data-compression', '5')
+        self.assertEqual(self.engine.inspect_model(model, owner='alice')['pieces'][0]['compression_ldu'], 5)
+
+    def test_a_universal_joint_is_bent_and_straightened(self):
+        model = self.model(('61903', 7, (0, 0, 0)))
+        page = self.open(model)
+        canvas = page.locator('#build-canvas')
+        self.click_part(page, '61903')
+        self.press('Vinkla')
+        self.press('Led 1 +')
+        self.press('Led 2 −')
+        self.expect(canvas).to_have_attribute('data-bend', '15,-15')
+        page.screenshot(path=os.environ.get('LEGO_SHOT2', os.devnull), type='png')
+        self.press('Rakt')
+        self.expect(canvas).to_have_attribute('data-bend', '0,0')
+        self.press('Vinkla')
+        self.expect(page.locator('#bend-bar')).to_be_hidden()
+
     def test_a_part_is_placed_loose_on_a_tile_and_stepped(self):
         model = self.model(('6636', 7, (0, 0, 0)))
         page = self.open(model)
