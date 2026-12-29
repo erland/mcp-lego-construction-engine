@@ -49,6 +49,7 @@ class Graph:
         piece = self.pieces[key]
         part_id = self.engine._inventory_rules.geometry_id(self.model, piece.part_id)
         if not self.joint(key):
+            part_id = self.engine._inventory_rules.piece_geometry(self.model, piece)
             return part_id, self.engine.mechanics.info(part_id), None
         name = f'{part_id}{joints.SEPARATOR}{piece.joint_angle or 0:g}'
         info = self.engine.mechanics.info(name)
@@ -77,13 +78,13 @@ class Graph:
         return any(not found or any(c[0] == body for c in found)
                    for found in (self.contacts(key, other) for other in self.links[key]))
 
-    def group(self, start, pivot, axis, selected=None):
+    def group(self, start, pivot, axis, selected=None, skip=frozenset()):
         """Nodes that move with start when turning about the line."""
         moving, queue = {start}, [start]
         while queue:
             key, body = queue.pop()
             reached = set()
-            for other in self.links[key]:
+            for other in self.links[key] - skip:
                 found = self.contacts(key, other)
                 if not found:
                     # An unexplained contact holds everything together.

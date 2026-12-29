@@ -4,7 +4,8 @@ MAX_CHANGES = 128
 FIELDS = (('part_id', lambda p: p.part_id), ('color', lambda p: p.color),
           ('position_ldu', lambda p: [round(v, 3) for v in p.pose.translation]),
           ('rotation_ldraw', lambda p: [round(v, 5) for v in p.pose.rotation]),
-          ('joint_angle_deg', lambda p: p.joint_angle), ('submodel_id', lambda p: p.submodel_id))
+          ('joint_angle_deg', lambda p: p.joint_angle),
+          ('compression_ldu', lambda p: p.compression), ('submodel_id', lambda p: p.submodel_id))
 
 
 def _identity(piece):

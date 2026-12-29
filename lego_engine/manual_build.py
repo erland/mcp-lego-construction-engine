@@ -62,11 +62,12 @@ def state(engine, model_id, *, owner):
         pieces = []
         for p in model.pieces:
             ldraw_id = engine._catalog_part(model, p.part_id).ldraw_id
-            # A posed one-piece joint is drawn as its two halves.
+            # A posed one-piece joint or pushed-together shock is drawn as its parts.
             halves = rigid_rows(engine, {'ldraw_id': ldraw_id, 'position_ldu': p.pose.translation,
-                                         'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle})
+                                         'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle,
+                                         'compression_ldu': p.compression})
             pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
-                           'mesh': half['ldraw_id'] if p.joint_angle else p.part_id,
+                           'mesh': half['ldraw_id'] if p.joint_angle or p.compression else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
@@ -79,6 +80,7 @@ AXES = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}
 REFUSALS = {
     'collision': 'Något är i vägen i den vinkeln.',
     'joint_angle_blocked': 'Ledens halvor tar emot i den vinkeln.',
+    'shock_beyond_travel': 'Stötdämparen räcker inte så långt.',
     'no_free_contact': 'Leden eller en del tappar fästet i den vinkeln.',
     'joint_bridged': 'Något annat håller ihop delarna på båda sidor om leden.',
     'fixed_part_would_move': 'Vridningen skulle flytta en del som är fast.',
@@ -255,6 +257,8 @@ def _lifted(model, instance_id, alone):
     carried = [] if alone else model_edits.carried_by(model, instance_id)
     if any(p.submodel_id for p in model.pieces if p.id == instance_id or p.id in carried):
         raise ValueError(REFUSALS['detach_from_submodel_first'])
+    if piece.compression:
+        raise ValueError('Fäll ut stötdämparen innan den flyttas.')
     if piece.joint_angle:
         raise ValueError('Vrid tillbaka leden till rakt läge innan delen flyttas.')
     staying = [p for p in model.pieces if p.id != instance_id and p.id not in carried]

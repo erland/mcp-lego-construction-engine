@@ -4,13 +4,15 @@ One rule covers bars in clips, click hinges, swivel and tilt hinges,
 turntables and single studs: a group of parts can turn when every contact
 that holds it to the other side lies on one line.
 """
-from math import acos, atan2, degrees, hypot
+
+from dataclasses import replace
 
 from app.connect.kinds.ball import BALL
-from app.connect.vec import add, cross, dot, length, scale, sub
+from app.connect.vec import length, sub
 
 from .edit_validation import evaluate_edits
 from .joint_graph import Graph, ON_LINE, about_line, on_line
+from .linkage import Linkage, solve
 
 
 # Divides both the click hinge teeth (22.5) and the usual 15 and 45 degrees.
@@ -48,34 +50,6 @@ def free_angles(engine, model, instance_id, on_instance_id, axis_ldraw=None):
         ranges[-1][1] = ranges.pop(0)[1] + 360
     return {'axis': joint['axis'], 'pivot': joint['pivot'], 'carried': joint['carried'],
             'free_ranges_deg': ranges, 'all_free': all(free), 'step_deg': SAMPLE_STEP}
-
-
-def solve(ball, target, pivot, axis, distance):
-    """Angles that put the turned ball ``distance`` from the target, and the reach.
-
-    The ball runs round a circle about the joint, so the squared distance is a
-    constant plus a sine wave of the angle: there are two solutions, one where
-    the reach ends, or none.
-    """
-    offset = sub(ball, pivot)
-    height = scale(axis, dot(offset, axis))
-    radial = sub(offset, height)
-    apart = sub(add(pivot, height), target)
-    constant = dot(apart, apart) + dot(radial, radial)
-    a, b = 2 * dot(apart, radial), 2 * dot(apart, cross(axis, radial))
-    swing = hypot(a, b)
-    reach = tuple(max(constant + v, 0) ** .5 for v in (-swing, swing))
-    wanted = distance * distance - constant
-    if swing < 1e-9 or abs(wanted) > swing * (1 + 1e-9):
-        return (), reach
-    middle, spread = atan2(b, a), acos(max(-1.0, min(1.0, wanted / swing)))
-    found = []
-    for angle in (middle - spread, middle + spread):
-        value = round((degrees(angle) + 180) % 360 - 180, 6) + 0.0
-        value = 180.0 if value == -180 else value
-        if value not in found:
-            found.append(value)
-    return tuple(sorted(found, key=abs)), reach
 
 
 def _balls(engine, model, piece):
@@ -155,12 +129,24 @@ def plan(engine, model, instance_id, on_instance_id, rotate_deg, axis_ldraw=None
         axis = tuple(-v + 0.0 for v in axis)
     if not all(c[:2] == (moving_body, fixed_body) and on_line(pivot, axis, c[2:]) for c in found):
         return {'reason': 'joint_locked'}
-    moving = graph.group((instance_id, moving_body), pivot, axis)
+    # A shock absorber held at both ends does not hold its ends together.
+    linkage = Linkage(engine, model, graph)
+    linkage.links = {}  # a turn carries balls and links as one body
+    linkage.shocks = {key: ends for key, ends in linkage.shocks.items()
+                      if key not in (instance_id, on_instance_id) and all(holder for _, holder in ends)}
+    moving = graph.group((instance_id, moving_body), pivot, axis, skip=set(linkage.shocks))
     if (on_instance_id, fixed_body) in moving:
         # Something else holds the two sides together off the joint line.
         return {'reason': 'joint_bridged'}
     result = graph.turned(moving, pivot, axis, rotate_deg)
     if 'reason' in result:
         return result
-    return {'edits': result['edits'], 'axis': axis, 'pivot': pivot,
-            'carried': [key for key in result['carried'] if key != instance_id]}
+    edits, carried = result['edits'], [key for key in result['carried'] if key != instance_id]
+    if edits and linkage.shocks:
+        poses, refusal, squeezed = linkage.follow({key: piece.pose for key, piece in edits.items()})
+        if poses is None:
+            return refusal
+        for key, compression in squeezed.items():
+            edits[key] = replace(graph.pieces[key], pose=poses[key], compression=compression)
+            carried.append(key)
+    return {'edits': edits, 'axis': axis, 'pivot': pivot, 'carried': carried}

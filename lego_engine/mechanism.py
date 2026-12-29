@@ -12,6 +12,7 @@ from app.connect.vec import add, dot, length, scale, sub
 
 from .joint_graph import snapped
 from .linkage import Linkage
+from . import telescopic
 
 MAX_SLIDERS, MAX_TRAVEL, PLAY = 32, 1000, 1e-6
 
@@ -101,10 +102,13 @@ def plan_slide(engine, model, instance_id, slide_ldu):
     slider = next((s for s in model.sliders if s.instance_id == instance_id), None)
     if instance_id not in pieces:
         raise ValueError('Unknown instance')
-    if slider is None:
-        return {'reason': 'not_a_slider'}
     if not isfinite(slide_ldu):
         raise ValueError('slide_ldu must be finite')
+    if slider is None:
+        linkage = Linkage(engine, model)
+        if instance_id in linkage.shocks:
+            return _plan_push(model, linkage, instance_id, slide_ldu)
+        return {'reason': 'not_a_slider'}
     offset = slider.offset(pieces[instance_id].pose)
     target = offset + slide_ldu
     if not slider.low - PLAY <= target <= slider.high + PLAY:
@@ -120,15 +124,67 @@ def plan_slide(engine, model, instance_id, slide_ldu):
         return {'reason': 'held_by_fixed_part',
                 'held_instance_ids': [p.id for p in model.pieces if p.id in held]}
     move = scale(slider.axis, slide_ldu)
-    poses, solved = {}, []
-    if slide_ldu:
-        poses = {key: snapped(Pose(pieces[key].pose.rotation, add(pieces[key].pose.translation, move)))
-                 for key in moving}
-        poses, solved = linkage.follow(poses)
+    poses = {key: snapped(Pose(pieces[key].pose.rotation, add(pieces[key].pose.translation, move)))
+             for key in moving} if slide_ldu else {}
+    result = _followed(model, linkage, instance_id, moving, poses)
+    if 'reason' in result:
+        return result
+    return {**result, 'axis': slider.axis, 'offset': round(target, 3) + 0.0}
+
+
+def _followed(model, linkage, instance_id, moving, poses, squeeze=None):
+    """The edits for driven poses, with everything that follows them."""
+    pieces = linkage.pieces
+    solved, squeezed = [], {}
+    if poses:
+        poses, solved, squeezed = linkage.follow(poses)
         if poses is None:
             return solved
-    if any(pieces[key].submodel_id for key in {*moving, *poses}):
+    squeezed.update(squeeze or {})
+    changed = {*poses, *squeezed}
+    if any(pieces[key].submodel_id for key in {*moving, *changed}):
         return {'reason': 'detach_from_submodel_first'}
-    edits = {p.id: replace(p, pose=poses[p.id]) for p in model.pieces if p.id in poses}
-    return {'edits': edits, 'axis': slider.axis, 'offset': round(target, 3) + 0.0, 'solved': solved,
-            'carried': [p.id for p in model.pieces if p.id in {*moving, *poses} and p.id != instance_id]}
+    edits = {p.id: replace(p, pose=poses.get(p.id, p.pose),
+                           compression=squeezed.get(p.id, p.compression))
+             for p in model.pieces if p.id in changed}
+    return {'edits': edits, 'solved': solved,
+            'carried': [p.id for p in model.pieces if p.id in {*moving, *changed} and p.id != instance_id]}
+
+
+def _plan_push(model, linkage, shock, slide_ldu):
+    """Change a shock's length, keeping the end that the fixed or earlier parts hold."""
+    pieces = linkage.pieces
+    piece = pieces[shock]
+    compression = (piece.compression or 0) - slide_ldu
+    if not -PLAY <= compression <= telescopic.TRAVEL + PLAY:
+        return {'reason': 'shock_beyond_travel', 'compression_ldu': piece.compression or 0.0,
+                'max_compression_ldu': telescopic.TRAVEL}
+    compression = round(min(telescopic.TRAVEL, max(0.0, compression)), 3) or None
+    ends = linkage.shocks[shock]
+    sides = [linkage.body(holder) if holder else set() for _, holder in ends]
+    if sides[0] & sides[1]:
+        return {'reason': 'joint_bridged'}
+    order = {p.id: number for number, p in enumerate(model.pieces)}
+    rank = [(holder is None, holder not in model.fixed and not any(
+        other in model.fixed for key in side for other in linkage.graph.links[key]),
+        order.get(holder, len(order))) for (_, holder), side in zip(ends, sides)]
+    still = 0 if rank[0] <= rank[1] else 1
+    moving = sides[1 - still]
+    held = {key for key in moving if any(other in model.fixed for other in linkage.graph.links[key])}
+    holder = ends[1 - still][1]
+    if holder in model.fixed or held:
+        return {'reason': 'held_by_fixed_part',
+                'held_instance_ids': [p.id for p in model.pieces if p.id in held or p.id == holder]}
+    away = sub(ends[1 - still][0], ends[still][0])
+    move = scale(away, slide_ldu / length(away))
+    poses = {key: snapped(Pose(pieces[key].pose.rotation, add(pieces[key].pose.translation, move)))
+             for key in moving} if slide_ldu else {}
+    if still == 1 and slide_ldu:  # the cylinder eye is the part's origin
+        poses[shock] = snapped(Pose(piece.pose.rotation, add(piece.pose.translation, move)))
+    # The pushed shock is placed here; the others follow the parts that moved.
+    others = {key: value for key, value in linkage.shocks.items() if key != shock}
+    linkage.shocks = others
+    result = _followed(model, linkage, shock, moving | {shock}, poses, {shock: compression})
+    if 'reason' in result:
+        return result
+    return {**result, 'axis': tuple(v / length(away) for v in away), 'compression': compression or 0.0}

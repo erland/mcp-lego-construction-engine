@@ -313,8 +313,10 @@ def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id
             if 'reason' in plan:
                 return {'revision': model.revision, 'valid': False, 'applied': False,
                         'diagnostic': {'instance_id': instance_id, **plan}}
+            stands = ({'offset_ldu': plan['offset']} if 'offset' in plan
+                      else {'compression_ldu': plan['compression']})
             return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
-                              axis_ldraw=plan['axis'], offset_ldu=plan['offset'], solved=plan['solved'])
+                              axis_ldraw=plan['axis'], solved=plan['solved'], **stands)
         if on_instance_id is None:
             raise ValueError('Give on_instance_id to turn a joint, or slide_ldu to slide')
         if reach is not None and rotate_deg is not None:
@@ -365,8 +367,8 @@ def undo(engine, model_id, expected_revision, *, owner=None):
             replacement = any((old.part_id, old.color) != (current.part_id, current.color)
                               for old, current in pairs)
             ids = [old.id for old, current in pairs
-                   if ((old.part_id, old.color, old.pose, old.joint_angle)
-                       != (current.part_id, current.color, current.pose, current.joint_angle))]
+                   if ((old.part_id, old.color, old.pose, old.joint_angle, old.compression)
+                       != (current.part_id, current.color, current.pose, current.joint_angle, current.compression))]
             model.pieces, model.index = restored.pieces, restored.index
             return {'undone':'replacement' if replacement else 'transform', 'instance_ids':ids, **engine._registry.changed(model_id, model)}
         if not model.pieces:

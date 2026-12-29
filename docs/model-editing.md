@@ -230,6 +230,16 @@ fler leder måste röra sig, `link_cannot_reach` när länken inte räcker,
 `link_end_is_fixed` när andra kulan är fast. Bara en glidning flyttar länkar så;
 en vridning med `swing_parts` räknar dem inte om.
 
+**Stötdämpare.** 6,5L-dämparna (76537, 76138, 73129, 41838, 89953, 89954) kan
+tryckas ihop högst 20 LDU; där tar kolvstången i cylinderns öga. `build_step`
+med `compression_ldu` monterar dämparen hoptryckt när pinnarna sitter närmare
+än 110 LDU, och `swing_parts` med `slide_ldu` på själva dämparen ändrar längden
+(negativt är kortare). Sitter den på pinnar i båda ändar följer den både en
+vridning och en glidning: den vinklas och trycks ihop, annars
+`shock_beyond_travel`. Fjädern ritas hoptryckt i bild och MPD men ingår inte i
+krockkontrollen. `find_placements` föreslår bara dämparen utfälld, och
+byggsidan flyttar den inte hoptryckt.
+
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,
 target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för

@@ -27,6 +27,7 @@ class Piece:
     connector_guard: ConnectorGuard | None = None
     joint_angle: float | None = None  # degrees; None is the source pose
     loose: bool = False  # placed on purpose without having to touch anything
+    compression: float | None = None  # LDU a shock absorber is pushed together
 
 
 @dataclass
@@ -103,7 +104,8 @@ class ModelRegistry:
                  **({'submodel_id': p.submodel_id} if p.submodel_id else {}),
                  **({'build_step_id': p.build_step_id} if p.build_step_id else {}),
                  **({'joint_angle': p.joint_angle} if p.joint_angle else {}),
-                 **({'loose': True} if p.loose else {})}
+                 **({'loose': True} if p.loose else {}),
+                 **({'compression': p.compression} if p.compression else {})}
                 for p in pieces]
 
     def restore(self, owner, revision, snapshot):
@@ -124,7 +126,8 @@ class ModelRegistry:
             pose = Pose.from_ldraw(row['pose'][:3], row['pose'][3:])
             piece = Piece(row['id'], row['part_id'], row['color'], pose, tuple(row['contacts']),
                           tuple(row['connection_types']), tuple(row['hinge_angles']), row.get('submodel_id'),
-                          row.get('build_step_id'), joint_angle=row.get('joint_angle'), loose=row.get('loose', False))
+                          row.get('build_step_id'), joint_angle=row.get('joint_angle'), loose=row.get('loose', False),
+                          compression=row.get('compression'))
             model.index.put(self.mechanics.placed(piece.id, len(model.pieces), self.inventory.piece_geometry(model, piece), pose))
             model.pieces.append(piece)
         return model
