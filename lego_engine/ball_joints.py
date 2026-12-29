@@ -21,6 +21,10 @@ JOINT_RADIUS = 12.8
 CASTOR_RADII = (22.5, 24.0)
 SPHERE = re.compile(r'(?:48/)?([48])-8sphe\.dat')
 
+# Balls drawn without sphere primitives. The C-shaped pivot frame 92910 carries
+# a round body about its origin, which sits in receptacle 92911.
+BALL_PARTS = {'92910.dat': 22.5}
+
 # file: (ball radius, socket axis towards the opening, centres)
 SOCKETS = {
     # Both ends of Technic links: one eye each.
@@ -54,6 +58,8 @@ def balls(path):
                 or any(dist(pose.translation, other.position) < .5 for other in found)):
             continue
         found.append(make(BALL, pose.translation, (0, 1, 0), length=radius, source=name))
+    if path.name in BALL_PARTS:
+        found.append(make(BALL, (0, 0, 0), (0, 1, 0), length=BALL_PARTS[path.name], source=path.name))
     return tuple(found)
 
 

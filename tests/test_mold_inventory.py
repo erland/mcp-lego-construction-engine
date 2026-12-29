@@ -41,6 +41,7 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
             ('small-mold','Plate 1 x 1',1,'Plastic'),
             ('3024','Plate 1 x 1',1,'Plastic'),
             ('64872','Technic Steering Arm 5.5 x 2 with Towball Socket Rounded, Chamfered [Reinforced]',1,'Plastic'),
+            ('65452','Technic Steering Ball Joint Large Open with C-Shape Pivot Frame [Reinforced]',1,'Plastic'),
         ], elements=[('100','exact',1,'3004')], inventory_parts=[(2,'67688',1,1,'False')], inventory_minifigs=[], inventory_sets=[],
             part_relationships=[('M','67688','4488'),('M','4488','second-mold'),
                 ('M','conflict','4488'),('M','conflict','21445'),('M','chain','second-mold'),
@@ -59,6 +60,11 @@ class MoldInventoryTest(FixtureMixin, unittest.TestCase):
         reference = result['rows'][0]['mechanical_reference']
         self.assertEqual((reference['method'],reference['ldraw_id']),('reviewed_previous_mold','57515'))
         self.create(result['color_inventory'])
+
+    def test_reinforced_ball_joint_uses_the_earlier_mould(self):
+        rows = [dict(source='rebrickable',id='65452',color=71,quantity=1)]
+        result = resolve_inventory(self.e,rows,database=self.database)
+        self.assertEqual(result['rows'][0]['mechanical_reference']['ldraw_id'],'92910')
 
     def test_explicit_opt_in_and_conservative_candidates(self):
         rows = [dict(source='rebrickable',id='67688',color=4,quantity=2)]

@@ -58,11 +58,12 @@ Större däck kan ha separata anliggningsytor och en bredare hålighet i mitten.
 läses ur sfärytorna (`ball_joints.py`). Skålar saknar gemensam primitiv och står
 därför i en lista per LDraw-fil i samma modul: Technic-länkarna 2739a, 32005,
 4514, 5996 och 6610, styrarmarna 5997, 15459, 31794 och 57515, klossarna 57910,
-62712, 67696 och 92013, blocket 32172 samt kulhjulsfästena 92911 och 39370.
+62712, 67696 och 92013, blocket 32172, kulhjulsfästet 39370 samt skålen 92911,
+som tar stålkulan 99948 eller den C-formade leden 92910.
 Länkarna har inga andra fästen. En länk hängs på en kula och kan vridas; att
 spänna den mellan två redan monterade kulor lyckas bara när deras avstånd och
 riktning passar en av sökningens orienteringar. Andra skålar, till exempel 53585,
-1938 och 92910, stöds inte än.
+och 1938, stöds inte än.
 
 Går däckets läppar ner i spår i fälgen kan spårbottnen se ut som fälgens säte.
 Fälgen får däckets radie när en officiell sammansättning monterar däcket
@@ -118,8 +119,8 @@ ingrepp och rörelse kontrolleras inte.
 En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst längs
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 `bar_hole_contact`). Stången ska gå igenom hela hålet.
-49151, 64872 och 65746 finns inte i det officiella LDraw och visas ungefärligt med sina
-tidigare gjutningar 18352, 57515 och 48496. Kulor och kulskålar
+49151, 64872, 65452, 65453 och 65746 finns inte i det officiella LDraw och visas
+ungefärligt med sina tidigare gjutningar 18352, 57515, 92910, 92911 och 48496. Kulor och kulskålar
 beskrivs under "Kulleder" nedan.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
 En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är

@@ -55,7 +55,8 @@ class BallJointTest(unittest.TestCase):
     def test_every_recorded_socket_takes_its_ball_from_either_side(self):
         for socket, ball in (('32005', '6628'), ('57515', '6628'), ('57910', '32474'), ('62712', '32474'),
                              ('67696', '32474'), ('92013', '32474'), ('32172', '32474'), ('62712', '57909'),
-                             ('92911', '99948'), ('39370', '52629')):
+                             ('92911', '99948'), ('92911', '92910'),
+                             ('39370', '52629')):
             for first, second in ((socket, ball), (ball, socket)):
                 with self.subTest(first=first, second=second):
                     self.assertTrue(self.mounted(first, second)[2])

@@ -16,7 +16,9 @@ from .assembly_inventory import add_assembly_evidence, assembly_reference
 PREFIX = 'rebrickable:'
 # An earlier mould of the same element, reviewed by hand where LDraw draws only that one.
 # 57515 carries another name in LDraw, so the name rules cannot reach it from 64872.
-PREVIOUS_MOLDS = {'49151': '18352', '64872': '57515', '65746': '48496'}
+# 65452 and 65453 are the reinforced moulds of the large ball joint and its receptacle.
+PREVIOUS_MOLDS = {'49151': '18352', '64872': '57515', '65452': '92910', '65453': '92911',
+                  '65746': '48496'}
 
 
 class CatalogUnavailableError(ValueError):
