@@ -374,6 +374,7 @@ class Engine:
                 'color': piece.color, 'position_ldu': piece.pose.translation,
                 **({'joint_angle_deg': piece.joint_angle} if piece.joint_angle else {}),
                 **({'compression_ldu': piece.compression} if piece.compression else {}),
+                **({'bend_deg': list(piece.bend)} if piece.bend else {}),
                 'rotation_ldraw': piece.pose.rotation, 'quarter_turns': quarter_turns(piece.pose),
                 **(model.reference_frame.pose_data(piece.pose) if model.reference_frame else {})}
 
@@ -474,6 +475,7 @@ class Engine:
                  'quarter_turns': quarter_turns(p.pose), 'rotation_ldraw': p.pose.rotation,
                  **({'joint_angle_deg': p.joint_angle} if p.joint_angle else {}),
                  **({'compression_ldu': p.compression} if p.compression else {}),
+                 **({'bend_deg': list(p.bend)} if p.bend else {}),
                  'contacts': p.contacts, 'checks': checks(p.connection_types), 'hinge_angles_deg': p.hinge_angles,
                  **({'meshes_with': meshes[p.id]} if p.id in meshes else {}),
                  **({'loose': True} if p.loose else {}),

@@ -246,6 +246,14 @@ ett korshål i dämparen vrids med, om den inte är fast. Fjädrar ritas hoptryc
 i bild och MPD men ingår inte i krockkontrollen. `find_placements` föreslår bara
 dämparen utfälld, och byggsidan flyttar den inte hoptryckt.
 
+**Universalknut.** 61903, 3712c01 och 575c01 kan monteras vinklade med
+`bend_deg: [x, y]` i `build_step`: först kring korsets arm i den första gaffeln,
+sedan kring den andra. Vinkeln mellan axlarna får vara högst 45 grader. Gränsen
+är ett antagande, eftersom LDraw inte anger var gafflarna tar emot.
+`find_placements` föreslår sedan den utgående axeln i samma vinkel. Vinkeln på
+en redan monterad knut kan inte ändras; ångra och montera om. Motorn räknar inte
+hur ett varv på ingående axel vrider den utgående.
+
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,
 target_instance_id, distance_ldu}` i stället för `rotate_deg`, med 100 för

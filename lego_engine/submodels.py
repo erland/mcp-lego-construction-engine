@@ -7,7 +7,7 @@ from uuid import uuid4
 from app.connect import Pose, SpatialHash
 
 from .placement_report import quarter_turns
-from . import joints, telescopic
+from . import joints, posed
 
 from . import construction_space
 
@@ -272,9 +272,10 @@ def export_lines(engine, model):
                 lines.append(f'0 !LEGO_ENGINE PRINT_REFERENCE {piece.part_id} {part} APPROXIMATE DECORATION_OMITTED')
             else:
                 lines.append(f'0 !LEGO_ENGINE MOLD_REFERENCE {piece.part_id} {part} APPROXIMATE')
-        if piece.compression:
-            info = engine.mechanics.info(telescopic.geometry_id(part, piece.compression))
-            lines.append(f'0 !LEGO_ENGINE COMPRESSED {part} {piece.compression:g}')
+        if piece.compression or piece.bend:
+            info = engine.mechanics.info(posed.geometry_id(part, None, piece.compression, piece.bend))
+            lines.append(f'0 !LEGO_ENGINE COMPRESSED {part} {piece.compression:g}' if piece.compression
+                         else f'0 !LEGO_ENGINE BENT {part} {piece.bend[0]:g} {piece.bend[1]:g}')
             lines.extend(f'1 {piece.color} {transform(world)} {child.name}'
                          for child, world in joints.drawn(info, pose))
         elif piece.joint_angle:
