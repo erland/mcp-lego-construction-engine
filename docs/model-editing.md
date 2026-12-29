@@ -244,15 +244,28 @@ längden (negativt är kortare). Hållen i båda ändar följer den en vridning 
 glidning: den vinklas och trycks ihop, annars `shock_beyond_travel`. En axel i
 ett korshål i dämparen vrids med, om den inte är fast. Fjädrar ritas hoptryckta
 i bild och MPD men ingår inte i krockkontrollen. `find_placements` föreslår bara
-dämparen utfälld, och byggsidan flyttar den inte hoptryckt.
+dämparen utfälld. Byggsidan trycker ihop och fäller ut en monterad dämpare, men
+flyttar den inte hoptryckt.
 
 **Universalknut.** 61903, 3712c01 och 575c01 kan monteras vinklade med
 `bend_deg: [x, y]` i `build_step`: först kring korsets arm i den första gaffeln,
 sedan kring den andra. Vinkeln mellan axlarna får vara högst 45 grader. Gränsen
 är ett antagande, eftersom LDraw inte anger var gafflarna tar emot.
-`find_placements` föreslår sedan den utgående axeln i samma vinkel. Vinkeln på
-en redan monterad knut kan inte ändras; ångra och montera om. Motorn räknar inte
-hur ett varv på ingående axel vrider den utgående.
+`find_placements` föreslår sedan den utgående axeln i samma vinkel. En monterad
+knut vinklas om med `set_joint_angle` och `bend_deg`: det som sitter på den bortre
+änden följer med, eller den nära sidan om den bortre hålls av en fast eller
+tidigare byggd del (`fixed_side`). Sitter sidorna ihop på annat håll nekas
+ändringen med `joint_bridged`. Motorn räknar inte hur ett varv på ingående axel
+vrider den utgående.
+
+**Rikta en knut.** Hellre än att räkna ut vinklarna kan du ge
+`set_joint_angle` en `aim_instance_id`. Är det en annan universalknut vinklas
+båda efter linjen mellan deras mittpunkter, så att en mellanaxel kan gå snett
+mellan två förskjutna axlar. Annars måste delen ha ett hål vars linje går genom
+knutens mittpunkt (`no_hole_points_at_joint`), vilket i praktiken kräver en del
+som själv står snett. Svaret listar de raka axlar i lager som når båda, med
+`placement_id` för `add_part`. Listan är tom när avståndet faller mellan två
+axellängder: vinklarna sätts ändå, och knutarna behöver då flyttas.
 
 **Länk mellan två kulor.** Sitter kulorna inte på länkens avstånd kan leden
 ställas in så att de gör det. Ge `reach={ball_instance_id,

@@ -57,7 +57,7 @@ label{display:block;font-weight:650;margin-bottom:6px}.danger{background:#a22d36
 .pad.move [data-action=near]{grid-area:3/2}.pad.move [data-action=up]{grid-area:1/4}.pad.move [data-action=down]{grid-area:3/4}
 .pad.joint{right:8px;bottom:8px;left:8px;justify-content:flex-end;align-items:center}
 .pad.joint label{display:inline;margin:0;font-size:.85rem}.pad.joint select{width:auto;pointer-events:auto}
-#slide-bar{flex-wrap:wrap}#slide-bar label{background:rgba(255,255,255,.85);padding:2px 6px;border-radius:6px;white-space:nowrap}
+#slide-bar,#bend-bar{flex-wrap:wrap}#bend-now{background:rgba(255,255,255,.85);padding:2px 6px;border-radius:6px;font-size:.85rem}#slide-bar label{background:rgba(255,255,255,.85);padding:2px 6px;border-radius:6px;white-space:nowrap}
 #slide-bar input{width:4em;height:36px;box-sizing:border-box;pointer-events:auto;border:1px solid #c9d1d6;border-radius:8px}
 /* The build page fills the screen: the view, with the parts beside or below it. */
 body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;margin:0;overflow:hidden}

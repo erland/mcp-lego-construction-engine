@@ -7,7 +7,7 @@ cross about that arm, then on the cross about the other one: ``bend`` is those
 two angles. A bent joint is named ``<part>^<x>^<y>``; straight it is the part.
 """
 from dataclasses import replace
-from math import acos, cos, degrees, radians, sin
+from math import acos, asin, atan2, cos, degrees, radians, sin
 
 from app.connect import Pose
 from app.connect.shape import PartShape
@@ -60,13 +60,34 @@ def _turn(axis, amount):
     return Pose(tuple(round(v, 12) + 0.0 for v in matrix), (0, 0, 0))
 
 
+def turn(bend):
+    """How a bend turns the far end within the joint."""
+    return _turn('x', bend[0]).compose(_turn('y', bend[1]))
+
+
+def aim(end, direction, moving_far):
+    """The bend that points one end along ``direction`` while the other stays, or None.
+
+    ``end`` is +1 or -1, the way the far end lies along the shaft, and
+    ``direction`` is a unit vector in the joint's frame. With the far end held,
+    the frame is the one that end keeps: the joint turns round it.
+    """
+    x, y, z = (v * end for v in direction)
+    if moving_far:
+        second, first = asin(max(-1.0, min(1.0, x))), atan2(-y, z)
+    else:  # the near end leaves along -end, seen from the held far end
+        first, second = asin(max(-1.0, min(1.0, -y))), atan2(x, -z)
+    bend = tuple(round(degrees(v), 4) + 0.0 for v in (first, second))
+    return bend if angle_between(bend) <= LIMIT + 1e-3 else None
+
+
 def info(mechanics, part_id, bend):
     found = mechanics.universal_joint(part_id)
     if found is None or angle_between(bend) > LIMIT + 1e-6:
         raise ValueError(f'{part_id} cannot be bent {bend}')
     (near, near_pose), (far, far_pose), (centre, centre_pose) = found
     first = _turn('x', bend[0])
-    second = first.compose(_turn('y', bend[1]))
+    second = turn(bend)
     halves = ((mechanics.info(near), near_pose), (mechanics.info(far), second.compose(far_pose)))
     connectors, owner, boxes = [], [], []
     for index, (child, pose) in enumerate(halves):

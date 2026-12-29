@@ -288,17 +288,77 @@ def submodel_transform_preview_snapshot(engine, model_id, expected_revision, sub
         return result, base
 
 
-def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg,
-                    *, fixed_side='auto', dry_run=False, owner=None):
+def set_joint_angle(engine, model_id, expected_revision, instance_id, angle_deg=None,
+                    *, bend_deg=None, aim_instance_id=None, fixed_side='auto', dry_run=False,
+                    owner=None):
     """Pose a jointed piece and carry everything mounted on its moving half."""
+    if sum(value is not None for value in (angle_deg, bend_deg, aim_instance_id)) != 1:
+        raise ValueError('Give angle_deg for a hinge, or bend_deg or aim_instance_id '
+                         'for a universal joint')
+    if aim_instance_id is not None:
+        return _aim_joint(engine, model_id, expected_revision, instance_id, aim_instance_id,
+                          dry_run=dry_run, owner=owner)
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
-        plan = joint_edit.plan(engine, model, instance_id, angle_deg, fixed_side)
+        plan = (joint_edit.plan(engine, model, instance_id, angle_deg, fixed_side) if bend_deg is None
+                else joint_edit.plan_bend(engine, model, instance_id, bend_deg, fixed_side))
         if 'reason' in plan:
             return {'revision': model.revision, 'valid': False, 'applied': False,
                     'diagnostic': {'instance_id': instance_id, **plan}}
+        posed = ({'joint_angle_deg': plan['angle']} if bend_deg is None else {'bend_deg': plan['bend']})
         return apply_plan(engine, model_id, model, plan, dry_run, instance_id=instance_id,
-                                joint_angle_deg=plan['angle'], fixed_side=plan['fixed_side'])
+                          fixed_side=plan['fixed_side'], **posed)
+
+
+# Straight axles by length in studs.
+AXLES = {'32062': 2, '4519': 3, '3705': 4, '32073': 5, '3706': 6, '44294': 7, '3707': 8,
+         '60485': 9, '3737': 10, '23948': 11, '3708': 12}
+
+
+def _aim_joint(engine, model_id, expected_revision, instance_id, target_id, *, dry_run, owner):
+    with engine.lock:
+        model = engine._registry.get(model_id, expected_revision, owner=owner)
+        plan = joint_edit.plan_aim(engine, model, instance_id, target_id)
+        if 'reason' in plan:
+            return {'revision': model.revision, 'valid': False, 'applied': False,
+                    'diagnostic': {'instance_id': instance_id, **plan}}
+        details = {'instance_id': instance_id, 'aim_instance_id': target_id, 'bend_deg':
+                   plan['bends'][instance_id], 'bends_deg': plan['bends'],
+                   'distance_ldu': plan['distance_ldu']}
+        if plan['edits'] and all(edit == next(p for p in model.pieces if p.id == key)
+                                 for key, edit in plan['edits'].items()):
+            result = {'revision': model.revision, 'valid': True, 'applied': False, 'changes': [],
+                      **details, 'carried_instance_ids': plan['carried']}
+        else:
+            result = apply_plan(engine, model_id, model, plan, dry_run, **details)
+        if result['valid'] and not dry_run:
+            result['axles'] = _fitting_axles(engine, model_id, model, instance_id, target_id,
+                                             plan['distance_ldu'], owner)
+        return result
+
+
+def _fitting_axles(engine, model_id, model, instance_id, target_id, distance, owner):
+    """Straight axles in stock that reach from the aimed joint into its target."""
+    stock = engine._inventory_rules.stock(model)
+    found = []
+    for part_id, studs in AXLES.items():
+        if not distance - 80 <= studs * 20 <= distance + 40:
+            continue
+        colors = [0] if stock is None else sorted(
+            key[1] if isinstance(key, tuple) else 0 for key in stock
+            if (key[0] if isinstance(key, tuple) else key) == part_id)
+        for color in colors:
+            try:
+                search = engine.find_placements(model_id, model.revision, part_id, color=color,
+                                                anchor_id=instance_id, limit=64, owner=owner)
+            except ValueError:
+                continue
+            fitting = next((c for c in search['candidates'] if target_id in c['contacts']), None)
+            if fitting:
+                found.append({'part_id': part_id, 'length_studs': studs, 'color': color,
+                              'placement_id': fitting['placement_id']})
+                break
+    return found
 
 
 def swing_parts(engine, model_id, expected_revision, instance_id, on_instance_id=None, rotate_deg=None,

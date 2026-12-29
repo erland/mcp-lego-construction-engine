@@ -67,10 +67,15 @@ def state(engine, model_id, *, owner):
             halves = rigid_rows(engine, {'ldraw_id': ldraw_id, 'position_ldu': p.pose.translation,
                                          'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle,
                                          'compression_ldu': p.compression, 'bend_deg': p.bend})
+            geometry_id = engine._inventory_rules.geometry_id(model, p.part_id)
+            telescope = engine.mechanics.telescope(geometry_id)
+            posable = ({'shock': {'compression': p.compression or 0, 'travel': telescope.travel}} if telescope
+                       else {'bend': list(p.bend or (0, 0))} if engine.mechanics.universal_joint(geometry_id)
+                       else {})
             pieces.extend({'id': p.id, 'part_id': p.part_id, 'color': p.color, 'ldraw_id': ldraw_id,
                            'mesh': half['ldraw_id'] if p.joint_angle or p.compression or p.bend else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw'],
-                           **({'loose': True} if p.loose else {})}
+                           **({'loose': True} if p.loose else {}), **posable}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
         frame = model.reference_frame
@@ -128,6 +133,7 @@ SLIDE_REFUSALS = {
     'shock_beyond_travel': 'Stötdämparen räcker inte så långt.',
     'fixed_part_would_move': 'Rörelsen skulle flytta en del som står still.',
     'not_a_slider': 'Delen är inte angiven som glidande.',
+    'joint_bridged': 'Sidorna sitter ihop på annat håll också.',
     'detach_from_submodel_first': 'Lossa delen från delmodellen först.',
 }
 
@@ -159,6 +165,47 @@ def slide(engine, model_id, expected_revision, instance_id, amount, *, owner):
         reason = result['diagnostic'].get('reason')
         raise ValueError(SLIDE_REFUSALS.get(reason, f'Delen kan inte skjutas så ({reason}).'))
     return result
+
+
+BEND_REFUSALS = {
+    **SLIDE_REFUSALS,
+    'joint_bend_too_large': 'Knuten kan inte vinklas mer än 45° mellan axlarna.',
+    'unsupported_joint_attachment': 'Något sitter över knutens båda ändar.',
+}
+
+
+def bend(engine, model_id, expected_revision, instance_id, angles, *, owner):
+    """Bend a mounted universal joint; what is on its far end follows."""
+    _finite(angles, 2)
+    result = engine.set_joint_angle(model_id, expected_revision, instance_id, bend_deg=list(angles),
+                                    owner=owner)
+    if not result['valid']:
+        reason = result['diagnostic'].get('reason')
+        raise ValueError(BEND_REFUSALS.get(reason, f'Knuten kan inte vinklas så ({reason}).'))
+    return result
+
+
+AIM_REFUSALS = {
+    **BEND_REFUSALS,
+    'no_hole_points_at_joint': 'Den delen har inget hål som pekar mot knuten.',
+    'not_a_universal_joint': 'Bara en universalknut kan riktas.',
+    'already_connected': 'Delarna sitter redan ihop.',
+}
+
+
+def aim(engine, model_id, expected_revision, instance_id, target_id, *, owner):
+    """Bend a joint towards another joint or a hole; say which axles then reach."""
+    result = engine.set_joint_angle(model_id, expected_revision, instance_id,
+                                    aim_instance_id=target_id, owner=owner)
+    if not result['valid']:
+        diagnostic = result['diagnostic']
+        reason = diagnostic.get('reason')
+        if reason == 'joint_bend_too_large' and 'needed_deg' in diagnostic:
+            raise ValueError(f'Det kräver {diagnostic["needed_deg"]:g}°, men knuten klarar högst 45°.')
+        raise ValueError(AIM_REFUSALS.get(reason, f'Knuten kan inte riktas dit ({reason}).'))
+    return {'revision': result['revision'], 'distance': result['distance_ldu'],
+            'axles': [{'part_id': a['part_id'], 'studs': a['length_studs'], 'placement': a['placement_id']}
+                      for a in result.get('axles', [])]}
 
 
 def categories(engine, model_id, *, owner):
@@ -356,7 +403,7 @@ def _lifted(model, instance_id, alone):
     if piece.compression:
         raise ValueError('Fäll ut stötdämparen innan den flyttas.')
     if piece.bend:
-        raise ValueError('En vinklad universalknut kan inte flyttas här.')
+        raise ValueError('Räta ut universalknuten innan den flyttas.')
     if piece.joint_angle:
         raise ValueError('Vrid tillbaka leden till rakt läge innan delen flyttas.')
     staying = [p for p in model.pieces if p.id != instance_id and p.id not in carried]

@@ -88,6 +88,8 @@ class ManualBuilder:
             'och flyttar den sedan med det som sitter på den; länkar och stötdämpare följer med när ramen står still. '
             'Placera löst lägger en ny del där du klickar, utan att den sitter fast; flytta den sedan en halv stud '
             'eller en plate i taget. '
+            'En markerad stötdämpare trycks ihop och fälls ut, och en universalknut vinklas, med knapparna under vyn. '
+            'Rikta mot vinklar en universalknut mot den del du klickar på och föreslår en axel som når. '
             'Dra förslaget eller den markerade delen för att flytta den. Dra annars för att vrida vyn, '
             'skift-dra för att flytta vyn och scrolla för att zooma. '
             'På pekskärm vrider ett finger vyn och två fingrar zoomar. Endast placeringar som motorn '
@@ -104,6 +106,12 @@ class ManualBuilder:
             '<button type="button" data-action="turnforward" title=".">↻ +22,5°</button>'
             '<label for="joint-axis">Kula vrids runt</label><select id="joint-axis">'
             '<option value="y">Y</option><option value="x">X</option><option value="z">Z</option></select></div>'
+            '<div class="pad joint" id="bend-bar" hidden><span id="bend-now"></span>'
+            '<button type="button" data-action="bendxdown">Led 1 −</button>'
+            '<button type="button" data-action="bendxup">Led 1 +</button>'
+            '<button type="button" data-action="bendydown">Led 2 −</button>'
+            '<button type="button" data-action="bendyup">Led 2 +</button>'
+            '<button type="button" data-action="bendzero">Rakt</button></div>'
             '<div class="pad joint" id="slide-bar" hidden>'
             '<label for="slide-axis">Glider</label><select id="slide-axis">'
             '<option value="side">i sidled</option><option value="up">i höjdled</option>'
@@ -131,6 +139,11 @@ class ManualBuilder:
             '<button type="button" data-action="loose" aria-pressed="false" title="Lägg delen var du vill, utan att den sitter fast" hidden>Placera löst</button>'
             '<button type="button" data-action="fixed" aria-pressed="false" title="Delen rör sig aldrig när leder vrids eller skjuts" disabled>Står still</button>'
             '<button type="button" data-action="slide" aria-pressed="false" title="G" disabled>Skjut</button>'
+            '<button type="button" data-action="push" hidden>Tryck ihop</button>'
+            '<button type="button" data-action="extend" hidden>Fäll ut</button>'
+            '<button type="button" data-action="bend" aria-pressed="false" hidden>Vinkla</button>'
+            '<button type="button" data-action="aim" aria-pressed="false" title="Vinkla knuten mot en annan knut eller ett hål" hidden>Rikta mot…</button>'
+            '<button type="button" data-action="axle" hidden>Sätt dit axel</button>'
             '<button type="button" data-action="remove" title="Delete" disabled>Ta bort</button>'
             '<label id="alone"><input type="checkbox"> Flytta bara den här delen</label></div></div></section>'
             '<section class="panel" id="part-panel">'
@@ -251,6 +264,12 @@ class ManualBuilder:
                     [float(v) for v in field('rotation').split(',')], dry_run=dry_run, owner=owner)
                 if dry_run:
                     return {'revision': revision}
+            elif action == 'bend':
+                result = manual_build.bend(self.engine, model_id, revision, field('piece'),
+                                           [float(field('x')), float(field('y'))], owner=owner)
+            elif action == 'aim':
+                return manual_build.aim(self.engine, model_id, revision, field('piece'),
+                                        field('target'), owner=owner)
             elif action == 'fixed':
                 result = manual_build.declare(self.engine, model_id, revision, field('piece'),
                                               fixed=field('on') == '1', owner=owner)
