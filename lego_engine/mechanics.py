@@ -298,6 +298,47 @@ class Mechanics:
     def wheel_assembly_seats(self):
         return city_wheels.assembly_seats(self.root,self.catalog_headers)
 
+    @cached_property
+    def wheel_pairs(self):
+        return city_wheels.wheel_pairs(self.root,self.catalog_headers)
+
+    @staticmethod
+    def _mould(name):
+        """A printed variant is the same mould as the plain part."""
+        printed = fullmatch(r'(\d+[a-z]?)p[0-9a-z]{2,4}', name)
+        return printed[1] if printed else name
+
+    def official_wheel_pose(self, tyre_name, tyre_pose, rim_name, rim_pose):
+        """Whether these two stand as an official wheel/tyre assembly puts them."""
+        tyre = self._mould(tyre_name.removesuffix('.dat'))
+        rim = self._mould(rim_name.removesuffix('.dat'))
+        offsets = [offset for other, offset in self.wheel_pairs.get(rim, ()) if other == tyre]
+        if not offsets:
+            return False
+        rim_axle = tuple(rim_pose.rotation[2::3])
+        apart = sub(tyre_pose.translation, rim_pose.translation)
+        along = dot(apart, rim_axle)
+        return (abs(dot(rim_axle, tuple(tyre_pose.rotation[2::3]))) >= 1 - 1e-6
+                and dot(apart, apart) - along * along < 1e-4
+                and any(abs(along - offset) < .01 for offset in offsets))
+
+    def wheel_pair_connectors(self, part_id):
+        """Connectors for official wheel/tyre pairs whose seats alone do not fit."""
+        part = self.catalog_part(part_id)
+        category = part.category.casefold() if part is not None else ''
+        if category not in {'wheel', 'tyre'}:
+            return ()
+        name = self._mould(part.ldraw_id)
+        added = []
+        for rim, tyres in sorted(self.wheel_pairs.items()):
+            for tyre, offset in sorted(tyres):
+                if name != (rim if category == 'wheel' else tyre):
+                    continue
+                if not city_wheels.seats_fit(self.wheel_profile(rim), self.wheel_profile(tyre), offset):
+                    kind = city_wheels.RIM if category == 'wheel' else city_wheels.TYRE
+                    added.append(city_wheels.pair_connector(kind, rim, tyre, offset))
+        return tuple(added)
+
     @lru_cache(maxsize=256)
     def wheel_profile(self, part_id):
         part = self.catalog_part(part_id)
@@ -318,6 +359,11 @@ class Mechanics:
                                             source,self.wheel_profile(tyre),center)) is not None}
                         if len(alternatives) == 1:
                             profile = alternatives.pop()
+            if profile is not None and not is_tyre:
+                grooved = {seat for tyre, center in self.wheel_assembly_seats.get(part_id, ())
+                           if (seat := city_wheels.grooved_rim_seat(profile, self.wheel_profile(tyre), center))}
+                if len(grooved) == 1:
+                    profile = grooved.pop()
             return profile
         return None
 

@@ -53,6 +53,29 @@ Motorn skiljer även förstärkta, breda hjulpinnar (LDraw-subdelen `40687s02.da
 
 Större däck kan ha separata anliggningsytor och en bredare hålighet i mitten. Motorn läser kompletta inåtvända LDraw-ringar och koniska övergångar, samt uttryckliga polygonringar med matchande skuldror för fälgar utan motsvarande primitiver. MCP-provet monterar 56898 på 56904 och 70695 på 56145 respektive 54087, med fälgen monterad på kryssaxel. Fel bredd, diameter och dubbla däck avvisas. Stödet omfattar källbelagda ringprofiler, inte godtyckliga däckformer.
 
+**Officiella hjul/däck-par.** Varje officiell LDraw-sammansättning av en fälg och
+ett däck på samma axel går att montera i det läget, även när sätena läses olika
+eller inte alls. Paret får då en egen koppling som bara de två delar, och deras
+överlapp godtas bara i det officiella läget. Ett mönstrat utförande räknas som
+sin grunddel. Andra kombinationer kräver som förut att de lästa sätena passar.
+
+**Kulleder.** En kula passar bara i en skål av samma storlek. Kulor med radie 8
+(dragkulor) kommer från FormBlocks. Kulor med radie 12,8 och 19/18 mm-kulorna
+läses ur sfärytorna (`ball_joints.py`). Skålar saknar gemensam primitiv och står
+därför i en lista per LDraw-fil i samma modul: Technic-länkarna 2739a, 32005,
+4514, 5996 och 6610, styrarmarna 5997, 15459, 31794 och 57515, klossarna 57910,
+62712, 67696 och 92013, blocket 32172, kulhjulsfästet 39370 samt skålen 92911,
+som tar stålkulan 99948 eller den C-formade leden 92910.
+Länkarna har inga andra fästen. En länk hängs på en kula och kan vridas; att
+spänna den mellan två redan monterade kulor lyckas bara när deras avstånd och
+riktning passar en av sökningens orienteringar. Andra skålar, till exempel 53585,
+och 1938, stöds inte än.
+
+Går däckets läppar ner i spår i fälgen kan spårbottnen se ut som fälgens säte.
+Fälgen får däckets radie när en officiell sammansättning monterar däcket
+centrerat och det når ner med exakt de två band som lästes som säte. Det gäller
+fälg 49294 med däck 56907 (34 x 56).
+
 LDraw-kategorierna `Support`, `Cylinder`, `Exhaust`, `Plant`, `Cone`, `Dish`, `Fence`, `Plane`, `Rock` och `Tail` använder samma identifierade kopplingsgränssnitt som resten av katalogen. Delarna måste ha minst en igenkänd koppling. Beskrivningar som uttryckligen anger Duplo, Quatro, Primo eller flexibla delar undantas i dessa kategorier. MCP-provet monterar bland annat stöd `3940b`, cylinder `58176`, avgasrör `65571`, samt växtdelarna `2435`, `32607` och `51270`. Cylindern kan monteras i clip `4085d`, medan `15712` avvisas vid kollision. De sex nya kategorierna verifieras med två monteringar vardera i [kategoriprovet](../tests/test_catalog_categories.py). En kategoriaktivering är inte ett löfte om alla kopplingar; delar utan identifierade kopplingar avvisas fortfarande. Se [kategoritäckning](coverage-rigid-categories.md).
 
 En frivillig inventeringskontroll för sex referensset (60312, 60383, 60453, 60283, 60287 och 60369) finns i `tests/fixtures/reference-inventories.json`, med källor och avgränsning. Kör från projektroten med samma PYTHONPATH som testsviten: `python scripts/audit-reference-inventories.py --ldraw /path/to/ldraw`. Den rapporterar källtrogna del-ID:n, identifierade kopplingsgränssnitt och kvarstående poster; det är inte en provbyggnad av seten, och klistermärkesposter ingår där de finns i inventeringsunderlaget.
@@ -102,8 +125,9 @@ ingrepp och rörelse kontrolleras inte.
 En stång (3,18 mm, som 30374) kan stickas in i ett axelhål var som helst längs
 stången: den kläms mellan hålets fyra innerhörn (`bar_holes.py`,
 `bar_hole_contact`). Stången ska gå igenom hela hålet.
-49151 och 65746 finns inte i LDraw och visas ungefärligt med sina tidigare
-gjutningar 18352 och 48496.
+49151, 64872, 65452, 65453 och 65746 finns inte i det officiella LDraw och visas
+ungefärligt med sina tidigare gjutningar 18352, 57515, 92910, 92911 och 48496. Kulor och kulskålar
+beskrivs under "Kulleder" nedan.
 En axel med skåror, som 32062, läses som en enda axel i stället för korta stycken.
 En axel får sluta inne i ett hål om minst 18 LDU av den sitter i (hela hålet om det är
 grundare). Så kan två axlar mötas i en skarv som 59443, och en del kan sitta på änden av en

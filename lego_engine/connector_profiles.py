@@ -8,7 +8,7 @@ from app.connect.vec import dot
 from app.library.headers import read_header
 
 from . import (axle_engagement, bar_holes, bar_sockets, brick_sockets, city_wheels, claw_clips, click_hinges, connector_registry, curved_sockets,
-               headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
+               ball_joints, headwear, minifig_body, raised_studs, rigid_assemblies, stud_cavities, tube_seats, technic_primitives)
 
 AXLE_RECEPTACLES = frozenset({'axle_hole', 'pin_hole'})
 PIN_KINDS = frozenset({'pin', 'pin_friction'})
@@ -101,6 +101,8 @@ def capabilities(mechanics, part_id):
     # Arm pieces have nothing but their finger hinges to be mounted by.
     hinges |= {c.kind for c in info.connectors
                if c.kind in {'hinge_arm_2', 'hinge_arm_3'} | connector_registry.MOUNT_KINDS}
+    # A link has nothing but sockets, a castor ball nothing but itself.
+    hinges |= {c.kind for c in info.connectors if c.kind in {'ball', 'ball_socket'}}
     return studs + tuple(sorted(shafts | hinges | wheels))
 
 
@@ -272,6 +274,19 @@ CATEGORY_RULES = {
 }
 
 
+def _ball_joints(mechanics, part_id, info):
+    path = _source(mechanics, part_id)
+    sockets = ball_joints.sockets(path)
+    if sockets and ball_joints.is_link(path):
+        # A link is two eyes and a thin shaft. The grid sockets read along it, and
+        # the axle read from the shaft's cross section, hold nothing.
+        return replace(info, connectors=sockets)
+    seen = {tuple(round(v) for v in c.position) for c in info.connectors if c.kind == 'ball'}
+    added = tuple(c for c in ball_joints.balls(path)
+                  if tuple(round(v) for v in c.position) not in seen) + sockets
+    return replace(info, connectors=(*info.connectors, *added)) if added else info
+
+
 def augment_info(mechanics, part_id, part, info):
     """Preserve native connector poses and add only source-proven profiles."""
     info = connector_registry.augment(remove_roundoff(info))
@@ -288,11 +303,13 @@ def augment_info(mechanics, part_id, part, info):
             info = tube_seats.augment(mechanics.root, mechanics.service, info)
             info = technic_primitives.augment(mechanics.root, info)
             info = bar_sockets.through_studs(mechanics.service, info)
+            info = _ball_joints(mechanics, part_id, info)
         if final:
             return info
     # Wheel profiles are identified by the part itself, not by its category.
     profile = mechanics.wheel_profile(part_id)
     if profile is not None:
         kind = city_wheels.TYRE if profile.channel_radius is not None else city_wheels.RIM
-        return replace(info, connectors=(*info.connectors, profile.connector(kind)))
-    return info
+        info = replace(info, connectors=(*info.connectors, profile.connector(kind)))
+    pairs = mechanics.wheel_pair_connectors(part_id)
+    return replace(info, connectors=(*info.connectors, *pairs)) if pairs else info

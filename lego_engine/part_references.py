@@ -43,11 +43,12 @@ def design_candidates(mechanics, identifier):
 
 # Reviewed links that the LDraw headers lack. Rebrickable gives no LDraw number
 # for the flower, and LDraw's plain 3741 is the obsolete file that 3741a replaced.
+# 32005a is the link without stoppers; its design ID 32005 names the other LDraw link.
 # Parts of the same number and name are paired where related design IDs would
 # otherwise leave them open. LDraw's 11153 is an alias of 61678.
 REVIEWED_REBRICKABLE = {'3741': '3741a', '3742': '3742', '32123b': '32123b',
                         '11153': '61678', '4865b': '4865b', '15457': '15457', '24116': '24116',
-                        '30395': '30395', '48729b': '48729b'}
+                        '30395': '30395', '48729b': '48729b', '32005a': '2739a'}
 
 
 def references(mechanics, source, identifier):
@@ -62,6 +63,12 @@ def references(mechanics, source, identifier):
     return sorted(mechanics.external_ids.get((source, identifier), ()))
 
 
+def _obsolete(mechanics, part):
+    """A file LDraw keeps only for old models, such as "~Grille (Obsolete)"."""
+    header = mechanics.catalog_headers.get(part)
+    return header is not None and header.description.startswith('~') and header.description.endswith('(Obsolete)')
+
+
 def csv_part_candidates(mechanics, entry):
     """Common exact evidence for element and set rows, without requiring build support."""
     explicit = references(mechanics, 'rebrickable', entry['part_num'])
@@ -69,6 +76,10 @@ def csv_part_candidates(mechanics, entry):
     design_id = entry.get('design_id')
     design_ids = [design_id] if design_id else related
     by_design = {d:references(mechanics,'design',d) for d in design_ids if d}
+    # An obsolete file of the same number is no rival to the part named explicitly.
+    if explicit:
+        by_design = {d:[p for p in refs if p in explicit or not _obsolete(mechanics, p)]
+                     for d, refs in by_design.items()}
     design = sorted({p for refs in by_design.values() for p in refs})
     def canon(part):
         return mechanics.canonical_part_id(part) if mechanics.native_part(part) is not None else part

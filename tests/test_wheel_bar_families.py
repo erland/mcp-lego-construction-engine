@@ -68,7 +68,8 @@ class WheelBarFamiliesTest(unittest.TestCase):
                 profile = m.wheel_profile(wheel)
                 self.assertEqual((profile.radius,profile.half_width,profile.lip_start,profile.center_z),
                                  (13,14,3,-6))
-                seat, = [c for c in m.info(wheel).connectors if c.kind == 'tyre_seat']
+                seat, = [c for c in m.info(wheel).connectors
+                         if c.kind == 'tyre_seat' and not c.source.startswith('pair:')]
                 self.assertEqual(seat.position,(0,0,-6))
                 engine,model,anchor = self.model(wheel)
                 for tyre in ('6015','87697'):
@@ -77,8 +78,11 @@ class WheelBarFamiliesTest(unittest.TestCase):
                     self.assertEqual({c['position_ldu'] for c in choices},{(0,0,-6)})
                     self.assertEqual(choices[0]['checks']['tyre_seat_contact'],'verified')
                     self.assertEqual(choices[0]['checks']['formblocks_overlap'],'verified')
-                for tyre in ('56890','11209'):
-                    self.assertFalse(engine.find_placements(model,1,tyre,anchor_id=anchor)['candidates'])
+                # LDraw puts 56890, with a narrower lip, on 6014b alone (6014bc03).
+                official = engine.find_placements(model,1,'56890',anchor_id=anchor)['candidates']
+                self.assertEqual({c['position_ldu'] for c in official},
+                                 {(0,0,-6)} if wheel == '6014b' else set())
+                self.assertFalse(engine.find_placements(model,1,'11209',anchor_id=anchor)['candidates'])
         for holder in ('4488','21445','18892'):
             with self.subTest(holder=holder):
                 engine,model,anchor = self.model(holder)

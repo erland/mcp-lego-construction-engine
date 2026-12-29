@@ -10,8 +10,10 @@ from app.connect.overlap import measure
 from . import city_wheels, connector_registry, gear_mesh, joints, stud_cavities
 
 OVERLAP = OverlapSettings(enabled=True)
-# Socket material this close to a seated ball is its snap grip, not a clash.
+# Socket material this close to a seated ball is its snap grip, not a clash:
+# at least 14 LDU from its centre, further for the large castor balls.
 BALL_GRIP_RADIUS = 14.0
+BALL_GRIP_DEPTH = 1.2
 # An axle's arms and a pin reach this far from their centre line.
 SHAFT_RADIUS = 6.5
 # The recess for a pin's collar around the mouth of a pin hole.
@@ -39,6 +41,10 @@ def tyre_overlap(mechanics, a, a_pose, b, b_pose):
     # empty space also permits an axle to pass through the mounted wheel.
     for tyre, tyre_pose, rim, rim_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
         registry = mechanics.service.registry
+        # The pose of an official assembly is the source's own word that the
+        # two fit; their beads need not be resolvable by the solids.
+        if mechanics.official_wheel_pose(tyre.name, tyre_pose, rim.name, rim_pose):
+            return False
         profile = mechanics.wheel_profile(tyre.name.removesuffix('.dat'))
         if not (profile and profile.bore_bands) and not any(
             mate is not None and mate.residual < 1e-6
@@ -104,7 +110,8 @@ def ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
     """False when a seated ball only overlaps the grip of its own socket."""
     registry = mechanics.service.registry
     for socket_part, socket_pose, ball_part, ball_pose in ((a, a_pose, b, b_pose), (b, b_pose, a, a_pose)):
-        centres = [socket.position for socket in socket_part.connectors if socket.kind == 'ball_socket'
+        centres = [(socket.position, max(BALL_GRIP_RADIUS, ball.length + BALL_GRIP_DEPTH))
+                   for socket in socket_part.connectors if socket.kind == 'ball_socket'
                    for ball in ball_part.connectors if ball.kind == 'ball'
                    for mate in (registry.mate(socket.placed(socket_pose), ball.placed(ball_pose)),)
                    if mate is not None and mate.residual < .002]
@@ -116,8 +123,8 @@ def ball_seat_overlap(mechanics, a, a_pose, b, b_pose):
         filled = np.argwhere(shape.grid)
         cells = shape.origin + (filled + .5) * shape.step
         grid = shape.grid.copy()
-        for centre in centres:
-            grid[tuple(filled[np.sum((cells - centre)**2, axis=1) <= BALL_GRIP_RADIUS**2].T)] = False
+        for centre, grip in centres:
+            grid[tuple(filled[np.sum((cells - centre)**2, axis=1) <= grip**2].T)] = False
         return solid.meet(replace(shape, grid=grid), socket_pose, other, ball_pose).depth > OVERLAP.tolerance
     return True
 
