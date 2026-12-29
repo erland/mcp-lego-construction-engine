@@ -134,7 +134,9 @@ class ManualBuilder:
             '<p class="busy-note working" aria-hidden="true"><span class="spinner"></span>Arbetar…</p></div>'
             '<div class="viewer-bar"><div class="viewer-controls">'
             '<p id="edited" hidden><canvas></canvas><span></span></p>'
+            '<p id="drive-note" hidden></p>'
             '<select id="piece-colour" aria-label="Delens färg" title="Delens färg" disabled></select>'
+            '<button type="button" data-action="drive" aria-pressed="false" title="Visa allt som vrids tillsammans med delen" hidden>Visa drivkedja</button>'
             '<button type="button" data-action="joint" aria-pressed="false" title="L" disabled>Vrid led</button>'
             '<button type="button" data-action="loose" aria-pressed="false" title="Lägg delen var du vill, utan att den sitter fast" hidden>Placera löst</button>'
             '<button type="button" data-action="fixed" aria-pressed="false" title="Delen rör sig aldrig när leder vrids eller skjuts" disabled>Står still</button>'
@@ -203,6 +205,11 @@ class ManualBuilder:
         piece = request.query_params.get('piece', '')[:64]
         return await self.respond(request, lambda model_id, owner:
                                   manual_build.joint_partners(self.engine, model_id, piece, owner=owner))
+
+    async def drive(self, request: Request):
+        piece = request.query_params.get('piece', '')[:64]
+        return await self.respond(request, lambda model_id, owner:
+                                  manual_build.drive(self.engine, model_id, piece, owner=owner))
 
     async def geometry(self, request: Request):
         part_id = request.query_params.get('part', '')

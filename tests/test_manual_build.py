@@ -36,6 +36,12 @@ class ManualBuildTest(unittest.TestCase):
             a, b, c, brick = manual_build.state(engine, model, owner='alice')['pieces']
             self.assertEqual((a['meshes_with'], b['meshes_with'], c['meshes_with']), ([b['id']], [a['id']], []))
             self.assertNotIn('meshes_with', brick)
+            self.assertTrue(a['drivable'])
+            self.assertNotIn('drivable', brick)
+            turning = manual_build.drive(engine, model, b['id'], owner='alice')
+            self.assertEqual((turning['instance_ids'], turning['gears']), ([a['id'], b['id']], 2))
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                manual_build.drive(engine, model, b['id'], owner='bob')
 
     def test_a_part_is_placed_loose_and_moved(self):
         with TemporaryDirectory() as cache:

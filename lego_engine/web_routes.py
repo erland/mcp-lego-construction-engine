@@ -51,6 +51,7 @@ def register(server, oauth, portal):
     server.custom_route('/models/{model_id}/build/categories', methods=['GET'])(builder.categories)
     server.custom_route('/models/{model_id}/build/colours', methods=['GET'])(builder.part_colours)
     server.custom_route('/models/{model_id}/build/joints', methods=['GET'])(builder.joints)
+    server.custom_route('/models/{model_id}/build/drive', methods=['GET'])(builder.drive)
     server.custom_route('/models/{model_id}/build/geometry', methods=['GET'])(builder.geometry)
     server.custom_route('/models/{model_id}/build/{operation}', methods=['POST'])(builder.change)
     server.custom_route('/models/{model_id}/{action}', methods=['POST'])(models.change_model)

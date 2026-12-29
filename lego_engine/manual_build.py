@@ -15,7 +15,7 @@ from app.connect.spatial import placed_box
 from app.mesh.flatten import part_mesh
 import numpy as np
 
-from . import gear_mesh, mechanism, model_edits, placement_search, swing
+from . import drivetrain, gear_mesh, mechanism, model_edits, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -69,6 +69,7 @@ def state(engine, model_id, *, owner):
                                          'rotation_ldraw': p.pose.rotation, 'joint_angle_deg': p.joint_angle,
                                          'compression_ldu': p.compression, 'bend_deg': p.bend})
             geometry_id = engine._inventory_rules.geometry_id(model, p.part_id)
+            info = model.index.get(p.id).info
             telescope = engine.mechanics.telescope(geometry_id)
             posable = ({'shock': {'compression': p.compression or 0, 'travel': telescope.travel}} if telescope
                        else {'bend': list(p.bend or (0, 0))} if engine.mechanics.universal_joint(geometry_id)
@@ -77,7 +78,8 @@ def state(engine, model_id, *, owner):
                            'mesh': half['ldraw_id'] if p.joint_angle or p.compression or p.bend else p.part_id,
                            'position': half['position_ldu'], 'rotation': half['rotation_ldraw'],
                            **({'loose': True} if p.loose else {}), **posable,
-                           **({'meshes_with': meshes[p.id]} if p.id in meshes else {})}
+                           **({'meshes_with': meshes[p.id]} if p.id in meshes else {}),
+                           **({'drivable': True} if drivetrain.drivable(info, p.id in meshes) else {})}
                           for half in halves)
         # Where the model's front faces; LDraw models face -Z unless a frame says otherwise.
         frame = model.reference_frame
@@ -208,6 +210,13 @@ def aim(engine, model_id, expected_revision, instance_id, target_id, *, owner):
     return {'revision': result['revision'], 'distance': result['distance_ldu'],
             'axles': [{'part_id': a['part_id'], 'studs': a['length_studs'], 'placement': a['placement_id']}
                       for a in result.get('axles', [])]}
+
+
+def drive(engine, model_id, instance_id, *, owner):
+    """The parts that turn with one, for highlighting them."""
+    with engine.lock:
+        model = engine._model(model_id, owner=owner)
+        return drivetrain.describe(engine, model, instance_id)
 
 
 def categories(engine, model_id, *, owner):
