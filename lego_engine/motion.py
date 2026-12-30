@@ -231,13 +231,17 @@ class Mechanism:
 
 
 def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_instance_id=None, fixed=None,
-          sliders=None, owner=None):
+          sliders=None, resume=None, owner=None):
     """Frames from the model as it stands to the driven joint at ``to``.
 
     ``to`` is degrees for a joint that turns, LDU for a declared slider. Without
     it the whole range is swept both ways: the frames run from one end to the
     other through the pose as it stands, and stopped tells why each end is one.
     fixed and sliders default to what the model declares and are not saved.
+
+    A joint that turns has no end of its own: resume carries on from where an
+    earlier answer for the same revision, part and fixed set left off, and to
+    is then within a sweep's reach of its value.
     """
     with engine.lock:
         model = engine._registry.get(model_id, expected_revision, owner=owner)
@@ -270,10 +274,15 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
         if kind == 'turn' and target.a != GROUND:
             reachable.add(target.a)
         run = _Run(engine, model, mechanism, sorted(reachable))
+        if resume is not None:
+            if kind != 'turn' or to is None:
+                raise ValueError('Only a turning joint can be carried on, towards a value')
+            run.restore(resume['bodies'])
         if kind == 'turn':
-            if to is not None and abs(to) > MAX_TURN:
+            now = 0.0 if resume is None else float(resume['value'])
+            if to is not None and not abs(to - now) <= MAX_TURN:
                 return refused(reason='too_far', max_deg=MAX_TURN)
-            index, now, step = run.joint(target), 0.0, TURN_STEP
+            index, step = run.joint(target), TURN_STEP
             ends = (-SWEEP_TURN, SWEEP_TURN)
         else:
             slider = mechanism.rails[target]
@@ -285,13 +294,15 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
                                            slider.origin), slider.axis))
             ends = (slider.low, slider.high)
         if to is not None:
-            frames, stopped = run.march(kind, index, now, to, step)
-            return {**result, 'valid': bool(frames), 'frames': frames, 'stopped': stopped, 'drive': kind}
-        backward, low = run.march(kind, index, now, ends[0], step)
-        forward, high = run.march(kind, index, now, ends[1], step)
+            frames, stopped, end = run.march(kind, index, now, to, step)
+            return {**result, 'valid': bool(frames), 'frames': frames, 'stopped': stopped, 'drive': kind,
+                    'resume': end}
+        backward, low, start_at = run.march(kind, index, now, ends[0], step)
+        forward, high, end_at = run.march(kind, index, now, ends[1], step)
         frames = [*reversed(backward), {'value': round(now, 3) + 0.0, 'poses': {}}, *forward]
         return {**result, 'valid': len(frames) > 1, 'frames': frames, 'start': len(backward),
-                'stopped': {'backward': low, 'forward': high}, 'drive': kind}
+                'stopped': {'backward': low, 'forward': high}, 'drive': kind,
+                'resume': {'backward': start_at, 'forward': end_at}}
 
 
 class _Run:
@@ -366,24 +377,53 @@ class _Run:
         return Joint(joint.kind, self.number[joint.a], self.number[joint.b], joint.point, joint.axis)
 
     def march(self, kind, index, now, to, step):
-        """Frames from where the drive stands towards ``to``, and why it stopped short."""
+        """Frames from where the drive stands towards ``to``, and why it stopped short.
+
+        The third value is where to carry on from, for a turn that was not stopped.
+        """
         state, frames = self.state, []
         count = int(np.ceil(abs(to - now) / step - 1e-6))
         for number in range(1, count + 1):
             value = (to - now) * number / count
             shown = round(now + value, 3) + 0.0
+            if kind == 'turn':  # Counted from the model's pose, also when carried on.
+                value += now
             following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value),
                                       self.meshes)
             if following is None:
-                return frames, {'value': shown, **self.explain(state, (kind, index, value), failed)}
+                return frames, {'value': shown, **self.explain(state, (kind, index, value), failed)}, None
             state = following
             if off := self.left_rack(state):
-                return frames, {'value': shown, 'reason': 'off_the_rack', 'instance_ids': off}
+                return frames, {'value': shown, 'reason': 'off_the_rack', 'instance_ids': off}, None
             frame, collision = self.frame(state)
             if collision:
-                return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}
+                return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}, None
             frames.append({'value': shown, **frame})
-        return frames, None
+        return frames, None, self.saved(state, round(to, 3)) if kind == 'turn' else None
+
+    def _keys(self):
+        """A name for each body that holds between calls: its first piece id."""
+        return [min(piece.id for piece in members) for members in self.members]
+
+    def saved(self, state, value):
+        return {'value': value, 'bodies': {key: [*state.turns[body].ravel().tolist(), *state.places[body].tolist()]
+                                           for body, key in enumerate(self._keys())}}
+
+    def restore(self, bodies):
+        keys = self._keys()
+        if set(bodies) != set(keys):
+            raise ValueError('The movement does not belong to this model')
+        for body, key in enumerate(keys):
+            try:
+                row = np.asarray(bodies[key], dtype=float)
+            except (TypeError, ValueError):
+                raise ValueError('Invalid movement state') from None
+            if row.shape != (12,) or not np.isfinite(row).all():
+                raise ValueError('Invalid movement state')
+            turn = row[:9].reshape(3, 3)
+            if np.abs(turn @ turn.T - np.eye(3)).max() > 1e-4:
+                raise ValueError('Invalid movement state')
+            self.state.turns[body], self.state.places[body] = turn, row[9:]
 
     def explain(self, state, drive, failed):
         """What stopped the motion: a shock at the end of its travel, else the joints that give.

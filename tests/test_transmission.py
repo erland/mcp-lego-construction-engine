@@ -138,6 +138,27 @@ class Transmission(unittest.TestCase):
         self.assertIsNone(result['stopped'])
         self.assertEqual(self.turned(built, result, 'g24')[0], 120 / 24)
 
+    def test_a_worm_can_be_turned_on_for_as_many_turns_as_its_gear_has_teeth(self):
+        built = self.built(WORM)
+        engine, model, ids = built
+        result = self.drive(built, 'worm', fixed=('beam', 'other'))
+        self.assertIsNone(result['stopped']['forward'])
+        state, total = result['resume']['forward'], result['frames'][-1]['value']
+        while total < 24 * 360:
+            revision = engine.inspect_model(model, owner='alice')['revision']
+            result = motion.drive(engine, model, revision, ids['worm'], total + 180, resume=state,
+                                  fixed=[ids['beam'], ids['other']], owner='alice')
+            self.assertIsNone(result['stopped'], total)
+            state, total = result['resume'], result['frames'][-1]['value']
+        self.assertEqual(total, 24 * 360)
+        # One turn of the wheel: it and its axle stand where they started.
+        for part in ('g24', 'axle'):
+            self.assertLess(self.turned(built, result, part)[0], .2)
+        with self.assertRaisesRegex(ValueError, 'does not belong'):
+            revision = engine.inspect_model(model, owner='alice')['revision']
+            motion.drive(engine, model, revision, ids['worm'], total + 180, resume=state,
+                         fixed=[ids['beam']], owner='alice')
+
     def test_bevel_gears_carry_the_turn_round_a_corner(self):
         built = self.built(BEVEL)
         result = self.drive(built, 'ga', 40, fixed=('beam', 'other'))

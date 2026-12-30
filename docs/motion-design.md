@@ -73,12 +73,14 @@ drivring låser kopplingshjulet mot axeln.
    förvalt.
 2. Klicka på det som ska drivas, till exempel ratten. Finns flera leder på
    delen väljer man en.
-3. Dra i ett reglage. Delar som rör sig markeras, och det som tar emot visas.
+3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
+   dras med ett reglage. Det som tar emot visas.
 
 Valen gäller bara besöket och sparas inte i modellen.
 
-Servern räknar ut hela rörelsen i en omgång och svarar med kropparnas lägen per
-steg, så att reglaget går att dra utan väntan. Anropet är läsande, kräver samma
+Servern räknar ut ett halvt varv åt gången (eller glidledens hela slag) och
+svarar med delarnas lägen per steg, så att det går att spela utan väntan. Varje
+svar talar om var kropparna står, och nästa anrop fortsätter därifrån. Anropet är läsande, kräver samma
 inloggning och ägarskap som modellsidan och har tak för antal delar och steg.
 Sidans 3D-visning måste rita delarna var för sig, som byggsidan gör.
 

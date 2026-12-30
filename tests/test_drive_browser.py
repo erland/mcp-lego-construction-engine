@@ -4,6 +4,7 @@ import unittest
 
 import test_builder_browser as builder
 from test_motion import FIXED, build, car
+from test_transmission import SPUR
 
 
 @unittest.skipUnless(builder.ENABLED, 'Requires LEGO_TEST_BROWSER=1, LDraw and Chromium')
@@ -51,14 +52,42 @@ class DriveBrowserTest(unittest.TestCase):
         page.reload()
         page.wait_for_selector('#drive-canvas[data-ready][data-fixed="6"]', timeout=120_000)
         self.tap_until(page, lambda: canvas.get_attribute('data-frames') is not None)
-        slider = page.locator('#drive-slider')
         start = canvas.get_attribute('data-value')
-        slider.fill(slider.get_attribute('max'))
-        self.expect(status).to_contain_text('Stopp')
+        page.get_by_role('button', name='Spela').click()
+        self.expect(status).to_contain_text('Stopp', timeout=60_000)
         self.assertNotEqual(canvas.get_attribute('data-value'), start)
         if os.environ.get('LEGO_TEST_SHOTS'):
             page.screenshot(path=os.environ['LEGO_TEST_SHOTS'] + '/test-drive.png')
         self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], revision)
+
+    def test_gears_are_played_round_past_a_turn_and_back(self):
+        engine, model, ids = build(None, SPUR, self.engine)
+        current = engine.inspect_model(model, owner='alice')['revision']
+        engine.set_mechanism(model, current, fixed=[ids['beam']], owner='alice')
+        page = self.open_drive(model)
+        canvas = page.locator('#drive-canvas')
+        self.tap_until(page, lambda: canvas.get_attribute('data-frames') is not None)
+        value = lambda: float(canvas.get_attribute('data-value'))
+        page.get_by_role('button', name='⟳ Framåt').click()
+        self.assertEqual(value(), 5)
+        page.get_by_role('button', name='Spela').click()
+        # More than is fetched at first, so the page has carried the movement on.
+        self.wait_until(page, lambda: value() > 400)
+        page.get_by_role('button', name='Stoppa').click()
+        self.expect(page.locator('#drive-value')).to_contain_text('varv')
+        reached = value()
+        page.get_by_role('button', name='⟲ Bakåt').click()
+        self.assertEqual(value(), reached - 5)
+        page.get_by_role('button', name='Spela').click()
+        self.wait_until(page, lambda: value() < -200)
+        page.get_by_role('button', name='Stoppa').click()
+
+    def wait_until(self, page, done):
+        for _ in range(600):
+            if done():
+                return
+            page.wait_for_timeout(100)
+        self.fail('The movement never got there')
 
     def tap_until(self, page, done):
         """Click across the view until a part under the pointer does what is waited for."""

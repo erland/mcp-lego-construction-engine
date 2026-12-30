@@ -43,6 +43,10 @@ class TestDrive:
             '<button type="button" id="drive-reset">Återställ vy</button></div></div>'
             '<div class="viewer-bar" id="drive-run" hidden>'
             '<input type="range" id="drive-slider" min="0" max="0" value="0" aria-label="Rörelse">'
+            '<div class="viewer-controls" id="drive-turn" hidden>'
+            '<button type="button" id="drive-back">⟲ Bakåt</button>'
+            '<button type="button" id="drive-play" aria-pressed="false">Spela</button>'
+            '<button type="button" id="drive-forward">⟳ Framåt</button></div>'
             '<output id="drive-value" for="drive-slider"></output></div>'
             '<noscript><p>Aktivera JavaScript för att testköra.</p></noscript></section>'
             '<script src="/static/testdrive.js" type="module"></script>')

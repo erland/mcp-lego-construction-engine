@@ -11,17 +11,22 @@ import {createApi} from "./builder/api.js";
   const choose = root.querySelector("#drive-fixed");
   const run = root.querySelector("#drive-run");
   const slider = root.querySelector("#drive-slider");
+  const turning = root.querySelector("#drive-turn");
+  const playButton = root.querySelector("#drive-play");
   const output = root.querySelector("#drive-value");
   const say = message => { status.textContent = message; };
   let pieces = [], revision = null, front = [0, 0, 1];
   const fixed = new Set();
   let choosing = false, busy = false;
   let motion = null;  // The frames of the driven part, each with the pieces that moved.
+  // A turning joint goes on for ever: its frames come in chunks, each telling where to carry on.
+  let chunks = [], index = 0, direction = "forward", playing = null, fetching = null;
   let driven = null;  // The part being driven.
   let waiting = null;  // {piece, among}: a part with several joints, until one is picked.
   let blocking = new Set();  // What stops the movement where the slider now stands.
 
-  const moved = () => motion?.frames[Number(slider.value)].pieces || {};
+  const frames = () => motion.drive === "turn" ? chunks.flatMap(chunk => chunk.frames) : motion.frames;
+  const moved = () => motion ? motion.all[index].pieces : {};
   const shown = () => pieces.flatMap(piece => moved()[piece.id] || [piece]);
   // Orange is the driven part, cyan what stands still while that is being chosen
   // and what is in the way at an end of the movement.
@@ -39,20 +44,88 @@ import {createApi} from "./builder/api.js";
       : fixed.size ? "Klicka på den del du vill dra i, till exempel ratten eller ett hjul."
       : "Välj först vad som står still, till exempel chassit.");
   }
+  function pause() {
+    clearInterval(playing);
+    playing = null;
+    playButton.textContent = "Spela";
+    playButton.setAttribute("aria-pressed", "false");
+  }
   function stop() {
-    motion = null; driven = null; waiting = null; blocking = new Set();
+    pause();
+    motion = null; chunks = []; fetching = null; driven = null; waiting = null; blocking = new Set();
     run.hidden = true;
     delete canvas.dataset.frames;
   }
+  // The stop at one end of what is loaded, if the movement cannot be carried on there.
+  const ending = side => (side === "backward" ? chunks[0] : chunks[chunks.length - 1]).stopped[side];
   function place() {
-    const frame = motion.frames[Number(slider.value)];
-    output.textContent = motion.drive === "turn" ? `${frame.value}°` : `${Math.round(frame.value / 20 * 100) / 100} studs`;
+    const frame = motion.all[index];
+    let end = null;
+    if (motion.drive === "turn") {
+      const turns = Math.abs(frame.value) >= 360 ? ` (${(frame.value / 360).toFixed(1).replace(".", ",")} varv)` : "";
+      output.textContent = `${frame.value}°${turns}`;
+      end = index === 0 ? ending("backward") : index === motion.all.length - 1 ? ending("forward") : null;
+    } else {
+      output.textContent = `${Math.round(frame.value / 20 * 100) / 100} studs`;
+      end = index === 0 ? motion.stopped.backward : index === motion.all.length - 1 ? motion.stopped.forward : null;
+    }
     canvas.dataset.value = frame.value;
-    const end = Number(slider.value) === 0 ? motion.stopped.backward
-      : Number(slider.value) === motion.frames.length - 1 ? motion.stopped.forward : null;
     blocking = new Set(end?.instance_ids || []);
-    say(end ? `Stopp: ${end.message}.` : "Dra i reglaget. Klicka på en annan del för att dra i den i stället.");
+    say(end ? `Stopp: ${end.message}.`
+      : motion.drive === "turn" ? "Tryck på Spela eller stega med pilarna. Klicka på en annan del för att dra i den i stället."
+      : "Dra i reglaget. Klicka på en annan del för att dra i den i stället.");
     view.render();
+  }
+  async function drawn(found) {
+    const colours = new Map(pieces.map(each => [each.id, each]));
+    return Promise.all(found.map(async frame => ({value: frame.value,
+      pieces: Object.fromEntries(await Promise.all(Object.entries(frame.pieces).map(async ([id, rows]) =>
+        [id, await Promise.all(rows.map(row => instance(id, colours.get(id).part, colours.get(id).colour, row)))])))})));
+  }
+  const request = (piece, on, extra) =>
+    call("/motion", {piece, on: on || "", fixed: [...fixed].join(","), ...extra}).then(answer => answer.json());
+  // Fetch the next half turn before playing reaches the end of what is loaded.
+  function carryOn(side) {
+    const last = side === "backward" ? chunks[0] : chunks[chunks.length - 1];
+    const from = last.resume[side];
+    const left = side === "backward" ? index : motion.all.length - 1 - index;
+    if (fetching || !from || left > 18) return;
+    const mine = motion;
+    fetching = (async () => {
+      try {
+        const found = await request(mine.piece, mine.on, {resume: JSON.stringify(from), direction: side});
+        if (found.refused) throw new Error(found.message);
+        const chunk = {frames: await drawn(found.frames), stopped: found.stopped, resume: {}};
+        if (motion !== mine) return;
+        // What was carried on from stays the way back; the far end is dropped when long.
+        chunk.resume[side] = found.resume[side];
+        chunk.resume[side === "backward" ? "forward" : "backward"] = from;
+        last.resume[side] = null;
+        if (!chunk.frames.length) { Object.assign(last.stopped, chunk.stopped); return; }
+        if (side === "backward") { chunks.unshift(chunk); index += chunk.frames.length; }
+        else chunks.push(chunk);
+        if (chunks.length > 12) {
+          if (side === "backward") chunks.pop();
+          else index -= chunks.shift().frames.length;
+        }
+        motion.all = frames();
+        canvas.dataset.frames = motion.all.length;
+      } catch (error) {
+        if (motion === mine) { pause(); say(error.message); }
+      } finally {
+        if (motion === mine) fetching = null;
+      }
+    })();
+  }
+  function step(side) {
+    const next = index + (side === "backward" ? -1 : 1);
+    if (next >= 0 && next < motion.all.length) {
+      index = next;
+      place();
+    } else if (ending(side)) {
+      pause();
+    }
+    carryOn(side);
   }
   async function start(piece, on) {
     busy = true;
@@ -62,29 +135,35 @@ import {createApi} from "./builder/api.js";
     view.render();
     say("Räknar ut rörelsen…");
     try {
-      const found = await (await call("/motion", {piece, on: on || "", fixed: [...fixed].join(",")})).json();
+      const found = await request(piece, on);
       if (found.refused) {
         if (found.refused === "several_joints") waiting = {piece, among: new Set(found.instance_ids)};
         else driven = null;
         say(found.message);
         return;
       }
-      const colours = new Map(pieces.map(each => [each.id, each]));
-      found.frames = await Promise.all(found.frames.map(async frame => ({value: frame.value,
-        pieces: Object.fromEntries(await Promise.all(Object.entries(frame.pieces).map(async ([id, rows]) =>
-          [id, await Promise.all(rows.map(row => instance(id, colours.get(id).part, colours.get(id).colour, row)))])))})));
-      motion = found;
-      if (motion.frames.length < 2) {
-        const end = motion.stopped.forward || motion.stopped.backward;
+      found.frames = await drawn(found.frames);
+      if (found.frames.length < 2) {
+        const end = found.stopped.forward || found.stopped.backward;
         blocking = new Set(end?.instance_ids || []);
         say(`Delen går inte att röra: ${end?.message || "inget rör sig"}.`);
-        motion = null;
         return;
       }
-      slider.max = motion.frames.length - 1;
-      slider.value = motion.start;
+      motion = {...found, piece, on, all: found.frames};
+      index = found.start;
+      direction = "forward";
+      const turns = found.drive === "turn";
+      if (turns) {
+        // Turned a whole sweep with nothing in the way, or stopped before it.
+        chunks = [{frames: found.frames, stopped: found.stopped, resume: {...found.resume}}];
+      } else {
+        slider.max = found.frames.length - 1;
+        slider.value = found.start;
+      }
+      slider.hidden = turns;
+      turning.hidden = !turns;
       run.hidden = false;
-      canvas.dataset.frames = motion.frames.length;
+      canvas.dataset.frames = found.frames.length;
       place();
     } catch (error) {
       driven = null;
@@ -115,7 +194,22 @@ import {createApi} from "./builder/api.js";
     choose.textContent = choosing ? "Klar" : "Välj vad som står still";
     stop(); prompt(); view.render();
   });
-  slider.addEventListener("input", () => { if (motion) place(); });
+  slider.addEventListener("input", () => { if (motion) { index = Number(slider.value); place(); } });
+  for (const [id, side] of [["#drive-back", "backward"], ["#drive-forward", "forward"]])
+    root.querySelector(id).addEventListener("click", () => {
+      if (!motion) return;
+      pause(); direction = side; step(side);
+    });
+  playButton.addEventListener("click", () => {
+    if (playing) return pause();
+    if (!motion) return;
+    // From a stop, playing sets off the other way.
+    if (ending(direction) && index === (direction === "backward" ? 0 : motion.all.length - 1))
+      direction = direction === "backward" ? "forward" : "backward";
+    playButton.textContent = "Stoppa";
+    playButton.setAttribute("aria-pressed", "true");
+    playing = setInterval(() => step(direction), 60);
+  });
   root.querySelector("#drive-reset").addEventListener("click", () => { view.frame(); view.updateDepth(); view.render(); });
 
   // A tap picks a part, a drag turns the view and two fingers zoom.
