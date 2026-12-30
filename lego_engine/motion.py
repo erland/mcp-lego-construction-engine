@@ -19,6 +19,8 @@ TURN_STEP, SLIDE_STEP = 5.0, 2.0
 MAX_TURN, MAX_PIECES = 360.0, 250
 # How far a whole sweep turns a joint each way.
 SWEEP_TURN = 180.0
+# Collisions are looked for in every third step, and in those between when one is found.
+COLLISION_STRIDE = 3
 # How far into a round hole an axle tip is held well enough to turn there.
 BEARING = 10.0
 # How far a drawn axis runs past the parts that turn about it.
@@ -374,13 +376,14 @@ def _same_movement(run, drive, reached, joint):
 
 
 def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_instance_id=None, fixed=None,
-          sliders=None, resume=None, owner=None, line=None):
+          sliders=None, resume=None, owner=None, line=None, reach=SWEEP_TURN):
     """Frames from the model as it stands to the driven joint at ``to``.
 
     ``to`` is degrees for a joint that turns, LDU for a declared slider. Without
     it the whole range is swept both ways: the frames run from one end to the
     other through the pose as it stands, and stopped tells why each end is one.
     fixed and sliders default to what the model declares and are not saved.
+    reach is how far a turning joint is swept each way when ``to`` is left out.
 
     A joint that turns has no end of its own: resume carries on from where an
     earlier answer for the same revision, part and fixed set left off, and to
@@ -419,7 +422,7 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
             if to is not None and not abs(to - now) <= MAX_TURN:
                 return refused(reason='too_far', max_deg=MAX_TURN)
             index, step = run.joint(target), TURN_STEP
-            ends = (-SWEEP_TURN, SWEEP_TURN)
+            ends = (-reach, reach)
         else:
             slider = mechanism.rails[target]
             if to is not None and not slider.low - .001 <= to <= slider.high + .001:
@@ -518,6 +521,8 @@ class _Run:
         The third value is where to carry on from, for a turn that was not stopped.
         """
         state, frames = self.state, []
+        unchecked = []  # The poses of the frames not yet looked at for collisions.
+        stopped = None
         count = int(np.ceil(abs(to - now) / step - 1e-6))
         for number in range(1, count + 1):
             value = (to - now) * number / count
@@ -527,15 +532,46 @@ class _Run:
             following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value),
                                       self.meshes)
             if following is None:
-                return frames, {'value': shown, **self.explain(state, (kind, index, value), failed)}, None
+                stopped = {'value': shown, **self.explain(state, (kind, index, value), failed)}
+                break
             state = following
             if off := self.left_rack(state):
-                return frames, {'value': shown, 'reason': 'off_the_rack', 'instance_ids': off}, None
-            frame, collision = self.frame(state)
-            if collision:
-                return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}, None
-            frames.append({'value': shown, **frame})
+                stopped = {'value': shown, 'reason': 'off_the_rack', 'instance_ids': off}
+                break
+            poses, compression = self.frame(state)
+            frames.append({'value': shown, 'poses': {key: list(pose.translation) + list(pose.rotation)
+                                                     for key, pose in poses.items()},
+                           **({'compression_ldu': compression} if compression else {})})
+            unchecked.append((poses, compression))
+            if len(unchecked) == COLLISION_STRIDE and (collided := self._first_collision(frames, unchecked)):
+                return frames, collided, None
+        # What collides before the movement gives out is what stops it.
+        if collided := self._first_collision(frames, unchecked):
+            return frames, collided, None
+        if stopped:
+            return frames, stopped, None
         return frames, None, self.saved(state, round(to, 3)) if kind == 'turn' else None
+
+    def _first_collision(self, frames, unchecked):
+        """Look at the newest of the unchecked frames, and at the others if it collides.
+
+        On a collision the frames from the first colliding one are dropped and
+        why the movement stops is returned.
+        """
+        collision = self.collisions(*unchecked[-1]) if unchecked else None
+        if collision is None:
+            unchecked.clear()
+            return None
+        first = len(frames) - len(unchecked)
+        at = len(frames) - 1
+        for offset, earlier in enumerate(unchecked[:-1]):
+            if found := self.collisions(*earlier):
+                at, collision = first + offset, found
+                break
+        value = frames[at]['value']
+        del frames[at:]
+        unchecked.clear()
+        return {'value': value, 'reason': 'collision', 'instance_ids': collision}
 
     def only_pins(self, body):
         return all(connector.kind.startswith('pin') and connector.kind != 'pin_hole'
@@ -610,7 +646,7 @@ class _Run:
         return {'reason': reason, 'instance_ids': list(dict.fromkeys(ids))}
 
     def frame(self, state):
-        """Poses of what moved, and the pieces that collide, if any."""
+        """Poses of what moved, and how far each shock is pushed together."""
         poses, compression = {}, {}
         for body, members in enumerate(self.members):
             turn, shift = state.turns[body], state.places[body] - state.centres[body]
@@ -636,10 +672,7 @@ class _Run:
             stretched = piece.pose.point((other[0], other[1] - needed, other[2]))
             poses[shock] = linkage._hung(piece.pose, near, stretched, tuple(start.tolist()), tuple(end.tolist()))
             compression[shock] = needed
-        collision = self.collisions(poses, compression)
-        frame = {'poses': {key: list(pose.translation) + list(pose.rotation) for key, pose in poses.items()},
-                 **({'compression_ldu': compression} if compression else {})}
-        return frame, collision
+        return poses, compression
 
     def collisions(self, poses, compression):
         """The first pair of bodies that would stand in each other, as instance ids."""

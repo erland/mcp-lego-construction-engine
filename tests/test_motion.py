@@ -4,6 +4,7 @@ from math import acos, degrees
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from lego_engine import manual_build, motion
 from lego_engine.engine import Engine
@@ -134,6 +135,13 @@ class TestDrive(unittest.TestCase):
         self.assertEqual(stopped['reason'], 'collision')
         self.assertLess(stopped['value'], 60)
         self.assertIn(self.ids['tie'], stopped['instance_ids'])
+
+    def test_looking_at_every_third_step_stops_where_looking_at_all_does(self):
+        coarse = self.drive('wheel', 90)
+        with patch.object(motion, 'COLLISION_STRIDE', 1):
+            fine = self.drive('wheel', 90)
+        self.assertEqual(coarse['stopped'], fine['stopped'])
+        self.assertEqual([frame['value'] for frame in coarse['frames']], [frame['value'] for frame in fine['frames']])
 
     def test_a_shock_follows_its_arm_as_far_as_its_travel(self):
         result = self.drive('armL', 20)

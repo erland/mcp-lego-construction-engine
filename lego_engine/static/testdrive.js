@@ -23,6 +23,8 @@ import {createApi} from "./builder/api.js";
   let motion = null;  // The frames of the driven part, each with the pieces that moved.
   // A turning joint goes on for ever: its frames come in chunks, each telling where to carry on.
   let chunks = [], index = 0, direction = "forward", playing = null, fetching = null;
+  let waited = false;  // Playing has caught up with what is worked out.
+  let pace = 60;  // Milliseconds a step takes to play: no faster than further ones are worked out.
   let driven = null;  // The part being driven.
   let waiting = null;  // {piece, choices, preview}: a part with several axes, until one is picked.
   let blocking = new Set();  // What stops the movement where the slider now stands.
@@ -86,14 +88,14 @@ import {createApi} from "./builder/api.js";
       : "Välj först vad som står still, till exempel chassit.");
   }
   function pause() {
-    clearInterval(playing);
+    clearTimeout(playing);
     playing = null;
     playButton.textContent = "Spela";
     playButton.setAttribute("aria-pressed", "false");
   }
   function stop() {
     pause();
-    motion = null; chunks = []; fetching = null; driven = null; waiting = null; blocking = new Set();
+    motion = null; chunks = []; fetching = null; waited = false; pace = 60; driven = null; waiting = null; blocking = new Set();
     run.hidden = true;
     delete canvas.dataset.frames;
     delete canvas.dataset.choices;
@@ -128,36 +130,41 @@ import {createApi} from "./builder/api.js";
   const request = (piece, line, extra) =>
     call("/motion", {piece, fixed: [...fixed].join(","), ...(line ? {line: line.join(",")} : {}), ...extra})
       .then(answer => answer.json());
-  // Fetch the next half turn before playing reaches the end of what is loaded.
+  // Keep well ahead of playing: the movement takes longer to work out than to show.
   function carryOn(side) {
     const last = side === "backward" ? chunks[0] : chunks[chunks.length - 1];
     const from = last.resume[side];
     const left = side === "backward" ? index : motion.all.length - 1 - index;
-    if (fetching || !from || left > 18) return;
+    if (motion.drive !== "turn" || fetching || !from || left > 72) return;
     const mine = motion;
     fetching = (async () => {
       try {
+        const asked = performance.now();
         const found = await request(mine.piece, mine.line, {resume: JSON.stringify(from), direction: side});
         if (found.refused) throw new Error(found.message);
         const chunk = {frames: await drawn(found.frames), stopped: found.stopped, resume: {}};
         if (motion !== mine) return;
+        if (chunk.frames.length)
+          pace = Math.min(200, Math.max(60, (performance.now() - asked)/chunk.frames.length));
         // What was carried on from stays the way back; the far end is dropped when long.
         chunk.resume[side] = found.resume[side];
         chunk.resume[side === "backward" ? "forward" : "backward"] = from;
         last.resume[side] = null;
-        if (!chunk.frames.length) { Object.assign(last.stopped, chunk.stopped); return; }
-        if (side === "backward") { chunks.unshift(chunk); index += chunk.frames.length; }
+        if (!chunk.frames.length) Object.assign(last.stopped, chunk.stopped);
+        else if (side === "backward") { chunks.unshift(chunk); index += chunk.frames.length; }
         else chunks.push(chunk);
-        if (chunks.length > 12) {
+        if (chunks.length > 48) {
           if (side === "backward") chunks.pop();
           else index -= chunks.shift().frames.length;
         }
         motion.all = frames();
         canvas.dataset.frames = motion.all.length;
+        if (waited) place();
+        waited = false;
+        fetching = null;
+        carryOn(direction);
       } catch (error) {
-        if (motion === mine) { pause(); say(error.message); }
-      } finally {
-        if (motion === mine) fetching = null;
+        if (motion === mine) { pause(); say(error.message); fetching = null; waited = false; }
       }
     })();
   }
@@ -168,6 +175,9 @@ import {createApi} from "./builder/api.js";
       place();
     } else if (ending(side)) {
       pause();
+    } else if (!waited) {
+      waited = true;
+      say("Räknar vidare…");
     }
     carryOn(side);
   }
@@ -211,6 +221,7 @@ import {createApi} from "./builder/api.js";
       run.hidden = false;
       canvas.dataset.frames = found.frames.length;
       place();
+      carryOn(direction);
     } catch (error) {
       driven = null;
       say(error.message);
@@ -260,7 +271,11 @@ import {createApi} from "./builder/api.js";
       direction = direction === "backward" ? "forward" : "backward";
     playButton.textContent = "Stoppa";
     playButton.setAttribute("aria-pressed", "true");
-    playing = setInterval(() => step(direction), 60);
+    const tick = () => {
+      step(direction);
+      if (playing) playing = setTimeout(tick, pace);
+    };
+    playing = setTimeout(tick, pace);
   });
   root.querySelector("#drive-reset").addEventListener("click", () => { view.frame(); view.updateDepth(); view.render(); });
 
