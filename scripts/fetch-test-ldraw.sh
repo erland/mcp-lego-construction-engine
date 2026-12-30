@@ -5,7 +5,7 @@ destination=$1
 mkdir -p "$destination"
 cd "$destination"
 url=https://library.ldraw.org/library/updates/complete.zip
-expected=5aa29ab0e89f8956922eb3ccee8bdc98b99c1b51f2766ca3419315b9ad210241
+expected=ea08ea22ee337f6a6f4175e79c739fea64d68f971e8802dae465e20d626837df
 # The download sometimes arrives as something else than the pinned file, so
 # try again, and say what came instead to tell a new release from a bad copy.
 for attempt in 1 2 3; do
