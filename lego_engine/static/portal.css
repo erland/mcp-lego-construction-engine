@@ -114,7 +114,7 @@ body.workbench{display:flex;flex-direction:column;height:100vh;height:100dvh;mar
 .viewer-bar{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .viewer-bar p{margin:0;color:#51616d;font-size:.88rem}.viewer-controls{display:flex;gap:8px;align-items:center}
 .viewer-controls button{padding:6px 12px;border:1px solid #c9d1d6;background:#fff;color:#235c72}
-#drive-axes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#drive-slider{flex:1;min-width:160px}#drive-value{font-weight:600;min-width:5em;text-align:right;margin-left:auto}
+#test-drive .working{left:50%;transform:translateX(-50%);white-space:nowrap}#drive-axes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#drive-slider{flex:1;min-width:160px}#drive-value{font-weight:600;min-width:5em;text-align:right;margin-left:auto}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.94rem}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #e1e4e6;white-space:nowrap}th{background:#f4f3ef}
 .card h2{font-size:1.07rem;margin:0 0 8px}code{font-size:.77rem;overflow-wrap:anywhere;color:#546475}

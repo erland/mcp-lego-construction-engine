@@ -93,8 +93,8 @@ Valen gäller bara besöket och sparas inte i modellen.
 
 Servern svarar först med 30° åt varje håll (för en glidled hela slaget) och
 därefter 45° åt gången, med delarnas lägen per steg. Sidan hämtar i förväg,
-spelar inte fortare än nästa del hinner räknas ut och visar ”Räknar vidare…” om
-den ändå hinner ikapp. Varje svar talar om var kropparna står, och nästa anrop
+spelar inte fortare än nästa del hinner räknas ut och visar ”Räknar vidare…” över
+modellen om den ändå hinner ikapp. Varje svar talar om var kropparna står, och nästa anrop
 fortsätter därifrån. Krockar söks i vart tredje steg och i de mellanliggande
 först när något tar i, så en beröring kortare än så kan missas. Anropet är läsande, kräver samma
 inloggning och ägarskap som modellsidan och har tak för antal delar och steg.

@@ -51,7 +51,15 @@ class DriveBrowserTest(unittest.TestCase):
         revision = engine.set_mechanism(model, current, fixed=[ids[ref] for ref in FIXED], owner='alice')['revision']
         page.reload()
         page.wait_for_selector('#drive-canvas[data-ready][data-fixed="6"]', timeout=120_000)
+        # What is being worked out is said over the model, and goes away again.
+        page.evaluate("""() => {
+          window.said = [];
+          const note = document.querySelector('#drive-working');
+          new MutationObserver(() => window.said.push(note.textContent)).observe(note, {childList: true});
+        }""")
         self.tap_until(page, lambda: canvas.get_attribute('data-frames') is not None)
+        self.assertIn('Räknar ut rörelsen…', page.evaluate('window.said'))
+        self.expect(page.locator('#test-drive .stage .working')).to_be_hidden()
         start = canvas.get_attribute('data-value')
         page.get_by_role('button', name='Spela').click()
         self.expect(status).to_contain_text('Stopp', timeout=60_000)
