@@ -85,7 +85,8 @@ drivring låser kopplingshjulet mot axeln.
 2. Klicka på det som ska drivas, till exempel ratten. Kan delen
    vridas på flera olika sätt ritas axlarna över modellen och man väljer en.
    Axlar som sitter fast erbjuds inte, och axlar som ger samma rörelse räknas som
-   en.
+   en. Utöver delens egna leder erbjuds en led mot det fasta längre bort om den
+   flyttar själva delen, till exempel fjädringen från ett hjul.
 3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
    dras med ett reglage. Det som tar emot visas.
 

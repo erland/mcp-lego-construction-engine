@@ -19,6 +19,8 @@ TURN_STEP, SLIDE_STEP = 5.0, 2.0
 MAX_TURN, MAX_PIECES = 360.0, 250
 # How far a whole sweep turns a joint each way.
 SWEEP_TURN = 180.0
+# How far a joint further in must take a part, turned one step, to be offered for it.
+CARRIED = 1.0
 # Collisions are looked for in every third step, and in those between when one is found.
 COLLISION_STRIDE = 3
 # How far into a round hole an axle tip is held well enough to turn there.
@@ -261,6 +263,25 @@ class Mechanism:
             and on_line(joint.point, joint.axis, (other.point, other.axis, other.kind == 'ball'))
             for other, *_ in self.joints)
 
+    def carriers(self, body, taken):
+        """Joints on the ground, other than the part's own, that might carry its body.
+
+        One per line, none of them on a line in taken: (joint from the ground to
+        the body it turns, the part of that body).
+        """
+        lines, found = [(joint.point, joint.axis) for joint in taken], []
+        for joint, first, second in self.joints:
+            if joint.kind != 'hinge':
+                continue
+            for reference, moving, part in ((joint.a, joint.b, second), (joint.b, joint.a, first)):
+                if moving in (GROUND, body) or not self._grounded(reference, joint):
+                    continue
+                if any(on_line(joint.point, joint.axis, (point, axis, False)) for point, axis in lines):
+                    continue
+                lines.append((joint.point, joint.axis))
+                found.append((Joint('hinge', GROUND, moving, joint.point, joint.axis), part))
+        return found
+
     def choose(self, instance_id, on_instance_id, line=None):
         """What to drive for a part, or a refusal.
 
@@ -291,19 +312,28 @@ class Mechanism:
             if not any(on_line(joint.point, joint.axis, (other.point, other.axis, False))
                        for other, *_ in lines):
                 lines.append(row)
-        if line is not None:
-            lines = [row for row in lines
-                     if on_line(line[:3], line[3:], (row[0].point, row[0].axis, False))]
-        if not lines:
-            return None, {'reason': 'no_joint'}
         turns = []
         for joint, other, _ in lines:
             if on_instance_id is None and self._grounded(other, joint):
                 other = GROUND
             turns.append(Joint('hinge', other, body, joint.point, joint.axis))
-        if len(turns) > 1:
-            return None, {'reason': 'several_joints', 'on_instance_ids': sorted({row[2] for row in lines}),
-                          'joints': turns}
+        carried = [] if on_instance_id is not None else self.carriers(body, turns)
+
+        def along(joint):
+            return on_line(line[:3], line[3:], (joint.point, joint.axis, False))
+
+        if line is not None:
+            turns = [joint for joint in turns if along(joint)]
+            carried = [row for row in carried if along(row[0])]
+            if not turns and carried:
+                return ('turn', carried[0][0]), None
+            carried = []
+        if not turns and not carried:
+            return None, {'reason': 'no_joint'}
+        if len(turns) > 1 or carried:
+            held = {row[2] for row in lines} | {part for _, part in carried}
+            return None, {'reason': 'several_joints', 'on_instance_ids': sorted(held), 'joints': turns,
+                          'carried': [joint for joint, _ in carried]}
         return ('turn', turns[0]), None
 
     def reachable(self, instance_id, kind, target):
@@ -325,17 +355,28 @@ def _axes(engine, model, mechanism, instance_id, refusal):
 
     Each is tried a little way both ways, without looking for collisions. One
     that works alone is chosen; several are offered, each with the parts that
-    move and the stretch of the axis that runs past them.
+    move and the stretch of the axis that runs past them. A joint further in is
+    one of them only if it takes the part itself somewhere else.
     """
-    choices = []
-    for joint in refusal['joints']:
-        run = _Run(engine, model, mechanism, mechanism.reachable(instance_id, 'turn', joint))
+    choices, runs = [], {}
+    body, centre = mechanism.body[instance_id], np.asarray(mechanism.pieces[instance_id].pose.translation)
+    for joint, further in [(joint, False) for joint in refusal['joints']] + [
+            (joint, True) for joint in refusal['carried']]:
+        bodies = tuple(mechanism.reachable(instance_id, 'turn', joint))
+        if further and joint.b not in bodies:
+            continue
+        if bodies not in runs:
+            runs[bodies] = _Run(engine, model, mechanism, bodies)
+        run = runs[bodies]
         drive = run.joint(joint)
         for degrees in (TURN_STEP, -TURN_STEP):
             state, _ = solve(run.state, run.joints, run.rails, run.reaches, ('turn', drive, degrees), run.meshes)
             if state is not None:
                 break
         else:
+            continue
+        number = run.number[body]
+        if further and np.linalg.norm(state.point(number, centre)[0] - centre) < CARRIED:
             continue
         if any(_same_movement(other, drive_other, reached, joint) for _, _, other, drive_other, reached in choices):
             continue
@@ -349,7 +390,7 @@ def _axes(engine, model, mechanism, instance_id, refusal):
     if len(choices) == 1:
         return ('turn', choices[0][0]), None
     if not choices:
-        return None, {'reason': 'mechanism_locked'}
+        return None, {'reason': 'mechanism_locked' if refusal['joints'] else 'no_joint'}
     return None, {'reason': 'several_joints', 'on_instance_ids': refusal['on_instance_ids'],
                   'choices': [offered for _, offered, *_ in choices]}
 
