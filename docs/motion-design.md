@@ -42,6 +42,11 @@ pinnar, räknas som en kropp. En axelände som når minst 10 LDU in i ett runt h
 räknas som ett lager, även om det är för kort för att hålen ska räknas som
 fylld vid byggandet.
 
+Det som inget tvingar står kvar. En led på en friktionspinne tar emot tio gånger
+mer än en slät, och en stötdämpare behåller sin längd tills något trycker på den.
+Annars fördelar lösaren en fri rörelse på måfå, så att till exempel fjädringen
+slår i botten när man vrider ett hjul.
+
 **Länk är ingen deltyp.** Varje kropp med leder till två andra fungerar som
 länk: balk, kullänk, böjd arm eller en hel hjulhållare. Det som byggs ut när
 något saknas är tabellen ovan, inte en lista över länkar.

@@ -14,6 +14,10 @@ ARM = 20.0
 TOLERANCE = .05
 # A free joint keeps its angle, weakly, so that loose ends follow their parent.
 FRICTION = .02
+# How much more a friction pin holds its angle than a smooth joint.
+GRIP = 10.0
+# A shock keeps its length unless pushed: the weight of one LDU of compression.
+SPRING = .1
 ITERATIONS = 40
 GROUND = -1
 
@@ -33,6 +37,7 @@ class Joint:
     other: tuple | None = None
     low: float = 0.0
     high: float = 0.0
+    grip: float = 1.0  # How stiffly it keeps its angle, a friction pin more than others.
 
 
 @dataclass(frozen=True)
@@ -247,11 +252,16 @@ def _build(state, joints, rails, reaches, drive, rest, meshes=(), friction=FRICT
         first, arm_a = state.point(reach.a, reach.point)
         second, arm_b = state.point(reach.b, reach.other)
         distance = np.linalg.norm(first - second)
+        if distance <= 1e-9:
+            continue
+        unit = (first - second) / distance
+        blocks = ((reach.a, unit @ _moves(arm_a, 1)), (reach.b, unit @ _moves(arm_b, -1)))
         beyond = distance - min(max(distance, reach.low), reach.high)
-        if abs(beyond) > 1e-9 and distance > 1e-9:
-            unit = (first - second) / distance
-            problem.add(beyond, ((reach.a, unit @ _moves(arm_a, 1)), (reach.b, unit @ _moves(arm_b, -1))),
-                        owner=('reach', index))
+        if abs(beyond) > 1e-9:
+            problem.add(beyond, blocks, owner=('reach', index))
+        if friction:  # The spring, from where the shock started.
+            eyes = np.linalg.norm(np.subtract(reach.point, reach.other))
+            problem.add(SPRING * (distance - eyes), tuple((body, SPRING * row) for body, row in blocks), hard=False)
     kind, target, value = drive
     if kind == 'turn':
         joint = target
@@ -273,8 +283,8 @@ def _build(state, joints, rails, reaches, drive, rest, meshes=(), friction=FRICT
         drift = state.turn(joint.b) @ (change @ state.turn(joint.a)).T
         twist = np.array((drift[2, 1] - drift[1, 2], drift[0, 2] - drift[2, 0], drift[1, 0] - drift[0, 1])) / 2
         spin = np.hstack((np.eye(3), np.zeros((3, 3))))
-        problem.add(friction * ARM * twist, ((joint.b, friction * ARM * spin),
-                                             (joint.a, -friction * ARM * spin)), hard=False)
+        hold = friction * joint.grip * ARM
+        problem.add(hold * twist, ((joint.b, hold * spin), (joint.a, -hold * spin)), hard=False)
     return problem
 
 
