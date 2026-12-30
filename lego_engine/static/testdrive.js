@@ -17,6 +17,12 @@ import {createApi} from "./builder/api.js";
   const overlay = root.querySelector("#drive-axes");
   const COLOURS = ["#1565c0", "#c2185b", "#2e7d32", "#6a1b9a", "#5d4037", "#00695c"];
   const say = message => { status.textContent = message; };
+  // What is being worked out is said over the model, where the movement stands waiting.
+  const note = root.querySelector("#drive-working");
+  const working = message => {
+    note.textContent = message || "";
+    root.classList.toggle("is-working", Boolean(message));
+  };
   let pieces = [], revision = null, front = [0, 0, 1];
   const fixed = new Set();
   let choosing = false, busy = false;
@@ -90,6 +96,7 @@ import {createApi} from "./builder/api.js";
   function pause() {
     clearTimeout(playing);
     playing = null;
+    if (waited) { waited = false; working(null); }
     playButton.textContent = "Spela";
     playButton.setAttribute("aria-pressed", "false");
   }
@@ -100,6 +107,7 @@ import {createApi} from "./builder/api.js";
     delete canvas.dataset.frames;
     delete canvas.dataset.choices;
     delete canvas.dataset.preview;
+    working(null);
   }
   // The stop at one end of what is loaded, if the movement cannot be carried on there.
   const ending = side => (side === "backward" ? chunks[0] : chunks[chunks.length - 1]).stopped[side];
@@ -159,12 +167,11 @@ import {createApi} from "./builder/api.js";
         }
         motion.all = frames();
         canvas.dataset.frames = motion.all.length;
-        if (waited) place();
-        waited = false;
+        if (waited) { waited = false; working(null); place(); }
         fetching = null;
         carryOn(direction);
       } catch (error) {
-        if (motion === mine) { pause(); say(error.message); fetching = null; waited = false; }
+        if (motion === mine) { pause(); say(error.message); fetching = null; }
       }
     })();
   }
@@ -172,12 +179,13 @@ import {createApi} from "./builder/api.js";
     const next = index + (side === "backward" ? -1 : 1);
     if (next >= 0 && next < motion.all.length) {
       index = next;
+      if (waited) { waited = false; working(null); }
       place();
     } else if (ending(side)) {
       pause();
     } else if (!waited) {
       waited = true;
-      say("Räknar vidare…");
+      working("Räknar vidare…");
     }
     carryOn(side);
   }
@@ -187,8 +195,10 @@ import {createApi} from "./builder/api.js";
     stop();
     driven = piece;
     view.render();
-    say("Räknar ut rörelsen…");
+    say("");
+    working("Räknar ut rörelsen…");
     try {
+      const asked = performance.now();
       const found = await request(piece, line);
       if (found.refused) {
         if (found.refused === "several_joints") {
@@ -209,6 +219,8 @@ import {createApi} from "./builder/api.js";
       index = found.start;
       direction = "forward";
       const turns = found.drive === "turn";
+      // Played no faster from the start than this answer was worked out.
+      if (turns) pace = Math.min(200, Math.max(60, (performance.now() - asked)/found.frames.length));
       if (turns) {
         // Turned a whole sweep with nothing in the way, or stopped before it.
         chunks = [{frames: found.frames, stopped: found.stopped, resume: {...found.resume}}];
@@ -227,6 +239,7 @@ import {createApi} from "./builder/api.js";
       say(error.message);
     } finally {
       busy = false;
+      working(null);
       delete canvas.dataset.busy;
       view.render();
     }

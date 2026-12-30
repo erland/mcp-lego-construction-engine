@@ -50,6 +50,10 @@ BEVEL = apart(row('beam', '32523', [40, 0, -20], HOLES_X), row('a', '3705', [47,
 CHAIN = apart(row('under', '32524', [0, 0, 0]), row('beam', '32524', [0, -20, 0]),
               row('over', '32524', [0, -40, 0]), row('near', '2780', [0, -10, -40], DOWN),
               row('far', '2780', [0, -30, 40], DOWN))
+# An arm on a fixed beam, swinging about one pin, with a gear on its far end.
+SWINGING = apart(row('under', '32524', [0, 0, 0]), row('arm', '32524', [0, -20, 0]),
+                 row('near', '2780', [0, -10, -40], DOWN), row('axle', '32062', [0, -30, 40], DOWN),
+                 row('gear', '3647', [0, -40, 40], FLAT))
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -123,6 +127,23 @@ class Transmission(unittest.TestCase):
                                   line=choice['line'], owner='alice')
             self.assertTrue(chosen['valid'], chosen)
             self.assertEqual(set(chosen['frames'][-1]['poses']), set(choice['instance_ids']))
+
+    def test_a_gear_on_an_arm_can_also_be_swung_with_it(self):
+        built = self.built(SWINGING)
+        engine, model, ids = built
+        refused = self.drive(built, 'gear', 10, fixed=('under',))['diagnostic']
+        self.assertEqual(refused['reason'], 'several_joints', refused)
+        lines = {round(choice['line'][2]): choice for choice in refused['choices']}
+        self.assertEqual(sorted(lines), [-40, 40])  # The arm's pin, and the gear's own axle.
+        self.assertNotIn(ids['arm'], lines[40]['instance_ids'])
+        self.assertIn(ids['arm'], lines[-40]['instance_ids'])
+        revision = engine.inspect_model(model, owner='alice')['revision']
+        swung = motion.drive(engine, model, revision, ids['gear'], 10, fixed=[ids['under']],
+                             line=lines[-40]['line'], owner='alice')
+        self.assertTrue(swung['valid'], swung)
+        x, _, z = swung['frames'][-1]['poses'][ids['gear']][:3]
+        self.assertGreater(abs(x - AWAY), 10)
+        self.assertLess(z, 40)
 
     def test_gears_turn_the_other_way_by_their_ratio(self):
         built = self.built(SPUR)
