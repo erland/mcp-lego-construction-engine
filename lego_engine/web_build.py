@@ -235,7 +235,8 @@ class ManualBuilder:
         identity = await self.portal.identity(request)
         if identity is None:
             return JSONResponse({'error': 'Authentication required'}, 401, headers=HEADERS)
-        form = await self.portal.read_form(request)
+        # A test drive sends every part that stands still.
+        form = await self.portal.read_form(request, max_bytes=16384)
         if form is None:
             return PlainTextResponse('Invalid request', 403, headers=HEADERS)
         action = request.path_params['operation']
@@ -281,6 +282,10 @@ class ManualBuilder:
             elif action == 'aim':
                 return manual_build.aim(self.engine, model_id, revision, field('piece'),
                                         field('target'), owner=owner)
+            elif action == 'motion':
+                return manual_build.sweep(
+                    self.engine, model_id, revision, field('piece'), on=field('on') or None,
+                    fixed=[key for key in field('fixed').split(',') if key], owner=owner)
             elif action == 'fixed':
                 result = manual_build.declare(self.engine, model_id, revision, field('piece'),
                                               fixed=field('on') == '1', owner=owner)

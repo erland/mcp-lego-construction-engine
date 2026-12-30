@@ -15,7 +15,7 @@ from app.connect.spatial import placed_box
 from app.mesh.flatten import part_mesh
 import numpy as np
 
-from . import drivetrain, gear_mesh, mechanism, model_edits, model_turn, placement_search, swing
+from . import drivetrain, gear_mesh, mechanism, model_edits, model_turn, motion, placement_search, swing
 from .joint_graph import Graph
 from .model_frame import AXES as FRAME_AXES
 from .part_transform import PartReplacement
@@ -269,12 +269,62 @@ def recolour(engine, model_id, expected_revision, instance_id, color, *, owner):
 
 
 def _drawn_parts(engine, model):
-    """What the model's posed parts are drawn as: rods and springs no catalog lists."""
-    return {row['ldraw_id'] for p in model.pieces if p.joint_angle or p.compression or p.bend
-            for row in rigid_rows(engine, {
-                'ldraw_id': engine._catalog_part(model, p.part_id).ldraw_id,
-                'position_ldu': p.pose.translation, 'rotation_ldraw': p.pose.rotation,
-                'joint_angle_deg': p.joint_angle, 'compression_ldu': p.compression, 'bend_deg': p.bend})}
+    """What the model's parts are drawn as when posed: rods and springs no catalog lists."""
+    drawn = set()
+    for p in model.pieces:
+        telescope = engine.mechanics.telescope(engine._inventory_rules.geometry_id(model, p.part_id))
+        compression = p.compression or (telescope.travel if telescope else 0)
+        if p.joint_angle or compression or p.bend:
+            drawn.update(row['ldraw_id'] for row in _halves(engine, model, p, p.pose, compression))
+    return drawn
+
+
+def _halves(engine, model, piece, pose, compression):
+    """The rows one mounted part is drawn as at a pose."""
+    return rigid_rows(engine, {
+        'ldraw_id': engine._catalog_part(model, piece.part_id).ldraw_id,
+        'position_ldu': pose.translation, 'rotation_ldraw': pose.rotation,
+        'joint_angle_deg': piece.joint_angle, 'compression_ldu': compression, 'bend_deg': piece.bend})
+
+
+DRIVE_REFUSALS = {
+    'nothing_stands_still': 'Välj först vad som står still.',
+    'part_is_fixed': 'Delen står still. Dra i en annan del.',
+    'cannot_drive_a_shock_absorber': 'Dra i armen som stötdämparen sitter på i stället.',
+    'no_joint': 'Delen har ingen led att vrida kring.',
+    'several_joints': 'Delen sitter i flera leder. Klicka på delen den ska vridas mot.',
+    'too_many_parts': 'Modellen har för många delar för att testköras.',
+}
+STOPS = {'collision': 'delar tar i varandra', 'shock_beyond_travel': 'stötdämparen räcker inte längre',
+         'mechanism_locked': 'leden tar emot'}
+
+
+def sweep(engine, model_id, expected_revision, piece, *, on=None, fixed=(), owner):
+    """Everything a model does as one of its joints is driven, ready to draw. Nothing is saved."""
+    with engine.lock:
+        found = motion.drive(engine, model_id, expected_revision, piece, on_instance_id=on,
+                             fixed=list(fixed), owner=owner)
+        refusal = found.get('diagnostic')
+        if refusal:
+            return {'refused': refusal['reason'], 'message': DRIVE_REFUSALS.get(refusal['reason'], refusal['reason']),
+                    'instance_ids': refusal.get('on_instance_ids', [])}
+        model = engine._model(model_id, owner=owner)
+        pieces = {p.id: p for p in model.pieces}
+        frames = []
+        for frame in found['frames']:
+            rows = {}
+            for key, values in frame['poses'].items():
+                mounted = pieces[key]
+                pose = Pose.from_ldraw(values[:3], values[3:])
+                compression = frame.get('compression_ldu', {}).get(key, mounted.compression)
+                split = mounted.joint_angle or compression or mounted.bend
+                rows[key] = [{'mesh': half['ldraw_id'] if split else mounted.part_id,
+                              'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
+                             for half in _halves(engine, model, mounted, pose, compression)]
+            frames.append({'value': frame['value'], 'pieces': rows})
+        stops = {side: {'message': STOPS.get(stop['reason'], stop['reason']), 'instance_ids': stop['instance_ids']}
+                 for side, stop in found['stopped'].items() if stop}
+        return {'drive': found['drive'], 'start': found['start'], 'frames': frames, 'stopped': stops}
 
 
 def geometry(engine, model_id, part_id, color, *, owner):

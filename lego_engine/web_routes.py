@@ -1,6 +1,7 @@
 """HTTP routes of the OAuth flow and the web portal."""
 from .auth import CALLBACK, START
 from .web_build import ManualBuilder
+from .web_drive import TestDrive
 from .web_coverage import CoveragePages
 from .web_models import ModelPages
 from .web_new_model import NewModel
@@ -43,6 +44,9 @@ def register(server, oauth, portal):
     server.custom_route('/new', methods=['GET'])(new_model.form)
     server.custom_route('/new', methods=['POST'])(new_model.create)
     builder = ManualBuilder(portal)
+    test_drive = TestDrive(portal)
+    server.custom_route('/static/testdrive.js', methods=['GET'])(test_drive.script)
+    server.custom_route('/models/{model_id}/drive', methods=['GET'])(test_drive.drive)
     server.custom_route('/static/builder.js', methods=['GET'])(builder.script)
     server.custom_route('/static/builder/{module}', methods=['GET'])(builder.script)
     server.custom_route('/models/{model_id}/build', methods=['GET'])(builder.builder)

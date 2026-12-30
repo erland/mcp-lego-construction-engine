@@ -1,0 +1,104 @@
+# Design: testkör en modells rörelser
+
+Byggt: steg 1 (`motion.py`, `motion_solver.py`) och steg 2 (**Testkör** i
+portalen, `web_drive.py`). Steg 3–4 är förslag. Bygger vidare på [generell ledmodell](joint-model-design.md).
+
+I steg 1 räknas en led i en del (vridbara tvådelars delar och universalknutar)
+som stel, och en axel i en stötdämpares korshål vrids inte med dämparen.
+
+## Mål
+
+På modellens sida kan man vrida en ratt eller ett hjul, eller skjuta en
+kuggstång, och se allt som hänger ihop röra sig. Modellen ändras inte: ingen
+ny revision, inget att ångra.
+
+## I dag
+
+- `swing_parts` vrider eller skjuter kring en led och sparar resultatet.
+- Länkar räknas bara om de har två kulskålar, och bara vid glidning, en okänd
+  vinkel per länk. Ett parallellstag av en balk på två pinnar räknas inte.
+- Drivkedjan säger vad som vrids tillsammans, inte hur fort eller åt vilket håll.
+
+## Kroppar och leder
+
+En **kropp** är delar som inte kan röra sig mot varandra. En **led** är det som
+finns kvar mellan två kroppar. Båda härleds ur modellens kontakter.
+
+| Kontakt | Frihet mellan delarna |
+| --- | --- |
+| Knopp i rör, axel i korshål, axelskarv | ingen |
+| Pinne eller axel i runt hål, klämma på stång, gångjärn, vridskiva | vridning kring linjen |
+| Kula i skål | tre vridningar |
+| Universalknut, CV-knut | två vridningar, som för vidare varvet |
+| Angiven glidled | förskjutning längs linjen, inom gränser |
+| Stötdämpare | avståndet mellan ögonen, inom slaget |
+
+Två pinnar mellan samma delar låser dem utan särskild regel, eftersom båda
+villkoren ska gälla. Axlar i runda hål hålls kvar längs linjen.
+
+**Länk är ingen deltyp.** Varje kropp med leder till två andra fungerar som
+länk: balk, kullänk, böjd arm eller en hel hjulhållare. Det som byggs ut när
+något saknas är tabellen ovan, inte en lista över länkar.
+
+## Lösare
+
+En **drivande led** får ett värde. Lösaren söker lägen för alla andra kroppar så
+att varje leds villkor håller:
+
+- Värdet stegas från nuläget i små steg, så att lösningen följer samma gren och
+  inte hoppar till spegelläget.
+- Varje steg löses numeriskt (dämpad minsta kvadrat, `numpy`). Den minsta
+  rörelsen väljs när något hänger fritt.
+- Går villkoren inte att uppfylla stannar rörelsen vid sista giltiga steget,
+  med den led som tar emot.
+- Krockar mellan kroppar kontrolleras i varje steg. Det säger inget om vägen
+  mellan stegen.
+
+Utväxling är ett villkor mellan två vinklar (kuggantal och riktning), eller
+mellan en vinkel och en förskjutning (drev och kuggstång).
+
+## Modellsidan
+
+**Testkör** bredvid 3D-visningen:
+
+1. Välj vad som står still. Det som redan är angivet med `set_mechanism` är
+   förvalt.
+2. Klicka på det som ska drivas, till exempel ratten. Finns flera leder på
+   delen väljer man en.
+3. Dra i ett reglage. Delar som rör sig markeras, och det som tar emot visas.
+
+Valen gäller bara besöket och sparas inte i modellen.
+
+Servern räknar ut hela rörelsen i en omgång och svarar med kropparnas lägen per
+steg, så att reglaget går att dra utan väntan. Anropet är läsande, kräver samma
+inloggning och ägarskap som modellsidan och har tak för antal delar och steg.
+Sidans 3D-visning måste rita delarna var för sig, som byggsidan gör.
+
+Bygg- och redigeringsläget ändras inte.
+
+## Steg
+
+| Steg | Innehåll | Går att prova |
+| --- | --- | --- |
+| 1 | Kroppar, leder och lösare för vridning, kula, glidled och stötdämpare | tester: fyrledsstag, kullänkar, fjädring med två armar |
+| 2 | Testkör på modellsidan | styrning med parallellstag och ratt med vev |
+| 3 | Utväxling: axlar, kugghjul, hjul, drev och kuggstång | ratt via kuggstång, växellåda i ett läge |
+| 4 | Universalknut, CV-knut och differential | drivlina till styrande hjul |
+
+Varje steg är en egen PR. Den befintliga länkberäkningen (`linkage.py`) står
+kvar. Om den ska ersättas av lösaren avgörs efter steg 2.
+
+## Avgränsningar
+
+- Geometri, inte krafter: ingen tyngd, friktion, glapp eller böjning.
+- Differentialen antar att den ena utgående axeln står eller att båda går lika.
+- Drivringen står i det läge den har i modellen.
+- Mekanismer där samma indata ger flera lägen (dödpunkter) kan stanna.
+- MCP får inget nytt verktyg i de här stegen.
+
+## Risker
+
+- Vilka kontakter som ger frihet måste stämma med motorns verkliga kopplingar.
+  En som saknas i tabellen behandlas som stel och visas som att det tar emot.
+- Stora modeller: lösaren måste hålla sig till de kroppar som faktiskt kan röra
+  sig, och krockkontrollen till närliggande delar.
