@@ -27,7 +27,7 @@ ingår inte. Se [delstöd](docs/part-coverage.md) och
 
 ## Kör lokalt
 
-Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-11 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
+Använd Python 3.12, FormBlocks vid revision `792ae9e274b6dd62220626e7ab301c2a181bffb2` och ett uppackat officiellt LDraw-bibliotek. CI använder LDraw 2026-12 och kontrollerar arkivens SHA-256 före användning. Arbetsmiljön behöver bara FormBlocks Python-backend från den låsta revisionen och beroendena i `requirements.txt`.
 
 ```bash
 python3.12 -m venv .venv

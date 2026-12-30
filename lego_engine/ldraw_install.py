@@ -5,9 +5,9 @@ from shutil import rmtree
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-RELEASE = '2026-11'
+RELEASE = '2026-12'
 SOURCE = 'https://library.ldraw.org/library/updates/complete.zip'
-CHECKSUM = '5aa29ab0e89f8956922eb3ccee8bdc98b99c1b51f2766ca3419315b9ad210241'
+CHECKSUM = 'ea08ea22ee337f6a6f4175e79c739fea64d68f971e8802dae465e20d626837df'
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 
 
