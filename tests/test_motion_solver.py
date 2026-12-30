@@ -1,5 +1,5 @@
 """The joint solver on mechanisms with known answers."""
-from math import cos, radians, sin, sqrt
+from math import atan2, cos, degrees, radians, sin, sqrt
 import unittest
 
 from lego_engine.motion_solver import GROUND, Joint, Reach, State, solve
@@ -44,6 +44,30 @@ class Solver(unittest.TestCase):
         state, failed = solve(State([(20, 0, 0)]), [arm, brace], [], [], ('turn', arm, 10))
         self.assertIsNone(state)
         self.assertIn(('joint', 1), failed)
+
+    def test_a_friction_joint_stays_and_a_smooth_one_turns(self):
+        # Arm 0 and wheel 1 share an axis; only the angle between them is driven.
+        state = State([(20, 0, 0), (0, 20, 0)])
+        drive = Joint('hinge', 0, 1, (0, 0, 0), Z)
+        for grip, most in ((1.0, 16), (10.0, 1)):
+            joints = [Joint('hinge', GROUND, 0, (0, 0, 0), Z, grip=grip), drive,
+                      Joint('hinge', GROUND, 1, (0, 0, 0), Z)]
+            moved, failed = solve(state, joints, [], [], ('turn', drive, 30))
+            self.assertIsNone(failed)
+            end, _ = moved.point(0, (40, 0, 0))
+            turned = degrees(atan2(end[1], end[0]))
+            self.assertLessEqual(abs(turned), most)
+            self.assertGreaterEqual(abs(turned), most - 2 if grip == 1.0 else 0)
+
+    def test_a_shock_keeps_its_length_unless_something_pushes(self):
+        state = State([(20, 0, 0), (0, 20, 0)])
+        drive = Joint('hinge', 0, 1, (0, 0, 0), Z)
+        joints = [Joint('hinge', GROUND, 0, (0, 0, 0), Z), drive, Joint('hinge', GROUND, 1, (0, 0, 0), Z)]
+        spring = Reach(GROUND, 0, (40, 30, 0), (40, 0, 0), 10, 50)
+        moved, failed = solve(state, joints, [], [spring], ('turn', drive, 30))
+        self.assertIsNone(failed)
+        end, _ = moved.point(0, (40, 0, 0))
+        self.assertAlmostEqual(end[1], 0, delta=1)
 
 
 if __name__ == '__main__':

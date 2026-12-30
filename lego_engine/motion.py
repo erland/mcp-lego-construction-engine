@@ -12,7 +12,7 @@ from app.connect.spatial import placed_box
 
 from . import axle_engagement, driving_rings, engine_cylinders, gear_mesh, linkage
 from .joint_graph import Graph, on_line, snapped
-from .motion_solver import GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
+from .motion_solver import GRIP, GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
 
 # The largest step of the driven joint between two frames.
 TURN_STEP, SLIDE_STEP = 5.0, 2.0
@@ -140,8 +140,9 @@ class Mechanism:
                                           other=other.point(b.position), low=0, high=a.length),
                                     first, second))
             else:
-                self.joints.append((Joint(kind, x, y, other.point(b.position), other.direction(b.axis)),
-                                    first, second))
+                gripping = 'pin_friction' in (a.kind, b.kind)
+                self.joints.append((Joint(kind, x, y, other.point(b.position), other.direction(b.axis),
+                                          grip=GRIP if gripping else 1.0), first, second))
 
         self.meshes = self._meshes()  # (Mesh in body numbers, first piece, second piece)
 
@@ -455,7 +456,7 @@ class _Run:
         for joint, first, second in mechanism.joints:
             if joint.a in number and joint.b in number and (joint.a != GROUND or joint.b != GROUND):
                 self.joints.append(Joint(joint.kind, number[joint.a], number[joint.b], joint.point, joint.axis,
-                                         joint.other, joint.low, joint.high))
+                                         joint.other, joint.low, joint.high, joint.grip))
                 self.parts.append((first, second))
         self._number_meshes(number)
         self.rails, self.rail_parts, self.rail_index = [], [], {}

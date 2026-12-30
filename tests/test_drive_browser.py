@@ -13,8 +13,8 @@ class DriveBrowserTest(unittest.TestCase):
     def setUpClass(cls):
         builder.BuilderBrowserTest.setUpClass.__func__(cls)
 
-    def open_drive(self, model, width=1200, height=900):
-        page = self.browser.new_page(viewport={'width': width, 'height': height})
+    def open_drive(self, model, width=1200, height=900, **device):
+        page = self.browser.new_page(viewport={'width': width, 'height': height}, **device)
         self.addCleanup(page.close)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -104,6 +104,39 @@ class DriveBrowserTest(unittest.TestCase):
         page.mouse.click(*middle)
         page.wait_for_selector('#drive-canvas[data-frames]:not([data-busy])', timeout=60_000)
         self.expect(page.locator('#drive-axes circle')).to_have_count(0)
+
+    def test_on_a_phone_the_first_tap_shows_an_axis_and_the_second_picks_it(self):
+        near = [row if row['ref'] == 'seed' else
+                {**row, 'position_ldu': [row['position_ldu'][0] - AWAY + 60, *row['position_ldu'][1:]]}
+                for row in CHAIN]
+        engine, model, ids = build(None, near, self.engine)
+        current = engine.inspect_model(model, owner='alice')['revision']
+        engine.set_mechanism(model, current, fixed=[ids['seed']], owner='alice')
+        page = self.open_drive(model, 390, 844, has_touch=True, is_mobile=True)
+        canvas = page.locator('#drive-canvas')
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        for row, column in ((r, c) for r in (0, -1, 1, -2, 2, -3, 3) for c in (0, -1, 1, -2, 2, -3, 3)):
+            page.touchscreen.tap(box['x'] + box['width'] * (.5 + column * .08),
+                                 box['y'] + box['height'] * (.5 + row * .08))
+            page.wait_for_selector('#test-drive:has(#drive-canvas:not([data-busy]))', timeout=60_000)
+            if canvas.get_attribute('data-choices') == '2':
+                break
+        self.expect(canvas).to_have_attribute('data-choices', '2')
+        knob = page.locator('#drive-axes circle').first
+        knob.scroll_into_view_if_needed()
+
+        def tap_knob():
+            at = knob.bounding_box()
+            page.touchscreen.tap(at['x'] + at['width'] / 2, at['y'] + at['height'] / 2)
+
+        tap_knob()
+        self.expect(canvas).to_have_attribute('data-preview', '0')
+        self.assertIsNone(canvas.get_attribute('data-frames'))
+        if os.environ.get('LEGO_TEST_SHOTS'):
+            page.screenshot(path=os.environ['LEGO_TEST_SHOTS'] + '/drive-phone.png')
+        tap_knob()
+        page.wait_for_selector('#drive-canvas[data-frames]:not([data-busy])', timeout=60_000)
 
     def wait_until(self, page, done):
         for _ in range(600):
