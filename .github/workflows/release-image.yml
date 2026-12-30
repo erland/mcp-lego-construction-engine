@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   publish:
+    # Releases that only hold files, such as the LDraw copy, build no image.
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

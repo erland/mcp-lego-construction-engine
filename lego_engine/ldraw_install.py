@@ -6,7 +6,9 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 RELEASE = '2026-12'
-SOURCE = 'https://library.ldraw.org/library/updates/complete.zip'
+# Our own copy of the official archive: LDraw replaces its file at each release.
+SOURCE = ('https://github.com/erland/mcp-lego-construction-engine/releases/download/'
+          f'ldraw-{RELEASE}/complete.zip')
 CHECKSUM = 'ea08ea22ee337f6a6f4175e79c739fea64d68f971e8802dae465e20d626837df'
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 

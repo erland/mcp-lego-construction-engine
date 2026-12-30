@@ -4,10 +4,10 @@ set -euo pipefail
 destination=$1
 mkdir -p "$destination"
 cd "$destination"
-url=https://library.ldraw.org/library/updates/complete.zip
+# Our own copy of the official archive: LDraw replaces its file at each release.
+url=https://github.com/erland/mcp-lego-construction-engine/releases/download/ldraw-2026-12/complete.zip
 expected=ea08ea22ee337f6a6f4175e79c739fea64d68f971e8802dae465e20d626837df
-# The download sometimes arrives as something else than the pinned file, so
-# try again, and say what came instead to tell a new release from a bad copy.
+# Try again if something else than the pinned file arrives, and say what came.
 for attempt in 1 2 3; do
   curl --fail --silent --show-error --location --retry 2 --max-time 120 \
     --dump-header headers.txt "$url" -o complete.zip
