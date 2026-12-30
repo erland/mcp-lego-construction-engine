@@ -89,4 +89,11 @@ Compose behåller den namngivna volymen `engine-data`. Vid första starten hämt
 
 CI kör ett lokalt PostgreSQL-test som separat container utanför produktions-Compose, verifierar obligatoriska databasuppgifter, blockerad start vid felaktig migration, samt samma OAuth-session och MPD efter omdeployment. Release-workflowet använder samma kontroll innan image publiceras.
 
-Första starten behöver nå LDraws nedladdningsserver. Om servern byter ut det förväntade arkivet stoppas installationen vid hashkontrollen. Om du redan har det verifierade arkivet kan du förse containern med det som en skrivskyddad fil och sätta `LEGO_LDRAW_ARCHIVE` till sökvägen inne i containern. Docker Image-läget stöder även ett redan uppackat bibliotek monterat skrivskyddat på `/ldraw`.
+Första starten hämtar arkivet från projektets egen kopia, en GitHub-release med taggen `ldraw-<version>`, och behöver därför nå `github.com`. LDraw ersätter sin egen fil vid varje ny version, så den går inte att låsa mot. Kopian är det oförändrade officiella arkivet med licensfilerna (CC BY 2.0 och 4.0, se `CAreadme.txt` i arkivet). Om du redan har det verifierade arkivet kan du förse containern med det som en skrivskyddad fil och sätta `LEGO_LDRAW_ARCHIVE` till sökvägen inne i containern. Docker Image-läget stöder även ett redan uppackat bibliotek monterat skrivskyddat på `/ldraw`.
+
+### Byta LDraw-version
+
+1. Hämta `complete.zip` från library.ldraw.org och räkna dess SHA-256.
+2. Skapa en release med taggen `ldraw-<version>` och arkivet som bilaga, inte markerad som senaste. Releaser vars tagg inte börjar på `v` bygger ingen image.
+3. Ändra `RELEASE` och `CHECKSUM` i `lego_engine/ldraw_install.py`, samt adressen och kontrollsumman i `scripts/fetch-test-ldraw.sh`.
+4. Uppdatera registret med `scripts/catalog-connectors.py update --mount` och gå igenom borttagna och misslyckade fästen.
