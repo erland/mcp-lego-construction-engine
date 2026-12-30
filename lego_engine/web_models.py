@@ -6,7 +6,8 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from urllib.parse import quote, urlencode
 from . import web_inventory
 from .preview import PreviewUnavailable, preview, preview_snapshot
-from .web_page import HEADERS, page
+from .thumbnail import RENDERER
+from .web_page import HEADERS, IMAGE_HEADERS, page
 
 PAGE_SIZE = 32
 
@@ -36,7 +37,7 @@ class ModelPages:
             model_id = escape(row['model_id'])
             name = escape(row.get("name") or f"Modell {model_id[:8]}")
             thumb = (f'<img class="thumbnail" loading="lazy" decoding="async" width="320" height="200" '
-                     f'src="/models/{model_id}/thumbnail?revision={row["revision"]}" alt="Förhandsvisning av {name}">'
+                     f'src="/models/{model_id}/thumbnail?revision={row["revision"]}&amp;v={RENDERER}" alt="Förhandsvisning av {name}">'
                      if row['piece_count'] else '<div class="thumbnail thumbnail-empty">Tom modell</div>')
             roles = []
             if row.get('draft_origin'):
@@ -276,13 +277,14 @@ class ModelPages:
             return PlainTextResponse('Authentication required', status_code=401, headers=HEADERS)
         try:
             revision = self.portal.revision(request.query_params.get('revision', ''))
-            data = await to_thread.run_sync(lambda: self.portal.thumbnails.get(
+            data = await to_thread.run_sync(lambda: self.portal.thumbnails.card(
                 self.portal.engine, request.path_params['model_id'], revision, identity[0]))
         except PreviewUnavailable as error:
             return PlainTextResponse(str(error), status_code=422, headers=HEADERS)
         except ValueError as error:
             return self.portal.model_error(error, request, identity)
-        return Response(data, media_type='image/png', headers=HEADERS)
+        # The address names the revision and how it was drawn: the browser may keep it.
+        return Response(data, media_type='image/png', headers=IMAGE_HEADERS)
 
     async def preview_mesh(self, request: Request):
         identity = await self.portal.identity(request)

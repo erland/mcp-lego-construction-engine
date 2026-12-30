@@ -38,7 +38,7 @@ class PostgresModels:
                 )
             """)
             versions = {row[0] for row in db.execute("SELECT version FROM lego_schema_migrations")}
-            if versions - {1, 2, 3, 4}:
+            if versions - {1, 2, 3, 4, 5}:
                 raise ValueError('Database schema is newer than this engine')
             if 1 not in versions:
                 db.execute("""
@@ -126,6 +126,20 @@ class PostgresModels:
                 """)
                 db.execute("INSERT INTO lego_schema_migrations (version) VALUES (4)")
 
+            if 5 not in versions:
+                # One picture per model, of the revision last shown. No data is
+                # a model too complex to draw, with the message saying so.
+                db.execute("""
+                    CREATE TABLE lego_thumbnails (
+                        model_id text PRIMARY KEY REFERENCES lego_models(model_id) ON DELETE CASCADE,
+                        revision bigint NOT NULL,
+                        renderer integer NOT NULL,
+                        data bytea,
+                        message text
+                    )
+                """)
+                db.execute("INSERT INTO lego_schema_migrations (version) VALUES (5)")
+
     def create(self, model_id, owner, snapshot):
         with self.connect() as db:
             db.execute("INSERT INTO lego_models (model_id, owner, revision, snapshot) VALUES (%s, %s, 0, %s)",
@@ -184,6 +198,26 @@ class PostgresModels:
             """, (model_id, owner, revision))
             if result.rowcount != 1:
                 raise ValueError('Stale revision: model changed; inspect it again')
+
+    def load_thumbnail(self, model_id, owner, revision, renderer):
+        """(data, message) kept for the current revision of the owner's model, or None."""
+        with self.connect() as db:
+            return db.execute("""
+                SELECT t.data, t.message FROM lego_thumbnails t JOIN lego_models m ON m.model_id = t.model_id
+                WHERE t.model_id = %s AND m.owner IS NOT DISTINCT FROM %s AND m.revision = %s
+                    AND t.revision = m.revision AND t.renderer = %s
+            """, (model_id, owner, revision, renderer)).fetchone()
+
+    def save_thumbnail(self, model_id, owner, revision, renderer, data, message=None):
+        """Keep a picture, unless the model has moved on since it was drawn."""
+        with self.connect() as db:
+            db.execute("""
+                INSERT INTO lego_thumbnails (model_id, revision, renderer, data, message)
+                SELECT model_id, revision, %s, %s, %s FROM lego_models
+                WHERE model_id = %s AND owner IS NOT DISTINCT FROM %s AND revision = %s
+                ON CONFLICT (model_id) DO UPDATE SET revision = excluded.revision,
+                    renderer = excluded.renderer, data = excluded.data, message = excluded.message
+            """, (renderer, data, message, model_id, owner, revision))
 
     def model_roles(self, owner, model_ids):
         """Portal-only provenance hints; current owner rows, no historical inference."""

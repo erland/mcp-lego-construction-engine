@@ -25,7 +25,7 @@ from lego_engine.postgres import PostgresModels
 from lego_engine.oauth_store import PostgresOAuthStore, token_hash
 from lego_engine.web import SESSION_COOKIE
 from lego_engine.preview import HEADER, VERTEX
-from lego_engine.thumbnail import BACKGROUND, WIDTH, HEIGHT
+from lego_engine.thumbnail import BACKGROUND, RENDERER, WIDTH, HEIGHT
 from test_thumbnail import read_png
 import numpy as np
 from app.mesh import part_mesh, placement_to_scene
@@ -415,7 +415,7 @@ class HttpAuthTest(unittest.TestCase):
                 token = http.cookies.get(SESSION_COOKIE)
                 path = f'/models/{mine}'
                 home = http.get('/')
-                self.assertIn(f'src="{path}/thumbnail?revision=2"', home.text)
+                self.assertIn(f'src="{path}/thumbnail?revision=2&amp;v={RENDERER}"', home.text)
                 colored = engine.create_model(color_inventory=[{'part_id':'3024','color':14,'quantity':2}],
                                               owner=owner)['model_id']
                 detail = http.get(f'/models/{colored}')
@@ -440,7 +440,8 @@ class HttpAuthTest(unittest.TestCase):
                 thumbnail = http.get(path + '/thumbnail?revision=2')
                 self.assertEqual(thumbnail.status_code, 200)
                 self.assertEqual(thumbnail.headers['content-type'], 'image/png')
-                self.assertIn('no-store', thumbnail.headers['cache-control'])
+                self.assertIn('max-age', thumbnail.headers['cache-control'])
+                self.assertIn('private', thumbnail.headers['cache-control'])
                 pixels = read_png(thumbnail.content)
                 self.assertEqual(pixels.shape, (HEIGHT, WIDTH, 3))
                 self.assertGreater(np.count_nonzero(np.any(pixels != BACKGROUND, axis=2)), 100)
