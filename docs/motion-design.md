@@ -36,6 +36,12 @@ finns kvar mellan två kroppar. Båda härleds ur modellens kontakter.
 Två pinnar mellan samma delar låser dem utan särskild regel, eftersom båda
 villkoren ska gälla. Axlar i runda hål hålls kvar längs linjen.
 
+Två tillägg gör att modellen inte glider isär eller frågar om en led som inte
+kan röra sig. Två kroppar som hålls av leder på olika linjer, direkt eller genom
+pinnar, räknas som en kropp. En axelände som når minst 10 LDU in i ett runt hål
+räknas som ett lager, även om det är för kort för att hålen ska räknas som
+fylld vid byggandet.
+
 **Länk är ingen deltyp.** Varje kropp med leder till två andra fungerar som
 länk: balk, kullänk, böjd arm eller en hel hjulhållare. Det som byggs ut när
 något saknas är tabellen ovan, inte en lista över länkar.
@@ -71,8 +77,10 @@ drivring låser kopplingshjulet mot axeln.
 
 1. Välj vad som står still. Det som redan är angivet med `set_mechanism` är
    förvalt.
-2. Klicka på det som ska drivas, till exempel ratten. Finns flera leder på
-   delen väljer man en.
+2. Klicka på det som ska drivas, till exempel ratten. Kan delen
+   vridas på flera olika sätt ritas axlarna över modellen och man väljer en.
+   Axlar som sitter fast erbjuds inte, och axlar som ger samma rörelse räknas som
+   en.
 3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
    dras med ett reglage. Det som tar emot visas.
 

@@ -10,7 +10,7 @@ import numpy as np
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import driving_rings, engine_cylinders, gear_mesh, linkage
+from . import axle_engagement, driving_rings, engine_cylinders, gear_mesh, linkage
 from .joint_graph import Graph, on_line, snapped
 from .motion_solver import GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
 
@@ -19,6 +19,12 @@ TURN_STEP, SLIDE_STEP = 5.0, 2.0
 MAX_TURN, MAX_PIECES = 360.0, 250
 # How far a whole sweep turns a joint each way.
 SWEEP_TURN = 180.0
+# How far into a round hole an axle tip is held well enough to turn there.
+BEARING = 10.0
+# How far a drawn axis runs past the parts that turn about it.
+AXIS_MARGIN = 40.0
+# How alike two axes must leave the parts to count as one movement: LDU and matrix entries.
+SAME_PLACE, SAME_TURN = 1.0, .05
 
 
 def _freedom(first, second, mate):
@@ -67,6 +73,7 @@ class Mechanism:
                     parent[find(first)] = find(second)
                 else:
                     loose.extend((kind, first, second, a, b) for kind, a, b in found)
+        loose.extend(self._tips(parent))
         # A driving ring pushed into a clutch gear turns it, which no contact records.
         clutches = [key for key in parent
                     if self.graph._shape(key)[1].name in driving_rings.RINGS | driving_rings.CLUTCHES]
@@ -76,6 +83,44 @@ class Mechanism:
                         engine.mechanics, self.graph._shape(first)[1], self.pieces[first].pose,
                         self.graph._shape(second)[1], self.pieces[second].pose):
                     parent[find(first)] = find(second)
+        sliding = {s.instance_id for s in sliders}
+
+        def stiffen():
+            """Join two bodies held by hinges on different lines: neither can turn about the other.
+
+            A hinge may run through a pin or axle between them, which stays a
+            body of its own and may still spin.
+            """
+            ground, rails = ({find(key) for key in keys if key in parent} for keys in (fixed, sliding))
+
+            def name(key):
+                return 'ground' if find(key) in ground else find(key)
+
+            def same(line, other):
+                return on_line(line[0], line[1], other)
+
+            direct = {}  # Body to the hinge lines it has: (other body, line).
+            for kind, first, second, a, b in loose:
+                x, y = name(first), name(second)
+                if kind != 'hinge' or x == y or find(first) in rails or find(second) in rails:
+                    continue
+                pose = self.pieces[second].pose
+                line = (pose.point(b.position), pose.direction(b.axis), False)
+                direct.setdefault(x, []).append((y, line))
+                direct.setdefault(y, []).append((x, line))
+            held = {}  # Pair of bodies to the first hinge line between them.
+            for body, joints in direct.items():
+                through = [(frozenset((x, y)), line) for number, (x, line) in enumerate(joints)
+                           for y, other in joints[number + 1:] if x != y and same(line, other)]
+                for pair, line in [(frozenset((body, x)), line) for x, line in joints] + through:
+                    if not same(line, held.setdefault(pair, line)):
+                        first, second = (next(iter(ground)) if key == 'ground' else key for key in pair)
+                        parent[find(first)] = find(second)
+                        return True
+            return False
+
+        while stiffen():
+            pass
         ground = {find(key) for key in fixed}
         rails = {find(s.instance_id): s for s in sliders if s.instance_id in parent}
         roots = sorted({find(key) for key in parent})
@@ -99,6 +144,28 @@ class Mechanism:
                                     first, second))
 
         self.meshes = self._meshes()  # (Mesh in body numbers, first piece, second piece)
+
+    def _tips(self, parts):
+        """Axle ends far enough into a round hole to turn in it, though too short to be held.
+
+        Construction asks for more before it counts the hole as filled, but
+        without this bearing an axle ending there would drift in the test drive.
+        """
+        placed = {key: [(c, c.placed(self.pieces[key].pose)) for c in self.graph._shape(key)[1].connectors
+                        if c.kind in ('axle', 'pin_hole')] for key in parts}
+        found = []
+        for first, shafts in placed.items():
+            for second, holes in placed.items():
+                if first == second or second in self.graph.links[first]:
+                    continue
+                for a, shaft in shafts:
+                    for b, hole in holes:
+                        if (shaft.kind, hole.kind) != ('axle', 'pin_hole'):
+                            continue
+                        if any(high - low >= BEARING - .001
+                               for low, high in axle_engagement._filled(hole, [shaft])):
+                            found.append(('hinge', first, second, a, b))
+        return found
 
     def _meshes(self):
         """The teeth that push each other, between parts of different bodies."""
@@ -191,12 +258,13 @@ class Mechanism:
             and on_line(joint.point, joint.axis, (other.point, other.axis, other.kind == 'ball'))
             for other, *_ in self.joints)
 
-    def choose(self, instance_id, on_instance_id):
+    def choose(self, instance_id, on_instance_id, line=None):
         """What to drive for a part, or a refusal.
 
         Returns ('slide', body) or ('turn', Joint from the reference to the
         driven body). The reference is the ground where the line reaches it,
-        also through a pin or axle that is a body of its own.
+        also through a pin or axle that is a body of its own. line, a point and
+        a direction, names one of the axes of a part that has several.
         """
         if instance_id not in self.body:
             return None, {'reason': 'cannot_drive_a_shock_absorber'}
@@ -220,18 +288,92 @@ class Mechanism:
             if not any(on_line(joint.point, joint.axis, (other.point, other.axis, False))
                        for other, *_ in lines):
                 lines.append(row)
+        if line is not None:
+            lines = [row for row in lines
+                     if on_line(line[:3], line[3:], (row[0].point, row[0].axis, False))]
         if not lines:
             return None, {'reason': 'no_joint'}
-        if len(lines) > 1:
-            return None, {'reason': 'several_joints', 'on_instance_ids': sorted({row[2] for row in lines})}
-        joint, other, _ = lines[0]
-        if on_instance_id is None and self._grounded(other, joint):
-            other = GROUND
-        return ('turn', Joint('hinge', other, body, joint.point, joint.axis)), None
+        turns = []
+        for joint, other, _ in lines:
+            if on_instance_id is None and self._grounded(other, joint):
+                other = GROUND
+            turns.append(Joint('hinge', other, body, joint.point, joint.axis))
+        if len(turns) > 1:
+            return None, {'reason': 'several_joints', 'on_instance_ids': sorted({row[2] for row in lines}),
+                          'joints': turns}
+        return ('turn', turns[0]), None
+
+    def reachable(self, instance_id, kind, target):
+        """The bodies a drive of this part can reach."""
+        start = self.body[instance_id]
+        found, waiting = {start}, [start]
+        while waiting:
+            for other in self.neighbours(waiting.pop()):
+                if other not in found:
+                    found.add(other)
+                    waiting.append(other)
+        if kind == 'turn' and target.a != GROUND:
+            found.add(target.a)
+        return sorted(found)
+
+
+def _axes(engine, model, mechanism, instance_id, refusal):
+    """Which of a part's axes can be turned, and what each of them moves.
+
+    Each is tried a little way both ways, without looking for collisions. One
+    that works alone is chosen; several are offered, each with the parts that
+    move and the stretch of the axis that runs past them.
+    """
+    choices = []
+    for joint in refusal['joints']:
+        run = _Run(engine, model, mechanism, mechanism.reachable(instance_id, 'turn', joint))
+        drive = run.joint(joint)
+        for degrees in (TURN_STEP, -TURN_STEP):
+            state, _ = solve(run.state, run.joints, run.rails, run.reaches, ('turn', drive, degrees), run.meshes)
+            if state is not None:
+                break
+        else:
+            continue
+        if any(_same_movement(other, drive_other, reached, joint) for _, _, other, drive_other, reached in choices):
+            continue
+        moving = run.moved(state)
+        axis = np.asarray(joint.axis, dtype=float)
+        along = [float(np.subtract(mechanism.pieces[key].pose.translation, joint.point) @ axis) for key in moving]
+        ends = [(np.asarray(joint.point) + reach * axis).tolist()
+                for reach in (min(along, default=0) - AXIS_MARGIN, max(along, default=0) + AXIS_MARGIN)]
+        offered = {'line': [*joint.point, *joint.axis], 'instance_ids': moving, 'ends': ends}
+        choices.append((joint, offered, run, drive, state))
+    if len(choices) == 1:
+        return ('turn', choices[0][0]), None
+    if not choices:
+        return None, {'reason': 'mechanism_locked'}
+    return None, {'reason': 'several_joints', 'on_instance_ids': refusal['on_instance_ids'],
+                  'choices': [offered for _, offered, *_ in choices]}
+
+
+def _same_movement(run, drive, reached, joint):
+    """Whether turning about joint only retraces what an offered axis already does.
+
+    reached is where the offered axis came. The other joint is driven to the
+    angle it has there; the same places mean one movement seen from two joints.
+    """
+    if joint.a not in run.number or joint.b not in run.number:
+        return False
+    other = run.joint(joint)
+    angle = float(np.degrees(reached.relative(other.a, other.b, other.axis)))
+    if abs(angle) < .1:
+        return False
+    state, _ = solve(run.state, run.joints, run.rails, run.reaches, ('turn', other, angle), run.meshes)
+    if state is None:
+        return False
+    # A loose pin may spin either way without the movement being another one.
+    return all(np.abs(state.places[body] - reached.places[body]).max() < SAME_PLACE
+               and (run.only_pins(body) or np.abs(state.turns[body] - reached.turns[body]).max() < SAME_TURN)
+               for body in range(len(run.members)))
 
 
 def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_instance_id=None, fixed=None,
-          sliders=None, resume=None, owner=None):
+          sliders=None, resume=None, owner=None, line=None):
     """Frames from the model as it stands to the driven joint at ``to``.
 
     ``to`` is degrees for a joint that turns, LDU for a declared slider. Without
@@ -260,20 +402,13 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
         if len(model.pieces) > MAX_PIECES:
             return refused(reason='too_many_parts', max_pieces=MAX_PIECES)
         mechanism = Mechanism(engine, model, fixed, sliders)
-        chosen, refusal = mechanism.choose(instance_id, on_instance_id)
+        chosen, refusal = mechanism.choose(instance_id, on_instance_id, line)
+        if refusal and refusal['reason'] == 'several_joints':
+            chosen, refusal = _axes(engine, model, mechanism, instance_id, refusal)
         if refusal:
             return refused(**refusal)
         kind, target = chosen
-        start = mechanism.body[instance_id]
-        reachable, waiting = {start}, [start]
-        while waiting:
-            for other in mechanism.neighbours(waiting.pop()):
-                if other not in reachable:
-                    reachable.add(other)
-                    waiting.append(other)
-        if kind == 'turn' and target.a != GROUND:
-            reachable.add(target.a)
-        run = _Run(engine, model, mechanism, sorted(reachable))
+        run = _Run(engine, model, mechanism, mechanism.reachable(instance_id, kind, target))
         if resume is not None:
             if kind != 'turn' or to is None:
                 raise ValueError('Only a turning joint can be carried on, towards a value')
@@ -400,6 +535,18 @@ class _Run:
                 return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}, None
             frames.append({'value': shown, **frame})
         return frames, None, self.saved(state, round(to, 3)) if kind == 'turn' else None
+
+    def only_pins(self, body):
+        return all(connector.kind.startswith('pin') and connector.kind != 'pin_hole'
+                   for piece in self.members[body]
+                   for connector in self.mechanism.graph._shape(piece.id)[1].connectors)
+
+    def moved(self, state):
+        """The pieces whose body has left its place."""
+        return [piece.id for body, members in enumerate(self.members)
+                if np.abs(state.turns[body] - np.eye(3)).max() > 1e-3
+                or np.abs(state.places[body] - state.centres[body]).max() > .05
+                for piece in members]
 
     def _keys(self):
         """A name for each body that holds between calls: its first piece id."""

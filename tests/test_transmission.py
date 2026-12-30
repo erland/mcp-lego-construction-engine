@@ -46,6 +46,10 @@ WORM = apart(row('beam', '32523', [0, 0, 30], HOLES_Z), row('shaft', '3705', [0,
 BEVEL = apart(row('beam', '32523', [40, 0, -20], HOLES_X), row('a', '3705', [47, 0, 0]),
               row('ga', '32270', [20, 0, 0], ALONG_X), row('other', '32523', [-20, 0, 40], HOLES_Z),
               row('b', '3705', [0, 0, 47], ALONG_X), row('gb', '32270', [0, 0, 20]))
+# A beam in the middle of a chain of three: it can turn about the pin at either end.
+CHAIN = apart(row('under', '32524', [0, 0, 0]), row('beam', '32524', [0, -20, 0]),
+              row('over', '32524', [0, -40, 0]), row('near', '2780', [0, -10, -40], DOWN),
+              row('far', '2780', [0, -30, 40], DOWN))
 
 
 @unittest.skipUnless(os.environ.get('LDRAW_ROOT'), 'Requires LDraw')
@@ -82,6 +86,43 @@ class Transmission(unittest.TestCase):
     def names(self, built, ids):
         back = {value: key for key, value in built[2].items()}
         return {back[i] for i in ids}
+
+    def test_an_axle_tip_halfway_into_a_round_hole_turns_there(self):
+        # The axle ends 10 LDU into the beam's hole: too short to be held in
+        # construction, but it is what keeps the gear from drifting.
+        built = self.built(SPUR[:1] + apart(
+            row('beam', '32524', [0, 0, 0]), row('s1', '3705', [0, 10, -20], DOWN),
+            row('s2', '3705', [0, 40, 20], DOWN), row('g8', '3647', [0, 20, -20], FLAT),
+            row('g24', '3648a', [0, 20, 20], FLAT))[1:])
+        result = self.drive(built, 'g8', 30)
+        self.assertTrue(result['valid'], result)
+        self.assertIsNone(result['stopped'])
+        self.assertEqual(self.turned(built, result, 'g24')[0], 10.0)
+        # The bearing holds it in place: it only spins about its own axle.
+        last = result['frames'][-1]['poses'][built[2]['g24']]
+        self.assertEqual([round(v, 1) for v in last[:3]], [AWAY, 20, 20])
+
+    def test_pins_on_two_lines_leave_one_way_to_turn_a_part(self):
+        # A beam on two pins is held: the pins are no choice of joint for it.
+        built = self.built(apart(row('beam', '32524', [0, 0, 0]), row('other', '32524', [0, -20, 0]),
+                                 row('near', '2780', [0, -10, -40], DOWN), row('far', '2780', [0, -10, 40], DOWN)))
+        self.assertEqual(self.drive(built, 'other', 10)['diagnostic']['reason'], 'part_is_fixed')
+
+    def test_a_part_with_two_ways_to_turn_offers_both_axes(self):
+        built = self.built(CHAIN)
+        refused = self.drive(built, 'beam', 10, fixed=('seed',))['diagnostic']
+        self.assertEqual(refused['reason'], 'several_joints')
+        lines = [choice['line'] for choice in refused['choices']]
+        self.assertEqual(sorted(round(line[2]) for line in lines), [-40, 40])
+        engine, model, ids = built
+        for choice in refused['choices']:
+            self.assertIn(ids['beam'], choice['instance_ids'])
+            self.assertEqual(len(choice['ends']), 2)
+            revision = engine.inspect_model(model, owner='alice')['revision']
+            chosen = motion.drive(engine, model, revision, ids['beam'], 10, fixed=[ids['seed']],
+                                  line=choice['line'], owner='alice')
+            self.assertTrue(chosen['valid'], chosen)
+            self.assertEqual(set(chosen['frames'][-1]['poses']), set(choice['instance_ids']))
 
     def test_gears_turn_the_other_way_by_their_ratio(self):
         built = self.built(SPUR)

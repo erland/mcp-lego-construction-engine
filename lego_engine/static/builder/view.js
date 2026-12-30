@@ -2,7 +2,7 @@
 import {add, sub, mul, dot, cross, length, clamp, apply, inverse} from "./math.js";
 
 // scene() lists what to draw, pieces() what the camera frames and front() the model's front.
-export function createView(canvas, {say, scene, pieces, front}) {
+export function createView(canvas, {say, scene, pieces, front, drawn}) {
   const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
   if (!gl) { say("3D-visning stöds inte i den här webbläsaren."); canvas.hidden = true; return null; }
 
@@ -112,6 +112,12 @@ export function createView(canvas, {say, scene, pieces, front}) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     faded.forEach(([instance, style]) => draw(instance, style));
+    drawn?.();
+  }
+  // Where a point of the scene lands on the canvas, in CSS pixels from its corner.
+  function project(point) {
+    const view = camera(), p = sub(point, center);
+    return [(dot(p, view.right)*view.sx + 1)/2 * view.rect.width, (1 - dot(p, view.up)*view.sy)/2 * view.rect.height];
   }
   // Draw one part into a corner of the view and copy it out before the next paint.
   function thumbnail(mesh, target) {
@@ -231,6 +237,6 @@ export function createView(canvas, {say, scene, pieces, front}) {
     yaw = Math.atan2(front()[0], front()[2]) + turn; pitch = tilt;
     updateDepth(); render();
   }
-  return {camera, render, thumbnail, loadMesh, frame, updateDepth, sight, intersect,
+  return {camera, render, project, thumbnail, loadMesh, frame, updateDepth, sight, intersect,
           orbit, pan, magnify, look, VIEWS};
 }

@@ -336,8 +336,10 @@ modellen rör sig. Inget i modellen ändras och ingen ny version sparas.
 
 1. **Välj vad som står still** och klicka på till exempel chassits delar. Det som
    är angivet som fast på byggsidan är förvalt.
-2. Klicka på delen att dra i, till exempel ratten eller ett hjul. Sitter den i
-   flera leder klickar man också på delen den ska vridas mot.
+2. Klicka på delen att dra i, till exempel ratten eller ett hjul. Kan den
+   vridas kring flera axlar ritas de som färgade linjer över modellen. Peka på en
+   linje för att se vad som rör sig och klicka för att välja. På pekskärm trycker
+   man en gång för att se och en gång till för att välja.
 3. Något som vrids körs med **Spela** eller stegas med **⟲ Bakåt** och
    **⟳ Framåt**, så många varv man vill; nästa bit räknas medan den förra spelas.
    En glidled dras med reglaget. Där rörelsen tar slut står varför, och delarna

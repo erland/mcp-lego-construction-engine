@@ -289,8 +289,11 @@ class ManualBuilder:
                 if resume is not None and not (isinstance(resume, dict) and isinstance(resume.get('bodies'), dict)
                                                and isinstance(resume.get('value'), (int, float))):
                     raise ValueError('Invalid movement state')
+                line = [float(v) for v in field('line').split(',')] if 'line' in form else None
+                if line is not None and len(line) != 6:
+                    raise ValueError('Invalid axis')
                 return manual_build.sweep(
-                    self.engine, model_id, revision, field('piece'), on=field('on') or None,
+                    self.engine, model_id, revision, field('piece'), line=line,
                     fixed=[key for key in field('fixed').split(',') if key], resume=resume,
                     backward=resume is not None and field('direction') == 'backward', owner=owner)
             elif action == 'fixed':
