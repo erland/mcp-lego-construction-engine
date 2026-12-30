@@ -52,6 +52,11 @@ class Engine:
     def _model(self, model_id, expected_revision=None, *, owner=None):
         return self._registry.get(model_id, expected_revision, owner=owner)
 
+    @property
+    def storage(self):
+        """The database models are kept in, or None when they live in memory."""
+        return self._registry.storage
+
     def list_models(self, limit=32, offset=0, *, owner=None):
         return self._registry.list_models(limit, offset, owner=owner)
 

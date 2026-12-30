@@ -32,6 +32,8 @@ VIEWS = {
 BACKGROUND = (232, 240, 243)
 MAX_PIXEL_TESTS = 12_000_000
 CACHE_SIZE = 128
+# Raise when thumbnails are drawn differently, so that kept ones are drawn again.
+RENDERER = 1
 
 
 def png(rgb):
@@ -353,6 +355,27 @@ class ThumbnailCache:
                     self.items.popitem(last=False)
             self.items.move_to_end(key)
             return self.items[key]
+
+    def card(self, engine, model_id, revision, owner):
+        """A model's picture in the model list, drawn once for each revision.
+
+        With a database it is kept there, so that showing it again neither draws
+        nor loads the model, also after a restart.
+        """
+        storage = engine.storage
+        if storage is None:
+            return self.get(engine, model_id, revision, owner)
+        kept = storage.load_thumbnail(model_id, owner, revision, RENDERER)
+        if kept is None:
+            try:
+                kept = self.get(engine, model_id, revision, owner), None
+            except PreviewUnavailable as error:
+                kept = None, str(error)
+            storage.save_thumbnail(model_id, owner, revision, RENDERER, *kept)
+        data, message = kept
+        if data is None:
+            raise PreviewUnavailable(message)
+        return bytes(data)
 
     def compare(self, engine, base, alternatives, views, *, highlight_new_parts=True, dim_existing_parts=True):
         # Candidate images are intentionally not cached: candidates are transient

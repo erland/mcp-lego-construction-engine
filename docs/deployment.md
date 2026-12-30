@@ -60,6 +60,11 @@ Följ databasstorlek, backupstorlek och lagringskapacitet. En äldre image
 som inte känner till schema 4 avvisar schemat vid start; planera
 eventuell återgång med kompatibel version eller verifierad backup.
 
+**Miniatyrbilder (schema 5):** tabellen `lego_thumbnails` sparar en bild per
+modell, av den revision som senast visades i modellistan. Den ritas vid första
+visningen och raderas med modellen. En äldre image som inte känner till schema 5
+avvisar schemat vid start; tabellen och raden med version 5 i
+`lego_schema_migrations` kan då tas bort utan att modeller går förlorade.
 
 ## Driftsätt en release i Coolify
 

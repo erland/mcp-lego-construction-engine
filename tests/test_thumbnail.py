@@ -29,6 +29,37 @@ def read_png(data):
     return raw[:, 1:].reshape(height, width, 3)
 
 
+class Kept:
+    """A storage that keeps pictures as the database does."""
+    def __init__(self):
+        self.rows = {}
+
+    def load_thumbnail(self, model_id, owner, revision, renderer):
+        return self.rows.get((model_id, owner, revision, renderer))
+
+    def save_thumbnail(self, model_id, owner, revision, renderer, data, message=None):
+        self.rows[model_id, owner, revision, renderer] = data, message
+
+
+class ModelCardTest(unittest.TestCase):
+    def test_a_kept_picture_is_not_drawn_again_even_after_a_restart(self):
+        engine = Mock(storage=Kept())
+        with patch.object(ThumbnailCache, 'get', return_value=b'picture') as draw:
+            for cache in (ThumbnailCache(), ThumbnailCache()):
+                self.assertEqual(cache.card(engine, 'm', 3, 'alice'), b'picture')
+            self.assertEqual(draw.call_count, 1)
+            cache.card(engine, 'm', 4, 'alice')
+            self.assertEqual(draw.call_count, 2)
+
+    def test_a_model_too_complex_to_draw_is_tried_once(self):
+        engine = Mock(storage=Kept())
+        with patch.object(ThumbnailCache, 'get', side_effect=PreviewUnavailable('too much')) as draw:
+            for _ in range(2):
+                with self.assertRaisesRegex(PreviewUnavailable, 'too much'):
+                    ThumbnailCache().card(engine, 'm', 3, 'alice')
+        self.assertEqual(draw.call_count, 1)
+
+
 class ThumbnailTest(unittest.TestCase):
     def test_part_preview_missing_connector_metadata(self):
         from lego_engine.part_preview import part_comparison

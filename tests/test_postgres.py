@@ -127,6 +127,28 @@ class PostgresTest(unittest.TestCase):
             self.assertEqual(e.inspect_model(clone,owner=owner),copy)
             e.delete_model(clone,0,owner=owner)
 
+    def test_a_thumbnail_is_kept_for_the_owners_current_revision_only(self):
+        db, owner, model_id = PostgresModels.from_env(), uuid4().hex, uuid4().hex
+        db.create(model_id, owner, {'pieces': [], 'name': 'Picture'})
+        try:
+            self.assertIsNone(db.load_thumbnail(model_id, owner, 0, 1))
+            db.save_thumbnail(model_id, 'other', 0, 1, b'stolen')
+            self.assertIsNone(db.load_thumbnail(model_id, owner, 0, 1))
+            db.save_thumbnail(model_id, owner, 0, 1, b'first')
+            self.assertEqual(bytes(db.load_thumbnail(model_id, owner, 0, 1)[0]), b'first')
+            self.assertIsNone(db.load_thumbnail(model_id, 'other', 0, 1))
+            self.assertIsNone(db.load_thumbnail(model_id, owner, 0, 2))
+            db.save(model_id, owner, 0, {'pieces': [], 'name': 'Picture'})
+            self.assertIsNone(db.load_thumbnail(model_id, owner, 0, 1))
+            db.save_thumbnail(model_id, owner, 0, 1, b'late')  # Drawn before the change.
+            self.assertIsNone(db.load_thumbnail(model_id, owner, 1, 1))
+            db.save_thumbnail(model_id, owner, 1, 1, None, 'too much')
+            self.assertEqual(tuple(db.load_thumbnail(model_id, owner, 1, 1)), (None, 'too much'))
+        finally:
+            db.delete(model_id, owner, 1)
+        with db.connect() as conn:
+            self.assertIsNone(conn.execute('SELECT 1 FROM lego_thumbnails WHERE model_id=%s', (model_id,)).fetchone())
+
     def test_construction_space_survives_restart(self):
         owner = uuid4().hex
         with TemporaryDirectory() as cache:
