@@ -36,6 +36,12 @@ finns kvar mellan två kroppar. Båda härleds ur modellens kontakter.
 Två pinnar mellan samma delar låser dem utan särskild regel, eftersom båda
 villkoren ska gälla. Axlar i runda hål hålls kvar längs linjen.
 
+Två tillägg gör att modellen inte glider isär eller frågar om en led som inte
+kan röra sig. Två kroppar som hålls av leder på olika linjer, direkt eller genom
+pinnar, räknas som en kropp. En axelände som når minst 10 LDU in i ett runt hål
+räknas som ett lager, även om det är för kort för att hålen ska räknas som
+fylld vid byggandet.
+
 **Länk är ingen deltyp.** Varje kropp med leder till två andra fungerar som
 länk: balk, kullänk, böjd arm eller en hel hjulhållare. Det som byggs ut när
 något saknas är tabellen ovan, inte en lista över länkar.

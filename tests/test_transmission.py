@@ -83,6 +83,27 @@ class Transmission(unittest.TestCase):
         back = {value: key for key, value in built[2].items()}
         return {back[i] for i in ids}
 
+    def test_an_axle_tip_halfway_into_a_round_hole_turns_there(self):
+        # The axle ends 10 LDU into the beam's hole: too short to be held in
+        # construction, but it is what keeps the gear from drifting.
+        built = self.built(SPUR[:1] + apart(
+            row('beam', '32524', [0, 0, 0]), row('s1', '3705', [0, 10, -20], DOWN),
+            row('s2', '3705', [0, 40, 20], DOWN), row('g8', '3647', [0, 20, -20], FLAT),
+            row('g24', '3648a', [0, 20, 20], FLAT))[1:])
+        result = self.drive(built, 'g8', 30)
+        self.assertTrue(result['valid'], result)
+        self.assertIsNone(result['stopped'])
+        self.assertEqual(self.turned(built, result, 'g24')[0], 10.0)
+        # The bearing holds it in place: it only spins about its own axle.
+        last = result['frames'][-1]['poses'][built[2]['g24']]
+        self.assertEqual([round(v, 1) for v in last[:3]], [AWAY, 20, 20])
+
+    def test_pins_on_two_lines_leave_one_way_to_turn_a_part(self):
+        # A beam on two pins is held: the pins are no choice of joint for it.
+        built = self.built(apart(row('beam', '32524', [0, 0, 0]), row('other', '32524', [0, -20, 0]),
+                                 row('near', '2780', [0, -10, -40], DOWN), row('far', '2780', [0, -10, 40], DOWN)))
+        self.assertEqual(self.drive(built, 'other', 10)['diagnostic']['reason'], 'part_is_fixed')
+
     def test_gears_turn_the_other_way_by_their_ratio(self):
         built = self.built(SPUR)
         result = self.drive(built, 'g8', 30)

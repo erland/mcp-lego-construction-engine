@@ -129,33 +129,44 @@ class State:
 
 
 class Problem:
-    """Rows of one linearised step; each block is (body, 3x6 or 1x6 jacobian)."""
+    """Rows of one linearised step; each block is (body, 3x6 or 1x6 jacobian).
+
+    The matrix is filled once, in arrays: a sweep builds thousands of these.
+    """
 
     def __init__(self, size):
-        self.size, self.rows, self.values, self.hard, self.owners = size, [], [], [], []
+        self.size, self.blocks, self.values, self.hard, self.owners = size, [], [], [], []
 
     def add(self, residual, blocks, hard=True, owner=None):
         residual = np.atleast_1d(residual)
-        row = np.zeros((len(residual), 6 * self.size))
+        row = len(self.hard)
         for body, jacobian in blocks:
             if body != GROUND:
-                row[:, 6 * body:6 * body + 6] += np.atleast_2d(jacobian)
-        self.rows.append(row)
+                self.blocks.append((row, len(residual), 6 * body, jacobian))
         self.values.append(residual)
         self.hard.extend([hard] * len(residual))
         self.owners.extend([owner] * len(residual))
 
     def arrays(self):
-        return np.vstack(self.rows), np.concatenate(self.values), np.asarray(self.hard)
+        jacobians = np.zeros((len(self.hard), 6 * self.size))
+        for row, count, column, jacobian in self.blocks:
+            jacobians[row:row + count, column:column + 6] += jacobian
+        return jacobians, np.concatenate(self.values), np.asarray(self.hard)
+
+
+def _turns(vector, sign):
+    """How a direction changes with its body's turn, signed."""
+    x, y, z = sign * vector
+    out = np.zeros((3, 6))
+    out[0, 1], out[0, 2], out[1, 0], out[1, 2], out[2, 0], out[2, 1] = z, -y, -z, x, y, -x
+    return out
 
 
 def _moves(arm, sign):
     """How a point moves with its body's turn and shift, signed."""
-    return sign * np.hstack((-cross_matrix(arm), np.eye(3)))
-
-
-def _turns(vector, sign):
-    return sign * np.hstack((-cross_matrix(vector), np.zeros((3, 3))))
+    out = _turns(arm, sign)
+    out[0, 3] = out[1, 4] = out[2, 5] = sign
+    return out
 
 
 def _spin(state, rest, body, axis):
@@ -270,18 +281,19 @@ def _build(state, joints, rails, reaches, drive, rest, meshes=(), friction=FRICT
 def _descend(current, build):
     """Damped Gauss-Newton steps while they lower the error."""
     damping = 1e-4
+    jacobian, residual, _ = build(current).arrays()
     for _ in range(ITERATIONS):
-        jacobian, residual, _ = build(current).arrays()
         step = np.linalg.solve(jacobian.T @ jacobian + damping * np.eye(jacobian.shape[1]),
                                -jacobian.T @ residual)
         trial = current.copy()
         for body in range(len(current.centres)):
             trial.turns[body] = rotation(step[6 * body:6 * body + 3]) @ current.turns[body]
             trial.places[body] = current.places[body] + step[6 * body + 3:6 * body + 6]
-        if np.linalg.norm(build(trial).arrays()[1]) > np.linalg.norm(residual) + 1e-9:
+        following, remaining, _ = build(trial).arrays()
+        if np.linalg.norm(remaining) > np.linalg.norm(residual) + 1e-9:
             damping *= 20
             continue
-        current, damping = trial, max(damping / 4, 1e-6)
+        current, damping, jacobian, residual = trial, max(damping / 4, 1e-6), following, remaining
         if np.abs(step).max() < 1e-6:
             break
     return current

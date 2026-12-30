@@ -10,7 +10,7 @@ import numpy as np
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import driving_rings, engine_cylinders, gear_mesh, linkage
+from . import axle_engagement, driving_rings, engine_cylinders, gear_mesh, linkage
 from .joint_graph import Graph, on_line, snapped
 from .motion_solver import GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
 
@@ -19,6 +19,8 @@ TURN_STEP, SLIDE_STEP = 5.0, 2.0
 MAX_TURN, MAX_PIECES = 360.0, 250
 # How far a whole sweep turns a joint each way.
 SWEEP_TURN = 180.0
+# How far into a round hole an axle tip is held well enough to turn there.
+BEARING = 10.0
 
 
 def _freedom(first, second, mate):
@@ -67,6 +69,7 @@ class Mechanism:
                     parent[find(first)] = find(second)
                 else:
                     loose.extend((kind, first, second, a, b) for kind, a, b in found)
+        loose.extend(self._tips(parent))
         # A driving ring pushed into a clutch gear turns it, which no contact records.
         clutches = [key for key in parent
                     if self.graph._shape(key)[1].name in driving_rings.RINGS | driving_rings.CLUTCHES]
@@ -76,6 +79,44 @@ class Mechanism:
                         engine.mechanics, self.graph._shape(first)[1], self.pieces[first].pose,
                         self.graph._shape(second)[1], self.pieces[second].pose):
                     parent[find(first)] = find(second)
+        sliding = {s.instance_id for s in sliders}
+
+        def stiffen():
+            """Join two bodies held by hinges on different lines: neither can turn about the other.
+
+            A hinge may run through a pin or axle between them, which stays a
+            body of its own and may still spin.
+            """
+            ground, rails = ({find(key) for key in keys if key in parent} for keys in (fixed, sliding))
+
+            def name(key):
+                return 'ground' if find(key) in ground else find(key)
+
+            def same(line, other):
+                return on_line(line[0], line[1], other)
+
+            direct = {}  # Body to the hinge lines it has: (other body, line).
+            for kind, first, second, a, b in loose:
+                x, y = name(first), name(second)
+                if kind != 'hinge' or x == y or find(first) in rails or find(second) in rails:
+                    continue
+                pose = self.pieces[second].pose
+                line = (pose.point(b.position), pose.direction(b.axis), False)
+                direct.setdefault(x, []).append((y, line))
+                direct.setdefault(y, []).append((x, line))
+            held = {}  # Pair of bodies to the first hinge line between them.
+            for body, joints in direct.items():
+                through = [(frozenset((x, y)), line) for number, (x, line) in enumerate(joints)
+                           for y, other in joints[number + 1:] if x != y and same(line, other)]
+                for pair, line in [(frozenset((body, x)), line) for x, line in joints] + through:
+                    if not same(line, held.setdefault(pair, line)):
+                        first, second = (next(iter(ground)) if key == 'ground' else key for key in pair)
+                        parent[find(first)] = find(second)
+                        return True
+            return False
+
+        while stiffen():
+            pass
         ground = {find(key) for key in fixed}
         rails = {find(s.instance_id): s for s in sliders if s.instance_id in parent}
         roots = sorted({find(key) for key in parent})
@@ -99,6 +140,28 @@ class Mechanism:
                                     first, second))
 
         self.meshes = self._meshes()  # (Mesh in body numbers, first piece, second piece)
+
+    def _tips(self, parts):
+        """Axle ends far enough into a round hole to turn in it, though too short to be held.
+
+        Construction asks for more before it counts the hole as filled, but
+        without this bearing an axle ending there would drift in the test drive.
+        """
+        placed = {key: [(c, c.placed(self.pieces[key].pose)) for c in self.graph._shape(key)[1].connectors
+                        if c.kind in ('axle', 'pin_hole')] for key in parts}
+        found = []
+        for first, shafts in placed.items():
+            for second, holes in placed.items():
+                if first == second or second in self.graph.links[first]:
+                    continue
+                for a, shaft in shafts:
+                    for b, hole in holes:
+                        if (shaft.kind, hole.kind) != ('axle', 'pin_hole'):
+                            continue
+                        if any(high - low >= BEARING - .001
+                               for low, high in axle_engagement._filled(hole, [shaft])):
+                            found.append(('hinge', first, second, a, b))
+        return found
 
     def _meshes(self):
         """The teeth that push each other, between parts of different bodies."""
