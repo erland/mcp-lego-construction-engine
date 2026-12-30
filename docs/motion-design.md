@@ -1,7 +1,7 @@
 # Design: testkör en modells rörelser
 
-Byggt: steg 1 (`motion.py`, `motion_solver.py`) och steg 2 (**Testkör** i
-portalen, `web_drive.py`). Steg 3–4 är förslag. Bygger vidare på [generell ledmodell](joint-model-design.md).
+Byggt: steg 1 (`motion.py`, `motion_solver.py`), steg 2 (**Testkör** i
+portalen, `web_drive.py`) och steg 3 (utväxling). Steg 4 är förslag. Bygger vidare på [generell ledmodell](joint-model-design.md).
 
 I steg 1 räknas en led i en del (vridbara tvådelars delar och universalknutar)
 som stel, och en axel i en stötdämpares korshål vrids inte med dämparen.
@@ -57,6 +57,14 @@ att varje leds villkor håller:
 Utväxling är ett villkor mellan två vinklar (kuggantal och riktning), eller
 mellan en vinkel och en förskjutning (drev och kuggstång).
 
+Vilka hjul som går i ingrepp avgörs av `gear_mesh.py`, samma regler som vid
+montering. Villkoret säger att tänderna går lika långt i kontaktpunkten, så
+raka drev, vinkeldrev, knopphjul, snäcka, kuggstång och differentialens koniska
+drev följer samma regel. Snäckan räknas som högergängad, som i LDraw. Två hjul
+som fortfarande är i ingrepp krockkontrolleras inte mot varandra, eftersom
+motorns solida modell inte kan fläta kuggarna i alla lägen. En inskjuten
+drivring låser kopplingshjulet mot axeln.
+
 ## Modellsidan
 
 **Testkör** bredvid 3D-visningen:
@@ -65,12 +73,14 @@ mellan en vinkel och en förskjutning (drev och kuggstång).
    förvalt.
 2. Klicka på det som ska drivas, till exempel ratten. Finns flera leder på
    delen väljer man en.
-3. Dra i ett reglage. Delar som rör sig markeras, och det som tar emot visas.
+3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
+   dras med ett reglage. Det som tar emot visas.
 
 Valen gäller bara besöket och sparas inte i modellen.
 
-Servern räknar ut hela rörelsen i en omgång och svarar med kropparnas lägen per
-steg, så att reglaget går att dra utan väntan. Anropet är läsande, kräver samma
+Servern räknar ut ett halvt varv åt gången (eller glidledens hela slag) och
+svarar med delarnas lägen per steg, så att det går att spela utan väntan. Varje
+svar talar om var kropparna står, och nästa anrop fortsätter därifrån. Anropet är läsande, kräver samma
 inloggning och ägarskap som modellsidan och har tak för antal delar och steg.
 Sidans 3D-visning måste rita delarna var för sig, som byggsidan gör.
 

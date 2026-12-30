@@ -1,5 +1,6 @@
 """Portal pages and JSON calls for manual building; portal rules still apply."""
 from html import escape
+import json
 from pathlib import Path
 
 from anyio import to_thread
@@ -235,8 +236,9 @@ class ManualBuilder:
         identity = await self.portal.identity(request)
         if identity is None:
             return JSONResponse({'error': 'Authentication required'}, 401, headers=HEADERS)
-        # A test drive sends every part that stands still.
-        form = await self.portal.read_form(request, max_bytes=16384)
+        # A test drive sends every part that stands still, and where each body stands to carry on.
+        limit = 262144 if request.path_params['operation'] == 'motion' else 16384
+        form = await self.portal.read_form(request, max_bytes=limit)
         if form is None:
             return PlainTextResponse('Invalid request', 403, headers=HEADERS)
         action = request.path_params['operation']
@@ -283,9 +285,14 @@ class ManualBuilder:
                 return manual_build.aim(self.engine, model_id, revision, field('piece'),
                                         field('target'), owner=owner)
             elif action == 'motion':
+                resume = json.loads(field('resume')) if 'resume' in form else None
+                if resume is not None and not (isinstance(resume, dict) and isinstance(resume.get('bodies'), dict)
+                                               and isinstance(resume.get('value'), (int, float))):
+                    raise ValueError('Invalid movement state')
                 return manual_build.sweep(
                     self.engine, model_id, revision, field('piece'), on=field('on') or None,
-                    fixed=[key for key in field('fixed').split(',') if key], owner=owner)
+                    fixed=[key for key in field('fixed').split(',') if key], resume=resume,
+                    backward=resume is not None and field('direction') == 'backward', owner=owner)
             elif action == 'fixed':
                 result = manual_build.declare(self.engine, model_id, revision, field('piece'),
                                               fixed=field('on') == '1', owner=owner)

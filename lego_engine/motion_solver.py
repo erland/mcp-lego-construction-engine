@@ -55,6 +55,30 @@ class Reach:
     high: float
 
 
+@dataclass(frozen=True)
+class Side:
+    """One side of a mesh: a gear turning about an axis through centre, a rack or a worm.
+
+    Its teeth travel with the point at centre along the mesh's direction, and
+    by lever LDU for every radian the body turns about axis, counted from the
+    frame for a worm.
+    """
+    body: int
+    centre: tuple
+    axis: tuple | None = None
+    lever: float = 0.0
+    relative: bool = False
+
+
+@dataclass(frozen=True)
+class Mesh:
+    """Teeth that push each other: both sides travel equally far along direction."""
+    frame: int  # The body that holds the first gear's axle.
+    direction: tuple
+    first: Side
+    second: Side
+
+
 def cross_matrix(v):
     x, y, z = v
     return np.array(((0, -z, y), (z, 0, -x), (-y, x, 0)), dtype=float)
@@ -79,6 +103,10 @@ class State:
         other.turns = [r.copy() for r in self.turns]
         other.places = [p.copy() for p in self.places]
         return other
+
+    def slid(self, rail):
+        """How far a sliding body has gone along its rail."""
+        return float(np.asarray(rail.axis) @ (self.places[rail.body] - self.centres[rail.body]))
 
     def point(self, body, at):
         """Where a starting world point on a body is now, and its lever arm."""
@@ -130,8 +158,38 @@ def _turns(vector, sign):
     return sign * np.hstack((-cross_matrix(vector), np.zeros((3, 3))))
 
 
-def _build(state, joints, rails, reaches, drive, rest, friction=FRICTION):
+def _spin(state, rest, body, axis):
+    """Radians a body has turned about one of its axes since rest, and that axis now."""
+    axis = np.asarray(axis, dtype=float)
+    now = state.turn(body) @ axis
+    u = np.cross(axis, (1, 0, 0) if abs(axis[0]) < .9 else (0, 1, 0))
+    u /= np.linalg.norm(u)
+    before, after = rest.turn(body) @ u, state.turn(body) @ u
+    before, after = (v - now * (v @ now) for v in (before, after))
+    return float(np.arctan2(np.cross(before, after) @ now, before @ after)), now
+
+
+def _travel(state, rest, direction, side, frame):
+    """How far a side's teeth have gone since rest, and how that depends on the bodies."""
+    here, arm = state.point(side.body, side.centre)
+    travelled = direction @ (here - rest.point(side.body, side.centre)[0])
+    blocks = [(side.body, direction @ _moves(arm, 1))]
+    if side.lever:
+        for body, sign in ((side.body, 1), *(((frame, -1),) if side.relative else ())):
+            angle, now = _spin(state, rest, body, side.axis)
+            travelled += sign * side.lever * angle
+            blocks.append((body, sign * side.lever * np.concatenate((now, np.zeros(3)))))
+    return travelled, blocks
+
+
+def _build(state, joints, rails, reaches, drive, rest, meshes=(), friction=FRICTION):
     problem = Problem(len(state.centres))
+    for index, mesh in enumerate(meshes):
+        direction = rest.turn(mesh.frame) @ np.asarray(mesh.direction, dtype=float)
+        first, blocks = _travel(state, rest, direction, mesh.first, mesh.frame)
+        second, others = _travel(state, rest, direction, mesh.second, mesh.frame)
+        problem.add(first - second, (*blocks, *((body, -jacobian) for body, jacobian in others)),
+                    owner=('mesh', index))
     for index, joint in enumerate(joints):
         owner = ('joint', index)
         first, arm_a = state.point(joint.a, joint.point)
@@ -229,7 +287,7 @@ def _descend(current, build):
     return current
 
 
-def solve(state, joints, rails, reaches, drive):
+def solve(state, joints, rails, reaches, drive, meshes=()):
     """The state with the drive at its value, or (None, what gives the largest error).
 
     drive is ('turn', Joint from the reference body to the driven one, degrees)
@@ -239,8 +297,9 @@ def solve(state, joints, rails, reaches, drive):
     # With friction first, to choose where loose ends go; then without, so
     # that it does not hold the joints off their places.
     for friction in (FRICTION, 0):
-        current = _descend(current, lambda trial: _build(trial, joints, rails, reaches, drive, state, friction))
-    problem = _build(current, joints, rails, reaches, drive, state, 0)
+        current = _descend(current, lambda trial: _build(trial, joints, rails, reaches, drive, state, meshes,
+                                                        friction))
+    problem = _build(current, joints, rails, reaches, drive, state, meshes, 0)
     _, residual, hard = problem.arrays()
     errors = np.where(hard, np.abs(residual), 0)
     if errors.max() <= TOLERANCE:

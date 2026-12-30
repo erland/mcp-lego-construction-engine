@@ -296,14 +296,21 @@ DRIVE_REFUSALS = {
     'too_many_parts': 'Modellen har för många delar för att testköras.',
 }
 STOPS = {'collision': 'delar tar i varandra', 'shock_beyond_travel': 'stötdämparen räcker inte längre',
-         'mechanism_locked': 'leden tar emot'}
+         'mechanism_locked': 'leden tar emot', 'gears_locked': 'kugghjulen sitter fast i varandra',
+         'off_the_rack': 'drevet lämnar kuggstången',
+         'slider_at_end': 'glidleden är i ändläget'}
 
 
-def sweep(engine, model_id, expected_revision, piece, *, on=None, fixed=(), owner):
-    """Everything a model does as one of its joints is driven, ready to draw. Nothing is saved."""
+def sweep(engine, model_id, expected_revision, piece, *, on=None, fixed=(), resume=None, backward=False,
+          owner):
+    """Everything a model does as one of its joints is driven, ready to draw. Nothing is saved.
+
+    resume carries a turning joint on past where an earlier answer ended, forward or backward.
+    """
     with engine.lock:
-        found = motion.drive(engine, model_id, expected_revision, piece, on_instance_id=on,
-                             fixed=list(fixed), owner=owner)
+        to = None if resume is None else resume['value'] + (-motion.SWEEP_TURN if backward else motion.SWEEP_TURN)
+        found = motion.drive(engine, model_id, expected_revision, piece, to, on_instance_id=on,
+                             fixed=list(fixed), resume=resume, owner=owner)
         refusal = found.get('diagnostic')
         if refusal:
             return {'refused': refusal['reason'], 'message': DRIVE_REFUSALS.get(refusal['reason'], refusal['reason']),
@@ -322,9 +329,18 @@ def sweep(engine, model_id, expected_revision, piece, *, on=None, fixed=(), owne
                               'position': half['position_ldu'], 'rotation': half['rotation_ldraw']}
                              for half in _halves(engine, model, mounted, pose, compression)]
             frames.append({'value': frame['value'], 'pieces': rows})
-        stops = {side: {'message': STOPS.get(stop['reason'], stop['reason']), 'instance_ids': stop['instance_ids']}
-                 for side, stop in found['stopped'].items() if stop}
-        return {'drive': found['drive'], 'start': found['start'], 'frames': frames, 'stopped': stops}
+        def described(stop):
+            return {'message': STOPS.get(stop['reason'], stop['reason']), 'instance_ids': stop['instance_ids']}
+
+        answer = {'drive': found['drive'], 'frames': frames}
+        if resume is None:
+            return {**answer, 'start': found['start'], 'resume': found['resume'],
+                    'stopped': {side: described(stop) for side, stop in found['stopped'].items() if stop}}
+        side = 'backward' if backward else 'forward'
+        if backward:  # Frames always run towards rising values.
+            frames.reverse()
+        return {**answer, 'resume': {side: found['resume']},
+                'stopped': {side: described(found['stopped'])} if found['stopped'] else {}}
 
 
 def geometry(engine, model_id, part_id, color, *, owner):

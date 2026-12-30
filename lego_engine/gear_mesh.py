@@ -161,6 +161,58 @@ def in_mesh(first, second):
     return _gears_mesh(first, second)
 
 
+def _unit(vector):
+    length = dot(vector, vector) ** .5
+    return tuple(v / length for v in vector)
+
+
+def _along(point, axis, distance):
+    return tuple(p + distance * a for p, a in zip(point, axis))
+
+
+def _foot(wheel, point):
+    """The point on a wheel's axis nearest to another."""
+    return _along(wheel.centre, wheel.axis, dot(sub(point, wheel.centre), wheel.axis))
+
+
+def touching(first, second):
+    """Where two bodies in mesh touch, and the direction their teeth push.
+
+    first is a wheel; second a wheel or a rack. A worm comes second, and the
+    direction is then its axis.
+    """
+    if isinstance(second, Rack):
+        return _along(first.centre, second.up, -first.radius), second.along
+    if second.worm:
+        on_worm = _foot(second, first.centre)
+        toward = _unit(sub(on_worm, _foot(first, on_worm)))
+        return _along(_foot(first, on_worm), toward, first.radius), second.axis
+    cosine = dot(first.axis, second.axis)
+    if abs(cosine) > .999:
+        turned = sorted(dot(sub(second.centre, first.centre), first.axis) + end * (1 if cosine > 0 else -1)
+                        for end in second.ends)
+        middle = (max(first.ends[0], turned[0]) + min(first.ends[1], turned[1])) / 2
+        on_first = _along(first.centre, first.axis, middle)
+        point = _along(on_first, _unit(sub(_foot(second, on_first), on_first)), first.radius)
+    else:
+        t = dot(sub(second.centre, first.centre), first.axis)
+        crossing = _along(first.centre, first.axis, t)
+        u = -dot(sub(second.centre, first.centre), second.axis)
+        out = []  # Along each axle from the crossing to its gear.
+        for gear, at in ((first, t), (second, u)):
+            side = sum(gear.ends) / 2 - at
+            out.append(tuple((1 if side > 0 else -1) * a for a in gear.axis))
+        point = _along(_along(crossing, out[0], second.radius), out[1], first.radius)
+    radial = _unit(sub(point, _foot(first, point)))
+    a = first.axis
+    return point, (a[1]*radial[2] - a[2]*radial[1], a[2]*radial[0] - a[0]*radial[2], a[0]*radial[1] - a[1]*radial[0])
+
+
+def wheels(mechanics, info, pose):
+    """The wheels and racks of a part at a pose."""
+    return _wheels(mechanics, info, pose)
+
+
 def partners(mechanics, info, pose, placed):
     """Keys of the placed parts this one is in mesh with, or None if it has no teeth."""
     own = _wheels(mechanics, info, pose)
