@@ -77,8 +77,10 @@ drivring låser kopplingshjulet mot axeln.
 
 1. Välj vad som står still. Det som redan är angivet med `set_mechanism` är
    förvalt.
-2. Klicka på det som ska drivas, till exempel ratten. Finns flera leder på
-   delen väljer man en.
+2. Klicka på det som ska drivas, till exempel ratten. Kan delen
+   vridas på flera olika sätt ritas axlarna över modellen och man väljer en.
+   Axlar som sitter fast erbjuds inte, och axlar som ger samma rörelse räknas som
+   en.
 3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
    dras med ett reglage. Det som tar emot visas.
 

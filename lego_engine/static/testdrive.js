@@ -14,6 +14,8 @@ import {createApi} from "./builder/api.js";
   const turning = root.querySelector("#drive-turn");
   const playButton = root.querySelector("#drive-play");
   const output = root.querySelector("#drive-value");
+  const overlay = root.querySelector("#drive-axes");
+  const COLOURS = ["#1565c0", "#c2185b", "#2e7d32", "#6a1b9a", "#5d4037", "#00695c"];
   const say = message => { status.textContent = message; };
   let pieces = [], revision = null, front = [0, 0, 1];
   const fixed = new Set();
@@ -22,7 +24,7 @@ import {createApi} from "./builder/api.js";
   // A turning joint goes on for ever: its frames come in chunks, each telling where to carry on.
   let chunks = [], index = 0, direction = "forward", playing = null, fetching = null;
   let driven = null;  // The part being driven.
-  let waiting = null;  // {piece, among}: a part with several joints, until one is picked.
+  let waiting = null;  // {piece, choices, preview}: a part with several axes, until one is picked.
   let blocking = new Set();  // What stops the movement where the slider now stands.
 
   const frames = () => motion.drive === "turn" ? chunks.flatMap(chunk => chunk.frames) : motion.frames;
@@ -31,14 +33,53 @@ import {createApi} from "./builder/api.js";
   // Orange is the driven part, cyan what stands still while that is being chosen
   // and what is in the way at an end of the movement.
   const style = piece => piece.id === driven ? 2
-    : Number(choosing ? fixed.has(piece.id) : blocking.has(piece.id) || waiting?.among.has(piece.id) || false);
+    : Number(choosing ? fixed.has(piece.id)
+        : blocking.has(piece.id) || waiting?.choices[waiting.preview]?.instance_ids.includes(piece.id) || false);
   const view = createView(canvas, {say, scene: () => ({solid: shown().map(piece => [piece, style(piece)]), faded: []}),
-                                   pieces: shown, front: () => front});
+                                   pieces: shown, front: () => front, drawn: () => axes()});
   if (!view) return;
   const {call, mesh} = createApi(root, {revision: () => revision, loadMesh: view.loadMesh});
   const instance = async (id, part, colour, row) => ({id, part, colour, mesh: await mesh(row.mesh, colour),
                                                       turn: sceneTurn(row.rotation), offset: flip(row.position)});
 
+  // The axes a part can be turned about, drawn over the model with a knob at one end.
+  const ends = choice => choice.ends.map(end => view.project(flip(end)));
+  function axes() {
+    const drawn = (waiting?.choices || []).flatMap((choice, number) => {
+      const [from, to] = ends(choice), colour = COLOURS[number % COLOURS.length];
+      const chosen = number === waiting.preview;
+      const shape = (tag, attributes) => {
+        const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+        return element;
+      };
+      const line = {x1: from[0], y1: from[1], x2: to[0], y2: to[1], "stroke-linecap": "round"};
+      return [shape("line", {...line, stroke: "#fff", "stroke-width": chosen ? 12 : 8}),
+              shape("line", {...line, stroke: colour, "stroke-width": chosen ? 7 : 4, "stroke-dasharray": "14 8"}),
+              shape("circle", {cx: to[0], cy: to[1], r: chosen ? 13 : 10, fill: colour, stroke: "#fff",
+                               "stroke-width": 3})];
+    });
+    overlay.replaceChildren(...drawn);
+  }
+  // The axis under a point on the screen, the nearest of those within reach.
+  function axisAt(point) {
+    const box = canvas.getBoundingClientRect(), at = [point[0] - box.left, point[1] - box.top];
+    let best = null, reach = 16;
+    (waiting?.choices || []).forEach((choice, number) => {
+      const [from, to] = ends(choice), span = [to[0] - from[0], to[1] - from[1]];
+      const t = Math.min(1, Math.max(0, ((at[0] - from[0])*span[0] + (at[1] - from[1])*span[1])
+                                        / (span[0]*span[0] + span[1]*span[1] || 1)));
+      const gap = Math.hypot(at[0] - from[0] - t*span[0], at[1] - from[1] - t*span[1]);
+      if (gap < reach) { reach = gap; best = number; }
+    });
+    return best;
+  }
+  function preview(number) {
+    if (!waiting || waiting.preview === number) return;
+    waiting.preview = number;
+    canvas.dataset.preview = number ?? "";
+    view.render();
+  }
   function prompt() {
     say(choosing ? `Klicka på delarna som står still (${fixed.size} valda). Tryck på knappen igen när du är klar.`
       : fixed.size ? "Klicka på den del du vill dra i, till exempel ratten eller ett hjul."
@@ -55,6 +96,8 @@ import {createApi} from "./builder/api.js";
     motion = null; chunks = []; fetching = null; driven = null; waiting = null; blocking = new Set();
     run.hidden = true;
     delete canvas.dataset.frames;
+    delete canvas.dataset.choices;
+    delete canvas.dataset.preview;
   }
   // The stop at one end of what is loaded, if the movement cannot be carried on there.
   const ending = side => (side === "backward" ? chunks[0] : chunks[chunks.length - 1]).stopped[side];
@@ -82,8 +125,9 @@ import {createApi} from "./builder/api.js";
       pieces: Object.fromEntries(await Promise.all(Object.entries(frame.pieces).map(async ([id, rows]) =>
         [id, await Promise.all(rows.map(row => instance(id, colours.get(id).part, colours.get(id).colour, row)))])))})));
   }
-  const request = (piece, on, extra) =>
-    call("/motion", {piece, on: on || "", fixed: [...fixed].join(","), ...extra}).then(answer => answer.json());
+  const request = (piece, line, extra) =>
+    call("/motion", {piece, fixed: [...fixed].join(","), ...(line ? {line: line.join(",")} : {}), ...extra})
+      .then(answer => answer.json());
   // Fetch the next half turn before playing reaches the end of what is loaded.
   function carryOn(side) {
     const last = side === "backward" ? chunks[0] : chunks[chunks.length - 1];
@@ -93,7 +137,7 @@ import {createApi} from "./builder/api.js";
     const mine = motion;
     fetching = (async () => {
       try {
-        const found = await request(mine.piece, mine.on, {resume: JSON.stringify(from), direction: side});
+        const found = await request(mine.piece, mine.line, {resume: JSON.stringify(from), direction: side});
         if (found.refused) throw new Error(found.message);
         const chunk = {frames: await drawn(found.frames), stopped: found.stopped, resume: {}};
         if (motion !== mine) return;
@@ -127,7 +171,7 @@ import {createApi} from "./builder/api.js";
     }
     carryOn(side);
   }
-  async function start(piece, on) {
+  async function start(piece, line) {
     busy = true;
     canvas.dataset.busy = "true";
     stop();
@@ -135,10 +179,12 @@ import {createApi} from "./builder/api.js";
     view.render();
     say("Räknar ut rörelsen…");
     try {
-      const found = await request(piece, on);
+      const found = await request(piece, line);
       if (found.refused) {
-        if (found.refused === "several_joints") waiting = {piece, among: new Set(found.instance_ids)};
-        else driven = null;
+        if (found.refused === "several_joints") {
+          waiting = {piece, choices: found.choices, preview: null};
+          canvas.dataset.choices = found.choices.length;
+        } else driven = null;
         say(found.message);
         return;
       }
@@ -149,7 +195,7 @@ import {createApi} from "./builder/api.js";
         say(`Delen går inte att röra: ${end?.message || "inget rör sig"}.`);
         return;
       }
-      motion = {...found, piece, on, all: found.frames};
+      motion = {...found, piece, line, all: found.frames};
       index = found.start;
       direction = "forward";
       const turns = found.drive === "turn";
@@ -174,8 +220,15 @@ import {createApi} from "./builder/api.js";
       view.render();
     }
   }
-  function click(point) {
+  function click(point, touch) {
     if (busy) return;
+    const axis = choosing ? null : axisAt(point);
+    if (axis !== null) {
+      // A finger cannot hover: the first tap shows what moves, the second chooses.
+      if (touch && waiting.preview !== axis) preview(axis);
+      else start(waiting.piece, waiting.choices[axis].line);
+      return;
+    }
     const hit = view.intersect(point, shown());
     if (!hit) return;
     if (choosing) {
@@ -183,7 +236,6 @@ import {createApi} from "./builder/api.js";
       canvas.dataset.fixed = fixed.size;
       prompt(); view.render();
     } else if (!fixed.size) prompt();
-    else if (waiting?.among.has(hit.id)) start(waiting.piece, hit.id);
     else start(hit.id);
   }
 
@@ -224,7 +276,10 @@ import {createApi} from "./builder/api.js";
   });
   canvas.addEventListener("pointermove", e => {
     const old = points.get(e.pointerId);
-    if (!old) return;
+    if (!old) {
+      if (e.pointerType === "mouse") preview(axisAt([e.clientX, e.clientY]));
+      return;
+    }
     const before = points.size === 2 ? spread() : 0;
     points.set(e.pointerId, [e.clientX, e.clientY]);
     travelled += Math.hypot(e.clientX - old[0], e.clientY - old[1]);
@@ -232,7 +287,7 @@ import {createApi} from "./builder/api.js";
     else view.orbit(e.clientX - old[0], e.clientY - old[1]);
   });
   canvas.addEventListener("pointerup", e => {
-    if (points.delete(e.pointerId) && !points.size && travelled < 6) click([e.clientX, e.clientY]);
+    if (points.delete(e.pointerId) && !points.size && travelled < 6) click([e.clientX, e.clientY], e.pointerType !== "mouse");
   });
   for (const event of ["pointercancel", "lostpointercapture"])
     canvas.addEventListener(event, e => points.delete(e.pointerId));

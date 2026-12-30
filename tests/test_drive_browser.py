@@ -4,7 +4,7 @@ import unittest
 
 import test_builder_browser as builder
 from test_motion import FIXED, build, car
-from test_transmission import SPUR
+from test_transmission import AWAY, CHAIN, SPUR
 
 
 @unittest.skipUnless(builder.ENABLED, 'Requires LEGO_TEST_BROWSER=1, LDraw and Chromium')
@@ -81,6 +81,29 @@ class DriveBrowserTest(unittest.TestCase):
         page.get_by_role('button', name='Spela').click()
         self.wait_until(page, lambda: value() < -200)
         page.get_by_role('button', name='Stoppa').click()
+
+    def test_an_axis_is_picked_from_those_drawn_over_the_model(self):
+        # Close to the seed, so that the chain fills the view.
+        near = [row if row['ref'] == 'seed' else
+                {**row, 'position_ldu': [row['position_ldu'][0] - AWAY + 60, *row['position_ldu'][1:]]}
+                for row in CHAIN]
+        engine, model, ids = build(None, near, self.engine)
+        current = engine.inspect_model(model, owner='alice')['revision']
+        engine.set_mechanism(model, current, fixed=[ids['seed']], owner='alice')
+        page = self.open_drive(model)
+        canvas = page.locator('#drive-canvas')
+        self.tap_until(page, lambda: canvas.get_attribute('data-choices') == '2')
+        self.expect(page.locator('#drive-status')).to_contain_text('flera axlar')
+        knob = page.locator('#drive-axes circle').first
+        box = knob.bounding_box()
+        middle = (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        page.mouse.move(*middle)
+        self.expect(canvas).not_to_have_attribute('data-preview', '')
+        if os.environ.get('LEGO_TEST_SHOTS'):
+            page.screenshot(path=os.environ['LEGO_TEST_SHOTS'] + '/drive-axes.png')
+        page.mouse.click(*middle)
+        page.wait_for_selector('#drive-canvas[data-frames]:not([data-busy])', timeout=60_000)
+        self.expect(page.locator('#drive-axes circle')).to_have_count(0)
 
     def wait_until(self, page, done):
         for _ in range(600):
