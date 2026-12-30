@@ -303,6 +303,11 @@ STOPS = {'collision': 'delar tar i varandra', 'shock_beyond_travel': 'stötdämp
          'slider_at_end': 'glidleden är i ändläget'}
 
 
+# Degrees answered at once each way, so that the movement starts soon, and then per continuation.
+FIRST_TURN = 30.0
+CARRIED_TURN = 45.0
+
+
 def sweep(engine, model_id, expected_revision, piece, *, line=None, fixed=(), resume=None, backward=False,
           owner):
     """Everything a model does as one of its joints is driven, ready to draw. Nothing is saved.
@@ -310,9 +315,9 @@ def sweep(engine, model_id, expected_revision, piece, *, line=None, fixed=(), re
     resume carries a turning joint on past where an earlier answer ended, forward or backward.
     """
     with engine.lock:
-        to = None if resume is None else resume['value'] + (-motion.SWEEP_TURN if backward else motion.SWEEP_TURN)
+        to = None if resume is None else resume['value'] + (-CARRIED_TURN if backward else CARRIED_TURN)
         found = motion.drive(engine, model_id, expected_revision, piece, to, line=line,
-                             fixed=list(fixed), resume=resume, owner=owner)
+                             fixed=list(fixed), resume=resume, owner=owner, reach=FIRST_TURN)
         refusal = found.get('diagnostic')
         if refusal:
             return {'refused': refusal['reason'], 'message': DRIVE_REFUSALS.get(refusal['reason'], refusal['reason']),
