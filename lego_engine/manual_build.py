@@ -296,7 +296,9 @@ DRIVE_REFUSALS = {
     'too_many_parts': 'Modellen har för många delar för att testköras.',
 }
 STOPS = {'collision': 'delar tar i varandra', 'shock_beyond_travel': 'stötdämparen räcker inte längre',
-         'mechanism_locked': 'leden tar emot'}
+         'mechanism_locked': 'leden tar emot', 'gears_locked': 'kugghjulen sitter fast i varandra',
+         'off_the_rack': 'drevet lämnar kuggstången',
+         'slider_at_end': 'glidleden är i ändläget'}
 
 
 def sweep(engine, model_id, expected_revision, piece, *, on=None, fixed=(), owner):

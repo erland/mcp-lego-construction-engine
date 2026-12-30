@@ -341,6 +341,8 @@ modellen rör sig. Inget i modellen ändras och ingen ny version sparas.
 3. Dra i reglaget. Vid ändarna står varför rörelsen stannar, och delarna som tar
    emot markeras.
 
-En glidled måste anges på byggsidan innan den kan skjutas. Rörelsen räknas i
-steg om 5 grader eller 2 LDU och visar bara geometri, inte krafter. Kugghjul
-driver ännu inte varandra, och universalknutar är stela.
+En glidled måste anges på byggsidan innan den kan skjutas, även en kuggstång
+som ett drev ska flytta. Kugghjul, snäckor och kuggstänger i ingrepp driver
+varandra med rätt riktning och utväxling. Reglaget går högst 180 grader åt
+varje håll för den del man drar i. Rörelsen räknas i steg om 5 grader eller
+2 LDU och visar bara geometri, inte krafter. Universalknutar är stela.

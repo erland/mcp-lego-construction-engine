@@ -10,9 +10,9 @@ import numpy as np
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import driving_rings, engine_cylinders, linkage
+from . import driving_rings, engine_cylinders, gear_mesh, linkage
 from .joint_graph import Graph, on_line, snapped
-from .motion_solver import GROUND, TOLERANCE, Joint, Rail, Reach, State, solve
+from .motion_solver import GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
 
 # The largest step of the driven joint between two frames.
 TURN_STEP, SLIDE_STEP = 5.0, 2.0
@@ -67,6 +67,15 @@ class Mechanism:
                     parent[find(first)] = find(second)
                 else:
                     loose.extend((kind, first, second, a, b) for kind, a, b in found)
+        # A driving ring pushed into a clutch gear turns it, which no contact records.
+        clutches = [key for key in parent
+                    if self.graph._shape(key)[1].name in driving_rings.RINGS | driving_rings.CLUTCHES]
+        for first in clutches:
+            for second in clutches:
+                if first != second and driving_rings.FAMILY.grips(
+                        engine.mechanics, self.graph._shape(first)[1], self.pieces[first].pose,
+                        self.graph._shape(second)[1], self.pieces[second].pose):
+                    parent[find(first)] = find(second)
         ground = {find(key) for key in fixed}
         rails = {find(s.instance_id): s for s in sliders if s.instance_id in parent}
         roots = sorted({find(key) for key in parent})
@@ -88,6 +97,59 @@ class Mechanism:
             else:
                 self.joints.append((Joint(kind, x, y, other.point(b.position), other.direction(b.axis)),
                                     first, second))
+
+        self.meshes = self._meshes()  # (Mesh in body numbers, first piece, second piece)
+
+    def _meshes(self):
+        """The teeth that push each other, between parts of different bodies."""
+        toothed = [(key, wheel) for key in self.body
+                   for wheel in gear_mesh.wheels(self.engine.mechanics, self.graph._shape(key)[1],
+                                                 self.pieces[key].pose)]
+        found = []
+        for number, (key, wheel) in enumerate(toothed):
+            for other, partner in toothed[number + 1:]:
+                if (self.body[key] == self.body[other] or not gear_mesh.in_mesh(wheel, partner)):
+                    continue
+                # A gear comes first; a rack or worm it meshes with second.
+                pair = ((key, wheel), (other, partner))
+                if isinstance(wheel, gear_mesh.Rack) or getattr(wheel, 'worm', False):
+                    pair = pair[::-1]
+                (first, gear), (second, against) = pair
+                if isinstance(gear, gear_mesh.Rack) or gear.worm:
+                    continue
+                point, direction = gear_mesh.touching(gear, against)
+                frame = self._carrier(self.body[first], gear, self.body[second], against)
+                sides = [self._side(self.body[first], gear, point, direction)]
+                if isinstance(against, gear_mesh.Rack):
+                    sides.append(Side(self.body[second], point))
+                elif against.worm:
+                    # A right-hand thread moves back along the axle it turns forward about.
+                    sides.append(Side(self.body[second], against.centre, against.axis,
+                                      -gear_mesh.PITCH_PER_TOOTH, relative=True))
+                else:
+                    sides.append(self._side(self.body[second], against, point, direction))
+                found.append((Mesh(frame, direction, *sides), first, second))
+        return found
+
+    def _carrier(self, body, gear, other, against):
+        """The body that keeps both sides of a mesh in place, so the contact turns with it."""
+        def holders(body, wheel):
+            if isinstance(wheel, gear_mesh.Rack):
+                return set()
+            return {joint.b if joint.a == body else joint.a for joint, *_ in self.joints
+                    if body in (joint.a, joint.b) and on_line(wheel.centre, wheel.axis,
+                                                              (joint.point, joint.axis, False))}
+
+        first, second = holders(body, gear), holders(other, against)
+        # A differential's case carries its pinions; the axles also turn in the frame.
+        return next(iter(sorted(first & second, reverse=True) or sorted(first, reverse=True)), GROUND)
+
+    @staticmethod
+    def _side(body, wheel, point, direction):
+        along = np.dot(np.subtract(point, wheel.centre), wheel.axis)
+        centre = np.add(wheel.centre, along * np.asarray(wheel.axis))
+        lever = float(np.dot(direction, np.cross(wheel.axis, np.subtract(point, centre))))
+        return Side(body, tuple(centre.tolist()), tuple(wheel.axis), lever)
 
     def _mates(self, first, second):
         """(freedom, connector of first, connector of second) for each mated pair."""
@@ -113,6 +175,10 @@ class Mechanism:
         for joint, *_ in self.joints:
             if body in (joint.a, joint.b):
                 found.add(joint.b if joint.a == body else joint.a)
+        for mesh, *_ in self.meshes:
+            ends = (mesh.first.body, mesh.second.body)
+            if body in ends:
+                found.update((*ends, mesh.frame))
         for (_, _, first, _), (_, _, second, _), _ in self.shocks.values():
             if first and second and body in (self.body[first], self.body[second]):
                 found.update((self.body[first], self.body[second]))
@@ -245,6 +311,7 @@ class _Run:
                 self.joints.append(Joint(joint.kind, number[joint.a], number[joint.b], joint.point, joint.axis,
                                          joint.other, joint.low, joint.high))
                 self.parts.append((first, second))
+        self._number_meshes(number)
         self.rails, self.rail_parts, self.rail_index = [], [], {}
         for body, slider in mechanism.rails.items():
             if body not in number:
@@ -266,6 +333,34 @@ class _Run:
                 shortest = float(np.linalg.norm(span - (0, travel, 0)))
                 self.reaches.append(Reach(ends[0], ends[1], near, far, shortest, float(np.linalg.norm(span))))
 
+    def _number_meshes(self, number):
+        """The meshes between bodies of this run, and the pieces of each."""
+        def renumbered(side):
+            return Side(number[side.body], side.centre, side.axis, side.lever, side.relative)
+
+        self.meshes, self.gears, self.racks = [], [], []
+        for mesh, first, second in self.mechanism.meshes:
+            ends = (mesh.first.body, mesh.second.body)
+            if all(body in number for body in ends) and any(body != GROUND for body in ends):
+                self.meshes.append(Mesh(number.get(mesh.frame, GROUND), mesh.direction,
+                                        renumbered(mesh.first), renumbered(mesh.second)))
+                self.gears.append((first, second))
+                for wheel in gear_mesh.wheels(self.engine.mechanics, self.mechanism.graph._shape(second)[1],
+                                              self.mechanism.pieces[second].pose):
+                    if isinstance(wheel, gear_mesh.Rack):
+                        self.racks.append((len(self.meshes) - 1, wheel, first, second))
+
+    def left_rack(self, state):
+        """The gear and rack that no longer reach each other, if any."""
+        for index, rack, gear, part in self.racks:
+            mesh = self.meshes[index]
+            teeth, _ = state.point(mesh.first.body, mesh.first.centre)
+            origin, _ = state.point(mesh.second.body, rack.origin)
+            along = float((teeth - origin) @ (state.turn(mesh.second.body) @ np.asarray(rack.along)))
+            if not rack.length[0] <= along <= rack.length[1]:
+                return [gear, part]
+        return None
+
     def joint(self, joint):
         """A joint between bodies of the mechanism, in this run's numbers."""
         return Joint(joint.kind, self.number[joint.a], self.number[joint.b], joint.point, joint.axis)
@@ -277,10 +372,13 @@ class _Run:
         for number in range(1, count + 1):
             value = (to - now) * number / count
             shown = round(now + value, 3) + 0.0
-            following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value))
+            following, failed = solve(state, self.joints, self.rails, self.reaches, (kind, index, value),
+                                      self.meshes)
             if following is None:
                 return frames, {'value': shown, **self.explain(state, (kind, index, value), failed)}
             state = following
+            if off := self.left_rack(state):
+                return frames, {'value': shown, 'reason': 'off_the_rack', 'instance_ids': off}
             frame, collision = self.frame(state)
             if collision:
                 return frames, {'value': shown, 'reason': 'collision', 'instance_ids': collision}
@@ -293,7 +391,7 @@ class _Run:
         Asked by solving again without the shocks' limits. How the error of the
         failed solve spread over the joints differs between machines.
         """
-        free, _ = solve(state, self.joints, self.rails, [], drive)
+        free, _ = solve(state, self.joints, self.rails, [], drive, self.meshes)
         stretched = []
         if free is not None:
             springs = [row for row in self.shocks if None not in row[4]]
@@ -302,11 +400,25 @@ class _Run:
                 if not reach.low - TOLERANCE <= distance <= reach.high + TOLERANCE:
                     stretched.append(shock)
         ids, reason = list(stretched), 'shock_beyond_travel' if stretched else 'mechanism_locked'
+        # A slider at the end of its travel stops the gears that push it: it goes
+        # without the limit, or the linkage beyond locks as the slider arrives.
+        unlimited = [Rail(rail.body, rail.axis, -np.inf, np.inf) for rail in self.rails]
+        ended = [self.rail_parts[index] for index, rail in enumerate(self.rails)
+                 if not rail.low + SLIDE_STEP < state.slid(rail) < rail.high - SLIDE_STEP]
+        if not stretched and ended and (
+                any(kind == 'rail' for kind, _ in failed)
+                or solve(state, self.joints, unlimited, self.reaches, drive, self.meshes)[0] is not None):
+            reason, ids = 'slider_at_end', ended
+        # Teeth that cannot both be followed: it goes when no gear drives another.
+        elif not stretched and self.meshes and solve(state, self.joints, self.rails, self.reaches, drive)[0] is not None:
+            reason = 'gears_locked'
         for kind, index in failed[:3]:
             if kind == 'joint':
                 ids.extend(self.parts[index])
             elif kind == 'rail':
                 ids.append(self.rail_parts[index])
+            elif kind == 'mesh':
+                ids.extend(self.gears[index])
         return {'reason': reason, 'instance_ids': list(dict.fromkeys(ids))}
 
     def frame(self, state):
@@ -348,6 +460,14 @@ class _Run:
         placed = {p.id: (rules.piece_geometry(self.model, p), poses.get(p.id, p.pose)) for p in self.model.pieces}
         boxes = {key: placed_box(pose, mechanics.info(name).shape.bounds)
                  for key, (name, pose) in placed.items()}
+        engaged = {frozenset(pair) for pair in self.gears}
+
+        def in_mesh(key, other):
+            """Teeth still in mesh: a solid model cannot interleave them at every angle."""
+            sets = [gear_mesh.wheels(mechanics, mechanics.info(name), pose)
+                    for name, pose in (placed[key], placed[other])]
+            return any(gear_mesh.in_mesh(a, b) for a in sets[0] for b in sets[1])
+
         for key in poses:
             name, pose = placed[key]
             if key in compression:
@@ -355,6 +475,8 @@ class _Run:
             for other, (other_name, other_pose) in placed.items():
                 if (other == key or other in compression or not _meet(boxes[key], boxes[other])
                         or (body.get(other) is not None and body.get(other) == body.get(key))):
+                    continue
+                if frozenset((key, other)) in engaged and in_mesh(key, other):
                     continue
                 index = SpatialHash()
                 index.put(mechanics.placed(other, 0, other_name, other_pose))
