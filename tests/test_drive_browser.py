@@ -1,5 +1,6 @@
 """The test drive page in a real browser: choose, drag a part and leave the model as it was."""
 import os
+import time
 import unittest
 
 import test_builder_browser as builder
@@ -68,6 +69,33 @@ class DriveBrowserTest(unittest.TestCase):
         if os.environ.get('LEGO_TEST_SHOTS'):
             page.screenshot(path=os.environ['LEGO_TEST_SHOTS'] + '/test-drive.png')
         self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], revision)
+
+    def test_an_overlay_covers_the_page_while_the_next_one_is_on_its_way(self):
+        engine, model, ids = build(None, SPUR, self.engine)
+        page = self.open_drive(model)
+        overlay = page.locator('#page-busy')
+        self.expect(overlay).to_be_hidden()
+        # The page that is left cannot be asked while it waits, so it notes what it showed.
+        page.evaluate("""() => new MutationObserver(() => {
+          if (!document.querySelector('#page-busy').hidden) sessionStorage.setItem('covered', '1');
+        }).observe(document.querySelector('#page-busy'), {attributes: true})""")
+
+        def slowly(route):
+            time.sleep(1.5)
+            route.fallback()
+
+        page.route(f'**/models/{model}', slowly)
+        page.get_by_role('link', name='← Modellen').click()
+        page.wait_for_url(f'**/models/{model}')
+        self.assertEqual(page.evaluate("sessionStorage.getItem('covered')"), '1')
+        # The model page: its 3D view says that it is loading until the model is drawn.
+        page.wait_for_selector('#model-canvas[data-ready]', timeout=120_000)
+        self.expect(overlay).to_be_hidden()
+        self.expect(page.locator('.viewer .stage .working')).to_be_hidden()
+        # A download leaves the page where it is, so nothing covers it.
+        page.get_by_role('link', name='Ladda ned MPD').click()
+        page.wait_for_timeout(600)
+        self.expect(overlay).to_be_hidden()
 
     def test_gears_are_played_round_past_a_turn_and_back(self):
         engine, model, ids = build(None, SPUR, self.engine)

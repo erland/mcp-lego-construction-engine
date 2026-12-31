@@ -173,8 +173,8 @@ def render_result(report, key, status='', category='', number=1, support=None):
                '<button type="submit">Filtrera</button></form>')
     links = ''.join(f'<a href="{h(url+"?"+urlencode({**parameters,"page":n})+"#coverage-details")}">{label}</a>'
                     for n,label in ((number-1,'Föregående'),(number+1,'Nästa')) if 1 <= n <= pages)
-    exports = (f'<p><a href="{h(url+"/csv?"+urlencode(parameters))}">Exportera filtrerade rader (CSV)</a> · '
-               f'<a href="{h(url+"/json")}">Exportera hela rapporten (JSON)</a></p>')
+    exports = (f'<p><a data-download href="{h(url+"/csv?"+urlencode(parameters))}">Exportera filtrerade rader (CSV)</a> · '
+               f'<a data-download href="{h(url+"/json")}">Exportera hela rapporten (JSON)</a></p>')
     details = ('<section class="panel" id="coverage-details"><h2>Deldetaljer – ' + h(SUPPORT_FILTERS[support])
                + '</h2>' + filters + exports
                + f'<p>{len(selected)} deltyper · {sum(p["quantity"] for p in selected)} delar · Sida {number} av {pages}</p>'

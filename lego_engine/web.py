@@ -144,6 +144,10 @@ class Portal:
         return Response((Path(__file__).parent / 'static' / 'inventory.js').read_bytes(),
                         media_type='application/javascript', headers=HEADERS)
 
+    async def busy_script(self, request: Request):
+        return Response((Path(__file__).parent / 'static' / 'busy.js').read_bytes(),
+                        media_type='application/javascript', headers=HEADERS)
+
     async def forms_script(self, request: Request):
         return Response((Path(__file__).parent / 'static' / 'forms.js').read_bytes(),
                         media_type='application/javascript', headers=HEADERS)

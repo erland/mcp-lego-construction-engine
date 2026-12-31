@@ -144,7 +144,7 @@ class ModelPages:
         if model['piece_count']:
             # After the main action, which comes first.
             end = actions.index('</a>') + len('</a>')
-            actions = (actions[:end] + f'<a class="button secondary" href="{revision_base}/download{query}">'
+            actions = (actions[:end] + f'<a class="button secondary" data-download href="{revision_base}/download{query}">'
                        'Ladda ned MPD</a>' + actions[end:])
         stock = model['inventory']
         if stock is not None and not stock and not rows:
@@ -177,8 +177,10 @@ class ModelPages:
     def model_viewer(mesh_url, drive_url=None):
         drive = f'<a class="button secondary" href="{drive_url}">Testkör</a>' if drive_url else ''
         return (f'<section class="panel viewer" aria-label="3D-förhandsvisning">'
+                      '<div class="stage">'
                       f'<canvas id="model-canvas" tabindex="0" aria-label="3D-modell; piltangenter roterar, plus och minus zoomar" '
                       f'data-mesh="{escape(mesh_url,quote=True)}"></canvas>'
+                      '<p class="busy-note working"><span class="spinner" aria-hidden="true"></span>Laddar 3D-modellen…</p></div>'
                       '<div class="viewer-bar"><p id="viewer-status" role="status">Laddar 3D-förhandsvisning…</p>'
                       '<div id="viewer-controls" class="viewer-controls" hidden>'
                       '<button type="button" id="viewer-out" aria-label="Zooma ut">−</button>'

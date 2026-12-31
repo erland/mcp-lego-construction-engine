@@ -37,6 +37,9 @@ def menu(title):
 
 def page(title, content, account='', status=200, *, viewer=False, thumbnails=False, lots=False, forms=False,
          workbench=False):
+    headers = VIEWER_HEADERS if viewer or lots or forms else THUMBNAIL_HEADERS if thumbnails else HEADERS
+    if "script-src" not in headers['Content-Security-Policy']:  # Every page has the busy overlay.
+        headers = {**headers, 'Content-Security-Policy': headers['Content-Security-Policy'] + "; script-src 'self'"}
     return HTMLResponse(
         '<!doctype html><html lang="sv"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -45,8 +48,11 @@ def page(title, content, account='', status=200, *, viewer=False, thumbnails=Fal
         '<header><a class="brand" href="/">LEGO Construction Engine</a>'
         # A workbench fills the screen and places its own heading.
         f'{menu(title) if account else ""}{account}</header><main>' + ('' if workbench else f'<h1>{escape(title)}</h1>') + f'{content}</main>'
+        '<div id="page-busy" class="page-busy" role="status" hidden><div><span class="spinner" aria-hidden="true"></span>'
+        'Laddar…<button type="button" class="secondary">Dölj</button></div></div>'
+        '<script src="/static/busy.js" defer></script>'
         + ('<script src="/static/viewer.js" defer></script>' if viewer else '')
         + ('<script src="/static/inventory.js" defer></script>' if lots else '')
         + ('<script src="/static/forms.js" defer></script>' if forms else '') + '</body></html>',
         status_code=status,
-        headers=VIEWER_HEADERS if viewer or lots or forms else THUMBNAIL_HEADERS if thumbnails else HEADERS)
+        headers=headers)

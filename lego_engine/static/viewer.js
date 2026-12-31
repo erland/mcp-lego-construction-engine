@@ -5,7 +5,9 @@
   if (!canvas) return;
   const status = document.querySelector("#viewer-status");
   const controls = document.querySelector("#viewer-controls");
+  const working = on => canvas.closest(".viewer").classList.toggle("is-working", on);
   const fail = message => {
+    working(false);
     status.textContent = message;
     canvas.hidden = true;
     controls.hidden = true;
@@ -125,6 +127,7 @@
     e.preventDefault(); fail("3D-visningen avbröts. Ladda om sidan för att försöka igen.");
   });
   async function load() {
+    working(true);
     try {
       const response = await fetch(canvas.dataset.mesh, {credentials:"same-origin", cache:"no-store"});
       if (!response.ok) {
@@ -156,6 +159,7 @@
       controls.hidden = false;
       status.textContent = "Dra för att rotera. Scrolla eller nyp för att zooma.";
       reset();
+      working(false);
       canvas.dataset.ready = "true";
     } catch (_) { count = 0; fail("3D-geometrin kunde inte visas. Prova att ladda om sidan."); }
   }

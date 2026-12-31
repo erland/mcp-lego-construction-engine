@@ -13,6 +13,12 @@ På detaljsidan kan du spara namn, duplicera modellen, ladda ned aktuell MPD och
 Detaljsidan för en byggd modell har en interaktiv 3D-förhandsvisning med verklig LDraw-geometri från FormBlocks. Dra för att rotera, använd scroll, nypgest eller knappar för att zooma och återställ vyn vid behov. Piltangenter, +/− och Home fungerar också. Geometrin hämtas från samma tjänst, ägarisolerad och låst till aktuell revision. WebGL krävs; visningen använder opaka material och har en gräns på 500 000 trianglar. MPD och modellhantering fungerar även när förhandsvisningen saknas. Ingen renderingsserver, extern JavaScript-tjänst eller ny databas krävs. Modellöversikten visar automatiska miniatyrbilder (320 × 200 PNG) av samma geometri i en fast 3D-vy. Bilder hämtas först när de behövs, är ägarisolerade och låsta till modellrevisionen. De genereras lokalt på servern och återanvänds i en begränsad minnescache (128 bilder); efter omstart byggs de upp igen vid behov utan databasändring. Tomma modeller har en platshållare; mycket komplex geometri kan sakna miniatyrbild utan att modellhanteringen påverkas.
 
 
+**Väntan.** Tar nästa sida mer än en kvarts sekund läggs en ruta ”Laddar…” över
+sidan tills den visas; **Dölj** eller Esc tar bort rutan. Nedladdningar visar
+ingen ruta. 3D-visningen har en egen ruta medan modellen hämtas, och bilder i
+modellistan pulserar tills de har ritats. Det allra första anropet, innan någon
+sida har visats, kan sidan inte markera.
+
 ## Ny modell
 
 **Ny modell** på **Mina modeller** skapar en tom modell och öppnar byggvyn.
