@@ -51,7 +51,14 @@ import {createApi} from "./builder/api.js";
                                                       turn: sceneTurn(row.rotation), offset: flip(row.position)});
 
   // The axes a part can be turned about, drawn over the model with a knob at one end.
-  const ends = choice => choice.ends.map(end => view.project(flip(end)));
+  // A slide lies beside its axle, so that it can be told from the axis to turn about.
+  const ends = choice => {
+    const [from, to] = choice.ends.map(end => view.project(flip(end)));
+    if (!choice.slide) return [from, to];
+    const span = [to[0] - from[0], to[1] - from[1]], length = Math.hypot(...span);
+    const aside = length > 1 ? [-span[1]/length*26, span[0]/length*26] : [26, 0];
+    return [from, to].map(point => [point[0] + aside[0], point[1] + aside[1]]);
+  };
   function axes() {
     const drawn = (waiting?.choices || []).flatMap((choice, number) => {
       const [from, to] = ends(choice), colour = COLOURS[number % COLOURS.length];
@@ -62,10 +69,19 @@ import {createApi} from "./builder/api.js";
         return element;
       };
       const line = {x1: from[0], y1: from[1], x2: to[0], y2: to[1], "stroke-linecap": "round"};
+      const knob = () => shape("circle", {cx: to[0], cy: to[1], r: chosen ? 13 : 10, fill: colour, stroke: "#fff",
+                                          "stroke-width": 3});
+      // An arrow head at an end, pointing away from the other.
+      const head = (tip, tail) => {
+        const angle = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]), size = chosen ? 18 : 14;
+        const corner = turn => `${tip[0] - size*Math.cos(angle + turn)},${tip[1] - size*Math.sin(angle + turn)}`;
+        return shape("polygon", {points: `${tip[0]},${tip[1]} ${corner(.5)} ${corner(-.5)}`, fill: colour,
+                                 stroke: "#fff", "stroke-width": 2});
+      };
       return [shape("line", {...line, stroke: "#fff", "stroke-width": chosen ? 12 : 8}),
-              shape("line", {...line, stroke: colour, "stroke-width": chosen ? 7 : 4, "stroke-dasharray": "14 8"}),
-              shape("circle", {cx: to[0], cy: to[1], r: chosen ? 13 : 10, fill: colour, stroke: "#fff",
-                               "stroke-width": 3})];
+              shape("line", {...line, stroke: colour, "stroke-width": chosen ? 7 : 4,
+                             ...(choice.slide ? {} : {"stroke-dasharray": "14 8"})}),
+              ...(choice.slide ? [head(to, from), head(from, to)] : [knob()])];
     });
     overlay.replaceChildren(...drawn);
   }
@@ -189,7 +205,7 @@ import {createApi} from "./builder/api.js";
     }
     carryOn(side);
   }
-  async function start(piece, line) {
+  async function start(piece, line, slide) {
     busy = true;
     canvas.dataset.busy = "true";
     stop();
@@ -199,7 +215,7 @@ import {createApi} from "./builder/api.js";
     working("Räknar ut rörelsen…");
     try {
       const asked = performance.now();
-      const found = await request(piece, line);
+      const found = await request(piece, line, slide ? {slide: "1"} : {});
       if (found.refused) {
         if (found.refused === "several_joints") {
           waiting = {piece, choices: found.choices, preview: null};
@@ -250,7 +266,7 @@ import {createApi} from "./builder/api.js";
     if (axis !== null) {
       // A finger cannot hover: the first tap shows what moves, the second chooses.
       if (touch && waiting.preview !== axis) preview(axis);
-      else start(waiting.piece, waiting.choices[axis].line);
+      else start(waiting.piece, waiting.choices[axis].line, waiting.choices[axis].slide);
       return;
     }
     const hit = view.intersect(point, shown());

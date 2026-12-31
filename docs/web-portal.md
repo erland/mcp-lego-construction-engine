@@ -345,7 +345,8 @@ modellen rör sig. Inget i modellen ändras och ingen ny version sparas.
    En glidled dras med reglaget. Där rörelsen tar slut står varför, och delarna
    som tar emot markeras.
 
-En glidled måste anges på byggsidan innan den kan skjutas, även en kuggstång
-som ett drev ska flytta. Kugghjul, snäckor och kuggstänger i ingrepp driver
+En del med hål på en axel kan skjutas längs den direkt, via dubbelpilen. Andra
+glidleder måste anges på byggsidan innan de kan skjutas, även en kuggstång som
+ett drev ska flytta. Kugghjul, snäckor och kuggstänger i ingrepp driver
 varandra med rätt riktning och utväxling. Rörelsen räknas i steg om 5 grader eller
 2 LDU och visar bara geometri, inte krafter. Universalknutar är stela.

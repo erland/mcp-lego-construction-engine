@@ -5,6 +5,7 @@ import unittest
 import test_builder_browser as builder
 from test_motion import FIXED, build, car
 from test_transmission import AWAY, CHAIN, SPUR
+from test_axle_slide import rows
 
 
 @unittest.skipUnless(builder.ENABLED, 'Requires LEGO_TEST_BROWSER=1, LDraw and Chromium')
@@ -101,7 +102,7 @@ class DriveBrowserTest(unittest.TestCase):
         page = self.open_drive(model)
         canvas = page.locator('#drive-canvas')
         self.tap_until(page, lambda: canvas.get_attribute('data-choices') == '2')
-        self.expect(page.locator('#drive-status')).to_contain_text('flera axlar')
+        self.expect(page.locator('#drive-status')).to_contain_text('flera sätt')
         knob = page.locator('#drive-axes circle').first
         box = knob.bounding_box()
         middle = (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
@@ -112,6 +113,32 @@ class DriveBrowserTest(unittest.TestCase):
         page.mouse.click(*middle)
         page.wait_for_selector('#drive-canvas[data-frames]:not([data-busy])', timeout=60_000)
         self.expect(page.locator('#drive-axes circle')).to_have_count(0)
+
+    def test_a_beam_is_slid_along_its_axle_by_the_arrow(self):
+        def moved(row):
+            x, y, z = row['position_ldu']
+            return {**row, 'position_ldu': [x - AWAY, y, z + 60]}
+
+        near = [row if row['ref'] == 'seed' else moved(row) for row in rows()]
+        engine, model, ids = build(None, near, self.engine)
+        current = engine.inspect_model(model, owner='alice')['revision']
+        current = engine.set_mechanism(model, current, fixed=[ids['seed']], owner='alice')['revision']
+        page = self.open_drive(model)
+        canvas = page.locator('#drive-canvas')
+        arrow = page.locator('#drive-axes polygon').first
+        # Click across the view until the beam is hit: only it has an arrow.
+        self.tap_until(page, lambda: page.locator('#drive-axes polygon').count() > 0)
+        if os.environ.get('LEGO_TEST_SHOTS'):
+            page.screenshot(path=os.environ['LEGO_TEST_SHOTS'] + '/drive-slide-choice.png')
+        box = arrow.bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        page.wait_for_selector('#drive-canvas[data-frames]:not([data-busy])', timeout=60_000)
+        slider = page.locator('#drive-slider')
+        self.expect(slider).to_be_visible()
+        slider.fill(slider.get_attribute('max'))
+        self.expect(page.locator('#drive-status')).to_contain_text('delen lämnar axeln')
+        self.expect(page.locator('#drive-value')).to_contain_text('studs')
+        self.assertEqual(engine.inspect_model(model, owner='alice')['revision'], current)
 
     def test_on_a_phone_the_first_tap_shows_an_axis_and_the_second_picks_it(self):
         near = [row if row['ref'] == 'seed' else
