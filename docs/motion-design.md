@@ -90,6 +90,13 @@ drivring låser kopplingshjulet mot axeln.
 3. Något som vrids spelas upp eller stegas, så många varv man vill. En glidled
    dras med ett reglage. Det som tar emot visas.
 
+En del med hål på en axel kan dessutom skjutas längs axeln, utan att något är
+angivet (`axle_slide.py`). Det som sitter i delen följer med. Valet ritas som en
+dubbelpil bredvid axeln och erbjuds bara när det finns minst en halv stud att gå,
+och inte när det som följer med når axeln igen, en del som står still eller en
+stötdämpare. Rörelsen tar stopp när något tar i eller delen lämnar axeln. Länkar
+som hänger mellan delen och resten räknas inte om, så en sådan del erbjuds inte.
+
 Valen gäller bara besöket och sparas inte i modellen.
 
 Servern svarar först med 30° åt varje håll (för en glidled hela slaget) och

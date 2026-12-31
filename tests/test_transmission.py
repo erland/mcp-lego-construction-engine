@@ -68,12 +68,12 @@ class Transmission(unittest.TestCase):
         engine, model, ids = build(self.mechanics, rows)
         return engine, model, ids
 
-    def drive(self, built, part, to=None, *, fixed=('beam',), slide=None):
+    def drive(self, built, part, to=None, *, fixed=('beam',), slide=None, line=None):
         engine, model, ids = built
         revision = engine.inspect_model(model, owner='alice')['revision']
         sliders = [] if slide is None else [Slider(ids['rack'], (1, 0, 0), -slide, slide, (AWAY, 0, 0))]
         return motion.drive(engine, model, revision, ids[part], to, fixed=[ids[f] for f in fixed],
-                            sliders=sliders, owner='alice')
+                            sliders=sliders, owner='alice', line=line)
 
     def turned(self, built, result, ref):
         """Degrees a part has turned in the last frame, and about which way."""
@@ -157,7 +157,10 @@ class Transmission(unittest.TestCase):
         self.assertEqual(self.turned(built, result, 's2'), (large, other))
         back = self.drive(built, 'g24', -20)
         self.assertEqual(self.turned(built, back, 'g8')[0], 60)
-        swept = self.drive(built, 'g24')
+        # Asked what it can do, the gear may also be slid along its bare axle.
+        asked = self.drive(built, 'g24')['diagnostic']
+        turn, = [choice for choice in asked['choices'] if not choice.get('slide')]
+        swept = self.drive(built, 'g24', line=turn['line'])
         self.assertEqual((swept['frames'][0]['value'], swept['frames'][-1]['value']), (-180, 180))
 
     def test_a_gear_that_cannot_turn_locks_the_train(self):

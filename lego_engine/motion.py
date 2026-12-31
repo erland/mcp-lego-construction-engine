@@ -10,7 +10,7 @@ import numpy as np
 from app.connect import Pose, SpatialHash
 from app.connect.spatial import placed_box
 
-from . import axle_engagement, driving_rings, engine_cylinders, gear_mesh, linkage
+from . import axle_engagement, axle_slide, driving_rings, engine_cylinders, gear_mesh, linkage
 from .joint_graph import Graph, on_line, snapped
 from .motion_solver import GRIP, GROUND, TOLERANCE, Joint, Mesh, Rail, Reach, Side, State, solve
 
@@ -21,6 +21,8 @@ MAX_TURN, MAX_PIECES = 360.0, 250
 SWEEP_TURN = 180.0
 # How far a joint further in must take a part, turned one step, to be offered for it.
 CARRIED = 1.0
+# A part is offered to be slid along an axle only with this much free way, and never further.
+FREE_WAY, FARTHEST = 10.0, 1000.0
 # Collisions are looked for in every third step, and in those between when one is found.
 COLLISION_STRIDE = 3
 # How far into a round hole an axle tip is held well enough to turn there.
@@ -54,7 +56,7 @@ def _meet(first, second):
 
 class Mechanism:
     def __init__(self, engine, model, fixed, sliders):
-        self.engine, self.model = engine, model
+        self.engine, self.model, self.fixed = engine, model, set(fixed)
         self.graph = Graph(engine, model)
         self.pieces = self.graph.pieces
         self.links = linkage.Linkage(engine, model, self.graph)
@@ -68,11 +70,12 @@ class Mechanism:
             return key
 
         loose = []  # (kind, first piece, second piece, connector, connector)
+        self.found = {}  # Pair of pieces to what they mate by.
         for first in parent:
             for second in self.graph.links[first]:
                 if second not in parent or second < first:
                     continue
-                found = self._mates(first, second)
+                found = self.found[first, second] = self._mates(first, second)
                 if not found or any(kind is None for kind, *_ in found):
                     parent[find(first)] = find(second)
                 else:
@@ -149,6 +152,12 @@ class Mechanism:
                                           grip=GRIP if gripping else 1.0), first, second))
 
         self.meshes = self._meshes()  # (Mesh in body numbers, first piece, second piece)
+
+    def mates(self, first, second):
+        """What two pieces mate by, as (freedom, connector of first, connector of second)."""
+        if (first, second) in self.found:
+            return self.found[first, second]
+        return [(kind, b, a) for kind, a, b in self.found.get((second, first), ())]
 
     def _tips(self, parts):
         """Axle ends far enough into a round hole to turn in it, though too short to be held.
@@ -350,7 +359,7 @@ class Mechanism:
         return sorted(found)
 
 
-def _axes(engine, model, mechanism, instance_id, refusal):
+def _axes(engine, model, mechanism, instance_id, refusal, slides=()):
     """Which of a part's axes can be turned, and what each of them moves.
 
     Each is tried a little way both ways, without looking for collisions. One
@@ -387,12 +396,77 @@ def _axes(engine, model, mechanism, instance_id, refusal):
                 for reach in (min(along, default=0) - AXIS_MARGIN, max(along, default=0) + AXIS_MARGIN)]
         offered = {'line': [*joint.point, *joint.axis], 'instance_ids': moving, 'ends': ends}
         choices.append((joint, offered, run, drive, state))
-    if len(choices) == 1:
-        return ('turn', choices[0][0]), None
-    if not choices:
+    if len(choices) + len(slides) == 1:
+        return (('turn', choices[0][0]) if choices else ('along', slides[0])), None
+    if not choices and not slides:
         return None, {'reason': 'mechanism_locked' if refusal['joints'] else 'no_joint'}
     return None, {'reason': 'several_joints', 'on_instance_ids': refusal['on_instance_ids'],
-                  'choices': [offered for _, offered, *_ in choices]}
+                  'choices': [offered for _, offered, *_ in choices]
+                  + [_drawn(mechanism, slide) for slide in slides]}
+
+
+def _drawn(mechanism, slide):
+    """A slide as an offered axis: its line, what moves and the stretch that runs past it."""
+    axis, point = np.asarray(slide.axis), np.asarray(slide.point)
+    along = [float(np.subtract(mechanism.pieces[key].pose.translation, point) @ axis) for key in slide.group]
+    return {'line': [*slide.point, *slide.axis], 'instance_ids': sorted(slide.group), 'slide': True,
+            'ends': [(point + reach * axis).tolist()
+                     for reach in (min(along) - AXIS_MARGIN, max(along) + AXIS_MARGIN)]}
+
+
+def _moved_along(mechanism, slide, offset):
+    """The poses of a slide's parts, offset LDU further along the axle."""
+    step = offset * np.asarray(slide.axis)
+    return {key: snapped(Pose(mechanism.pieces[key].pose.rotation,
+                              tuple((np.asarray(mechanism.pieces[key].pose.translation) + step).tolist())))
+            for key in slide.group}
+
+
+def _slides(engine, model, mechanism, instance_id):
+    """The slides along axles worth offering for a part: those with somewhere to go."""
+    if mechanism.body.get(instance_id) in mechanism.rails:
+        return []  # A declared slider runs as it was declared.
+    found = axle_slide.offers(mechanism.graph, mechanism.mates, mechanism.shocks, mechanism.fixed,
+                              instance_id, BEARING)
+    return [slide for slide in found
+            if any(axle_slide.carried(slide, way, BEARING)
+                   and not _collisions(engine, model, dict.fromkeys(slide.group, 0), _engaged(mechanism),
+                                       _moved_along(mechanism, slide, way), {})
+                   for way in (FREE_WAY, -FREE_WAY))]
+
+
+def _engaged(mechanism):
+    return [(first, second) for _, first, second in mechanism.meshes]
+
+
+def _march_along(engine, model, mechanism, slide, direction):
+    """Frames sliding one way, from the start, and why it stops."""
+    frames, unchecked, stopped = [], [], None
+    bodies, gears = dict.fromkeys(slide.group, 0), _engaged(mechanism)
+
+    def collided():
+        if not unchecked or _collisions(engine, model, bodies, gears, unchecked[-1], {}) is None:
+            unchecked.clear()
+            return None
+        for number, poses in enumerate(unchecked):
+            if found := _collisions(engine, model, bodies, gears, poses, {}):
+                first = len(frames) - len(unchecked) + number
+                value = frames[first]['value']
+                del frames[first:]
+                return {'value': value, 'reason': 'collision', 'instance_ids': found}
+
+    for number in range(1, int(FARTHEST / SLIDE_STEP) + 1):
+        offset = direction * number * SLIDE_STEP
+        if not axle_slide.carried(slide, offset, BEARING):
+            stopped = {'value': offset, 'reason': 'off_the_axle', 'instance_ids': sorted(slide.group)}
+            break
+        poses = _moved_along(mechanism, slide, offset)
+        frames.append({'value': offset, 'poses': {key: list(pose.translation) + list(pose.rotation)
+                                                  for key, pose in poses.items()}})
+        unchecked.append(poses)
+        if len(unchecked) == COLLISION_STRIDE and (found := collided()):
+            return frames, found
+    return frames, collided() or stopped
 
 
 def _same_movement(run, drive, reached, joint):
@@ -417,7 +491,7 @@ def _same_movement(run, drive, reached, joint):
 
 
 def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_instance_id=None, fixed=None,
-          sliders=None, resume=None, owner=None, line=None, reach=SWEEP_TURN):
+          sliders=None, resume=None, owner=None, line=None, reach=SWEEP_TURN, along=False):
     """Frames from the model as it stands to the driven joint at ``to``.
 
     ``to`` is degrees for a joint that turns, LDU for a declared slider. Without
@@ -425,6 +499,9 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
     other through the pose as it stands, and stopped tells why each end is one.
     fixed and sliders default to what the model declares and are not saved.
     reach is how far a turning joint is swept each way when ``to`` is left out.
+    A call that names no axis, part or value asks what the part can do, and a
+    part with a hole on an axle is then offered to be slid along it too. along
+    asks for the slide along the axle that line names.
 
     A joint that turns has no end of its own: resume carries on from where an
     earlier answer for the same revision, part and fixed set left off, and to
@@ -447,12 +524,34 @@ def drive(engine, model_id, expected_revision, instance_id, to=None, *, on_insta
         if len(model.pieces) > MAX_PIECES:
             return refused(reason='too_many_parts', max_pieces=MAX_PIECES)
         mechanism = Mechanism(engine, model, fixed, sliders)
-        chosen, refusal = mechanism.choose(instance_id, on_instance_id, line)
-        if refusal and refusal['reason'] == 'several_joints':
-            chosen, refusal = _axes(engine, model, mechanism, instance_id, refusal)
+        if along:
+            matching = [slide for slide in _slides(engine, model, mechanism, instance_id)
+                        if line is None or on_line(line[:3], line[3:], (slide.point, slide.axis, False))]
+            chosen, refusal = (('along', matching[0]), None) if matching else (None, {'reason': 'no_joint'})
+        else:
+            chosen, refusal = mechanism.choose(instance_id, on_instance_id, line)
+            asked = line is None and on_instance_id is None and to is None
+            slides = _slides(engine, model, mechanism, instance_id) if asked else []
+            if refusal and refusal['reason'] == 'several_joints':
+                chosen, refusal = _axes(engine, model, mechanism, instance_id, refusal, slides)
+            elif slides and (refusal is None or refusal['reason'] in ('part_is_fixed', 'no_joint')):
+                joints = [] if refusal else [chosen[1]] if chosen[0] == 'turn' else []
+                chosen, refusal = _axes(engine, model, mechanism, instance_id,
+                                        {'joints': joints, 'carried': [], 'on_instance_ids': []}, slides)
         if refusal:
             return refused(**refusal)
         kind, target = chosen
+        if kind == 'along':
+            back, low = _march_along(engine, model, mechanism, target, -1)
+            forward, high = _march_along(engine, model, mechanism, target, 1)
+            if to is not None:
+                forward = [frame for frame in (forward if to >= 0 else back) if abs(frame['value']) <= abs(to)]
+                return {**result, 'valid': bool(forward), 'frames': forward, 'drive': 'slide', 'resume': None,
+                        'stopped': None}
+            frames = [*reversed(back), {'value': 0.0, 'poses': {}}, *forward]
+            return {**result, 'valid': len(frames) > 1, 'frames': frames, 'start': len(back), 'drive': 'slide',
+                    'stopped': {'backward': low, 'forward': high},
+                    'resume': {'backward': None, 'forward': None}}
         run = _Run(engine, model, mechanism, mechanism.reachable(instance_id, kind, target))
         if resume is not None:
             if kind != 'turn' or to is None:
@@ -716,32 +815,35 @@ class _Run:
         return poses, compression
 
     def collisions(self, poses, compression):
-        """The first pair of bodies that would stand in each other, as instance ids."""
-        mechanics, rules = self.engine.mechanics, self.engine._inventory_rules
-        body = self.mechanism.body
-        placed = {p.id: (rules.piece_geometry(self.model, p), poses.get(p.id, p.pose)) for p in self.model.pieces}
-        boxes = {key: placed_box(pose, mechanics.info(name).shape.bounds)
-                 for key, (name, pose) in placed.items()}
-        engaged = {frozenset(pair) for pair in self.gears}
+        return _collisions(self.engine, self.model, self.mechanism.body, self.gears, poses, compression)
 
-        def in_mesh(key, other):
-            """Teeth still in mesh: a solid model cannot interleave them at every angle."""
-            sets = [gear_mesh.wheels(mechanics, mechanics.info(name), pose)
-                    for name, pose in (placed[key], placed[other])]
-            return any(gear_mesh.in_mesh(a, b) for a in sets[0] for b in sets[1])
 
-        for key in poses:
-            name, pose = placed[key]
-            if key in compression:
-                continue  # A spring is not part of the solid check.
-            for other, (other_name, other_pose) in placed.items():
-                if (other == key or other in compression or not _meet(boxes[key], boxes[other])
-                        or (body.get(other) is not None and body.get(other) == body.get(key))):
-                    continue
-                if frozenset((key, other)) in engaged and in_mesh(key, other):
-                    continue
-                index = SpatialHash()
-                index.put(mechanics.placed(other, 0, other_name, other_pose))
-                if mechanics.check(name, pose, index)[1] == 'rejected':
-                    return [key, other]
-        return None
+def _collisions(engine, model, body, gears, poses, compression):
+    """The first pair of bodies that would stand in each other, as instance ids."""
+    mechanics, rules = engine.mechanics, engine._inventory_rules
+    placed = {p.id: (rules.piece_geometry(model, p), poses.get(p.id, p.pose)) for p in model.pieces}
+    boxes = {key: placed_box(pose, mechanics.info(name).shape.bounds)
+             for key, (name, pose) in placed.items()}
+    engaged = {frozenset(pair) for pair in gears}
+
+    def in_mesh(key, other):
+        """Teeth still in mesh: a solid model cannot interleave them at every angle."""
+        sets = [gear_mesh.wheels(mechanics, mechanics.info(name), pose)
+                for name, pose in (placed[key], placed[other])]
+        return any(gear_mesh.in_mesh(a, b) for a in sets[0] for b in sets[1])
+
+    for key in poses:
+        name, pose = placed[key]
+        if key in compression:
+            continue  # A spring is not part of the solid check.
+        for other, (other_name, other_pose) in placed.items():
+            if (other == key or other in compression or not _meet(boxes[key], boxes[other])
+                    or (body.get(other) is not None and body.get(other) == body.get(key))):
+                continue
+            if frozenset((key, other)) in engaged and in_mesh(key, other):
+                continue
+            index = SpatialHash()
+            index.put(mechanics.placed(other, 0, other_name, other_pose))
+            if mechanics.check(name, pose, index)[1] == 'rejected':
+                return [key, other]
+    return None

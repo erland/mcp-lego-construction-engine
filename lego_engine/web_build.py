@@ -293,7 +293,7 @@ class ManualBuilder:
                 if line is not None and len(line) != 6:
                     raise ValueError('Invalid axis')
                 return manual_build.sweep(
-                    self.engine, model_id, revision, field('piece'), line=line,
+                    self.engine, model_id, revision, field('piece'), line=line, along='slide' in form,
                     fixed=[key for key in field('fixed').split(',') if key], resume=resume,
                     backward=resume is not None and field('direction') == 'backward', owner=owner)
             elif action == 'fixed':

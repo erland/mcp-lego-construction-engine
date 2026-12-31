@@ -292,15 +292,16 @@ DRIVE_REFUSALS = {
     'part_is_fixed': 'Delen står still. Dra i en annan del.',
     'cannot_drive_a_shock_absorber': 'Dra i armen som stötdämparen sitter på i stället.',
     'no_joint': 'Delen har ingen led att vrida kring.',
-    'several_joints': ('Delen kan vridas kring flera axlar. Peka på en färgad axel för att se vad som då rör sig '
-                       'och klicka för att välja. På pekskärm: tryck en gång för att se och en gång till för att välja.'),
+    'several_joints': ('Delen kan röras på flera sätt. Peka på en färgad axel för att se vad som då rör sig '
+                       'och klicka för att välja. En dubbelpil skjuter längs axeln. På pekskärm: tryck en gång '
+                       'för att se och en gång till för att välja.'),
     'mechanism_locked': 'Delen går inte att vrida: den sitter fast i alla sina leder.',
     'too_many_parts': 'Modellen har för många delar för att testköras.',
 }
 STOPS = {'collision': 'delar tar i varandra', 'shock_beyond_travel': 'stötdämparen räcker inte längre',
          'mechanism_locked': 'leden tar emot', 'gears_locked': 'kugghjulen sitter fast i varandra',
          'off_the_rack': 'drevet lämnar kuggstången',
-         'slider_at_end': 'glidleden är i ändläget'}
+         'slider_at_end': 'glidleden är i ändläget', 'off_the_axle': 'delen lämnar axeln'}
 
 
 # Degrees answered at once each way, so that the movement starts soon, and then per continuation.
@@ -309,7 +310,7 @@ CARRIED_TURN = 45.0
 
 
 def sweep(engine, model_id, expected_revision, piece, *, line=None, fixed=(), resume=None, backward=False,
-          owner):
+          along=False, owner):
     """Everything a model does as one of its joints is driven, ready to draw. Nothing is saved.
 
     resume carries a turning joint on past where an earlier answer ended, forward or backward.
@@ -317,7 +318,7 @@ def sweep(engine, model_id, expected_revision, piece, *, line=None, fixed=(), re
     with engine.lock:
         to = None if resume is None else resume['value'] + (-CARRIED_TURN if backward else CARRIED_TURN)
         found = motion.drive(engine, model_id, expected_revision, piece, to, line=line,
-                             fixed=list(fixed), resume=resume, owner=owner, reach=FIRST_TURN)
+                             fixed=list(fixed), resume=resume, owner=owner, reach=FIRST_TURN, along=along)
         refusal = found.get('diagnostic')
         if refusal:
             return {'refused': refusal['reason'], 'message': DRIVE_REFUSALS.get(refusal['reason'], refusal['reason']),
